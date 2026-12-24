@@ -29,6 +29,8 @@
 
 [日报拆分](https://github.com/srinnnn/ops-platform-v2/compare/d988dd04c17f629c8c5d39a0dc6025058760c212...094735193768eaa00c79d89d7aeabc6d1d50e091)移出两套日报的 135 个文件及 7 个专用预览文件。核对 16 个配套改动和 15 个新路径的内容、模式与原件。公共服务保留字段字典、授权、任务恢复、报表周期、表格重算和指标校验。专属回放使用历史版本，当前回归只验证公共实现。旧后端路由和系统联测另行核对。[预览统计修正](https://github.com/srinnnn/ops-platform-v2/compare/b896fead3e71169f9a5e025746d1072d386d9cd4...4e9ab5c122abc31d58d5331388e6cf651851e68a)仅涉及预览和角色测试。缺少任一来源时保留单项数据，合计为空。
 
+[后端日报拆分](https://github.com/srinnnn/ops-platform-v2/compare/e9f0602f6202f9d658aec6f91f7b7892aef2c754...6e4f472f8ac0c59f69ea52ba9a7716213f080054)撤下两个专属服务及其专用测试，历史版本仍可独立回放。对照主线及拆分前的 33 个原件，核实 4 个移出路径、29 个配套改动和 1 个新增回归文件。历史工作区登记仍用于版本核验，旧权限不得重新开通应用、派单、取数或下载。公共文件与任务的合成回归不代表生产配置准入。
+
 此后只准更新候选清单、治理检查、对应测试和本说明。工作区和暂存区分别核对。后续拆分须重新固定范围并独立复核，日常跨项目限制和 SDK 逐项审批沿用。
 
 公共插件沿用[打包工具](../frontend/tools/package-review-extension.py)和[公共插件测试](../frontend/public-extension/test/test_release.py)。专项回放从[固定历史](https://github.com/srinnnn/ops-platform-v2/tree/7306631645d973796cc2326f08043a47438cc8da)读出旧目录、联调脚本、[下载清单](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/frontend/frontend/src/downloads/chromeRelease.json)及对应插件包，按原路径在仓外验证。先核对提交和包摘要，仅凭版本号不能区分不同分支的包。历史包联调、公共包验证和各专项当前版本的业务回执分开记录。公共包只负责设备登记、连接和版本管理。冒烟中的接单、采集、上传、恢复和防重复须由公共插件与已授权专项联合实测，仍须覆盖至少两个品牌和有历史数据的旧账号。

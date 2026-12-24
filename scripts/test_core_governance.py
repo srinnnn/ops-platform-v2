@@ -328,6 +328,34 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checker._check_summary_fix(before, {**after, "sdk/new.py": other})
 
+    def test_report_retirement_locks_authorization_and_both_originals(self):
+        from check_delivery_source import tree
+        history, before, after = map(tree, (checker.REFERENCE, checker.REPORT_BASE, checker.REPORT_SOURCE))
+        verified = checker._check_report_retirement(history, before, after)
+        old = "backend/internal/core/employee_daily_gateway.go"
+        shared = "backend/internal/core/task_workspace.go"
+        tests = "backend/internal/core/retired_report_test.go"
+        doc = "docs/PLATFORM.md"
+        self.assertIn(history[doc][1], verified)
+        self.assertIn(before[doc][1], verified)
+        self.assertNotIn(old, after)
+        self.assertIn(before[old][1], verified)
+        for original, staged, result in (
+            ({p: v for p, v in history.items() if p != old}, before, after),
+            ({**history, doc: before[doc]}, before, after),
+            (history, {**before, doc: history[doc]}, after),
+            (history, before, {**after, old: before[old]}),
+            (history, before, {**after, shared: before[shared]}),
+            (history, before, {**after, tests: ("100755", after[tests][1])}),
+            (history, before, {p: v for p, v in after.items() if p != tests}),
+            (history, before, {**after, "sdk/new.js": before[old]}),
+        ):
+            with self.assertRaises(ValueError):
+                checker._check_report_retirement(original, staged, result)
+        for path in (old, shared, tests):
+            with self.assertRaises(ValueError):
+                check_scope(checker.CLEANUP_BRANCH, {path}, cleanup=True)
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

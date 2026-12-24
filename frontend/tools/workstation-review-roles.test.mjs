@@ -54,9 +54,19 @@ test('granted review access is effective for both identities and tasks remain pr
     const other = host === admin ? employee : admin;
     assert.equal((await fetch(other + path + '/' + row.task_id + scope)).status, 404);
   }
-  const stats = await (await fetch(admin + '/api/core/v1/statistics/task-summary')).json();
+  const summary = '/api/core/v1/statistics/task-summary';
+  assert.equal((await fetch(employee + summary)).status, 403);
+  const stats = await (await fetch(admin + summary)).json();
+  assert.deepEqual(stats.sources.map(source => source.module_id), ['P4']);
   assert.equal(stats.sources[0].created_task_count, 2);
+  assert.equal(stats.coverage.platform_wide, false);
+  for (const metric of ['created_task_count', 'running_application_count', 'queued_task_count']) {
+    assert.equal(stats.sources[0].coverage.metrics[metric], 'AVAILABLE');
+    assert.equal(stats.coverage.metrics[metric], 'PARTIAL');
+    assert.equal(stats.totals[metric], null);
+  }
   await fetch(admin + '/__fixture/role?denied=yes', { method: 'POST', headers:{origin:admin} });
+  assert.equal((await fetch(admin + summary)).status, 403);
   assert.equal((await fetch(admin + path + scope)).status, 403);
   await fetch(admin + '/__fixture/role?denied=no', { method: 'POST', headers:{origin:admin} });
   assert.equal((await fetch(admin + path + scope)).status, 200);

@@ -87,8 +87,10 @@ function metrics(reviewRows) {
       coverage:{...scope,platform_wide:false,metrics:{created_task_count:'AVAILABLE',queued_task_count:'AVAILABLE',running_application_count:'AVAILABLE'}}};
   }
   const sources=[source('P4','ops-p4-review',reviewApp,reviewRows)];
-  const coverage={platform_wide:false,metrics:sources[0].coverage.metrics};
-  const totals=Object.fromEntries(Object.keys(coverage.metrics).map(key=>[key,sources[0][key]]));
+  // The dashboard totals cover both P1 and P4. This preview supplies only P4.
+  const keys=Object.keys(sources[0].coverage.metrics);
+  const coverage={platform_wide:false,metrics:Object.fromEntries(keys.map(key=>[key,'PARTIAL']))};
+  const totals=Object.fromEntries(keys.map(key=>[key,null]));
   return { date, timezone:'Asia/Shanghai', sources, coverage, totals };
 }
 

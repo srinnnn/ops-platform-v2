@@ -56,6 +56,12 @@ TOOL_BEFORE_SHA256 = "2dd934e22876c041ed9d998853af9f60eb91cceadc79e3da881e9b710c
 TOOL_HISTORY_SHA256 = "6b9772a5744a65e384d407730c1a6f859629b600b7561e12b2edcd83b4610d2f"
 TOOL_REMOVED_SHA256 = "c0839b00e9c025b48134d7a3f807c995ca38c9c7240a519a4310fcfb853fa87d"
 TOOL_RESULT_SHA256 = "26fec24b067f1fa40472bc58a0e08d7dd800d111f042cc03cfeb8b06e4e51a1b"
+SERVICE_BASE = "e8c03c406fa2876a7372b31d23b0d8633e76ccf5"
+SERVICE_SOURCE = "1e5a424be35782685c81a75017eb3e7603f2ebd5"
+SERVICE_BEFORE_SHA256 = "6a43710c0744626ea93ce655008b640ec3181b74cf4d90148656b5baff3f3201"
+SERVICE_HISTORY_SHA256 = "4367ed2abbe97339e7d99d325d3c70bc251cab8651c862b1aa1daafe4ff57ff7"
+SERVICE_REMOVED_SHA256 = "c03c7fadb01da241f6d4c28bd89b46c1cd006913ffafba281feb4c968032e0fc"
+SERVICE_RESULT_SHA256 = "79650f7755e4fe79b36681c3c0033d9e15a3ce0bfc5dc96d1bda8f022015eea7"
 EXTRACTION = "6a2b96ffbfddc1a20882378794f47ce437c8834e"
 CLEANUP_BRANCH = "codex/core-governance"
 CHECK_FILES = {
@@ -102,7 +108,7 @@ CAPABILITIES = {
 CONSUMERS = {
     "portal": "frontend/frontend/src/api/core.ts", "p1": "functions/p1_platform/boundary.py",
     "p2": "functions/p2-image/backend/brand_registry.py", "p3": "functions/p3/api.py",
-    "p4": "functions/p4/pilot.py", "plugin": PUBLIC_PLUGIN + "extension/manifest.json",
+    "p4": "functions/p4/platform.py", "plugin": PUBLIC_PLUGIN + "extension/manifest.json",
 }
 PROJECT_FILES = {
     "AGENTS.md", "README.md", "RULES-INDEX.md", ".srin/MEMORY.md", CATALOG,
@@ -364,6 +370,24 @@ def _check_tool_split(history, before, after):
     return changed
 
 
+def _check_service_split(history, catalog, before, after):
+    """The four newer governance records use the original catalog revision."""
+    added_later = {CATALOG, "docs/SDK-INVENTORY.md", "docs/SDK-GOVERNANCE-PLAN.md",
+                   ".srin/tasks/core-governance/TASK_STATE.md"}
+    removed = before.keys() - after.keys()
+    changed = {p for p in before if before[p] != after.get(p)}
+    if (after.keys() - before.keys() or len(removed) != 206 or len(changed) != 236
+            or changed - history.keys() != added_later or not added_later <= catalog.keys()):
+        raise ValueError("复查服务拆分范围或历史原件不符")
+    originals = {p: (catalog if p in added_later else history)[p] for p in changed}
+    if (_originals_digest(originals, changed) != SERVICE_HISTORY_SHA256
+            or _originals_digest(before, changed) != SERVICE_BEFORE_SHA256
+            or _originals_digest(before, removed) != SERVICE_REMOVED_SHA256
+            or _originals_digest(after, changed - removed) != SERVICE_RESULT_SHA256):
+        raise ValueError("复查服务原件、专用路由、验收清单或配套调整不一致")
+    return {v[1] for v in originals.values()} | {before[p][1] for p in changed}
+
+
 def _check_profile_batch(before, after):
     """Bind each path to its pre-change mode and blob in the approved ten-file batch."""
     changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
@@ -388,7 +412,8 @@ def _check_extraction(root, branch, base):
                            (PROFILE_BASE, PROFILE_SOURCE), (PROFILE_SOURCE, PLUGIN_BASE),
                            (PLUGIN_BASE, PLUGIN_SOURCE), (PLUGIN_SOURCE, DESKTOP_BASE),
                            (DESKTOP_BASE, DESKTOP_SOURCE), (DESKTOP_SOURCE, TOOL_BASE),
-                           (TOOL_BASE, TOOL_SOURCE), (TOOL_SOURCE, "HEAD")):
+                           (TOOL_BASE, TOOL_SOURCE), (TOOL_SOURCE, SERVICE_BASE),
+                           (SERVICE_BASE, SERVICE_SOURCE), (SERVICE_SOURCE, "HEAD")):
         if _git(root, "merge-base", earlier, later).strip() != earlier:
             raise ValueError("清理版本与原件历史不一致")
     before, fixed = tree(COVERAGE["commit"]), tree(EXTRACTION)
@@ -401,7 +426,8 @@ def _check_extraction(root, branch, base):
     source, archived = tree(PROFILE_SOURCE), tree(PLUGIN_BASE)
     public, desktop = tree(PLUGIN_SOURCE), tree(DESKTOP_BASE)
     candidate, combined = tree(DESKTOP_SOURCE), tree(TOOL_BASE)
-    public_tools, current = tree(TOOL_SOURCE), tree("HEAD")
+    public_tools, services = tree(TOOL_SOURCE), tree(SERVICE_BASE)
+    coordinator, current = tree(SERVICE_SOURCE), tree("HEAD")
     _check_profile_batch(scoped, source)
     check_source_blobs({scoped[p][1] for p in scoped if scoped[p] != source[p]})
     history = tree(REFERENCE)
@@ -412,14 +438,16 @@ def _check_extraction(root, branch, base):
                        {v[1] for p, v in desktop.items() if v != candidate.get(p)})
     separated = _check_tool_split(history, combined, public_tools)
     check_source_blobs({source[p][1] for source in (history, combined) for p in separated})
+    check_source_blobs(_check_service_split(history, before, services, coordinator))
     for start, end, allowed in ((fixed, previous, CHECK_FILES), (previous, scoped, SCOPE_FILES),
                                 (source, archived, PROFILE_CHECKS), (public, desktop, PROFILE_CHECKS),
-                                (candidate, combined, PROFILE_CHECKS), (public_tools, current, PROFILE_CHECKS)):
+                                (candidate, combined, PROFILE_CHECKS), (public_tools, services, PROFILE_CHECKS),
+                                (coordinator, current, PROFILE_CHECKS)):
         changed = {p for p in start.keys() | end.keys() if start.get(p) != end.get(p)}
         if changed - allowed:
             raise ValueError(f"清理后出现范围外改动 {sorted(changed - allowed)[0]}")
     validate_public_candidate(current)
-    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != TOOL_SOURCE:
+    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != SERVICE_SOURCE:
         raise ValueError("清理范围必须与登记的公共版本一致")
 
 
@@ -436,7 +464,7 @@ def check_delta(root, base):
     cleanup = requested == REFERENCE and branch == CLEANUP_BRANCH
     if cleanup:
         _check_extraction(root, branch, base)
-        base = TOOL_SOURCE
+        base = SERVICE_SOURCE
     new = _names(root, "ls-files", "--others", "--exclude-standard")
     diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv")
     # Also examine the index: an unstaged reversal must not hide a staged violation.

@@ -243,6 +243,41 @@ class CatalogTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 check_scope(checker.CLEANUP_BRANCH, {path}, cleanup=True)
 
+    def test_service_split_keeps_the_originals_and_the_exact_coordinator(self):
+        from check_delivery_source import tree
+        history, catalog, before, after = map(tree, (
+            checker.REFERENCE, checker.COVERAGE["commit"], checker.SERVICE_BASE, checker.SERVICE_SOURCE))
+        verified = checker._check_service_split(history, catalog, before, after)
+        old = "functions/p4/pilot.py"
+        current = checker.CONSUMERS["p4"]
+        self.assertEqual(current, "functions/p4/platform.py")
+        self.assertNotIn(old, after)
+        self.assertIn(current, after)
+        self.assertIn(history[old][1], verified)
+        self.assertIn(before[old][1], verified)
+        self.assertIn(catalog[CATALOG][1], verified)
+        self.assertEqual(len(before.keys() - after.keys()), 206)
+        for original, source, staged, candidate in (
+            ({p: v for p, v in history.items() if p != old}, catalog, before, after),
+            (history, {**catalog, CATALOG: after[CATALOG]}, before, after),
+            (history, catalog, {**before, old: history[old]}, after),
+            (history, catalog, before, {**after, old: before[old]}),
+            (history, catalog, before, {**after, current: before[current]}),
+            (history, catalog, before, {**after, current: ("100755", after[current][1])}),
+            (history, catalog, before, {**after, "functions/p4/new.py": before[old]}),
+            (history, catalog, before, {**after, CATALOG: before[CATALOG]}),
+            (history, catalog, before, {**after, CORE: before[old]}),
+        ):
+            with self.assertRaises(ValueError):
+                checker._check_service_split(original, source, staged, candidate)
+
+    def test_service_split_is_not_permission_to_change_project_files(self):
+        for path in ("functions/p4/pilot.py", checker.CONSUMERS["p4"],
+                     "functions/p4/file_archive.py", "functions/scripts/check-local.py",
+                     "frontend/tools/workstation-preview/workstation-preview.mjs"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                check_scope(checker.CLEANUP_BRANCH, {path}, cleanup=True)
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

@@ -25,6 +25,8 @@
 
 [复查工具拆分](https://github.com/srinnnn/ops-platform-v2/compare/7cb5276b7ccb335e95204a676e12ec134943dd4c...9ccc2378016c64a25e626feba848c5850543e6fd)移出六组工具的 372 份文件和 4 份专用构建、引擎或联调文件。逐项核对主线原件、拆分前的路径和内容，以及 15 份配套调整的结果。旧组合回放独立于[本机公共入口核对](../functions/delivery/p4/README.md)，不能用作本版业务回执。
 
+[复查服务拆分](https://github.com/srinnnn/ops-platform-v2/compare/e8c03c406fa2876a7372b31d23b0d8633e76ccf5...1e5a424be35782685c81a75017eb3e7603f2ebd5)移出 188 份旧服务及配套文件、9 份专用处理与测试文件、9 份工作站预览文件。逐项核对拆分前后的路径、版本和 30 份配套调整。主线没有的四份治理记录以最初登记的版本为准。四份仍由后端比对的示例保留原件，随对应契约另行核验。
+
 此后只准更新候选清单、治理检查、对应测试和本说明。工作区和暂存区分别核对。后续拆分须重新固定范围并独立复核，日常跨项目限制和 SDK 逐项审批沿用。
 
 公共插件沿用[打包工具](../frontend/tools/package-review-extension.py)和[公共插件测试](../frontend/public-extension/test/test_release.py)。专项回放从[固定历史](https://github.com/srinnnn/ops-platform-v2/tree/7306631645d973796cc2326f08043a47438cc8da)读出旧目录、联调脚本、[下载清单](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/frontend/frontend/src/downloads/chromeRelease.json)及对应插件包，按原路径在仓外验证。先核对提交和包摘要，仅凭版本号不能区分不同分支的包。历史包联调、公共包验证和各专项当前版本的业务回执分开记录。公共包只负责设备登记、连接和版本管理。冒烟中的接单、采集、上传、恢复和防重复须由公共插件与已授权专项联合实测，仍须覆盖至少两个品牌和有历史数据的旧账号。
@@ -34,7 +36,7 @@
 ### 现存依赖怎样迁出
 
 - [Core 授权与派单](../backend/internal/core/released_review.go)里的品牌、应用、店铺映射仍被复查任务依赖。后续由中台核实通用登记和权限校验，品牌维护映射。迁移前须保留旧任务、原始证据、权限拒绝和历史读回。
-- [工作站授权范围](../backend/internal/core/task_workspace_scope.go)、[工作站接入](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/frontend/src/workspace/reviewEnrollment.ts)和 [P4 业务入口](../functions/p4/pilot.py)分别维护固定范围。逐项对照实际开通、授权和处理能力，避免一个入口开放后另一个仍拒绝。
+- [工作站授权范围](../backend/internal/core/task_workspace_scope.go)、[工作站接入](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/frontend/src/workspace/reviewEnrollment.ts)和 [原复查业务入口](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/pilot.py)分别维护固定范围。[公共复查入口](../functions/p4/platform.py)不登记项目工具。逐项对照实际开通、授权和处理能力，避免一个入口开放后另一个仍拒绝。
 - [公共插件](../frontend/public-extension/extension/manifest.json)和[打包测试](../frontend/public-extension/test/test_release.py)使用公共目录。旧适配器和专属测试按[固定历史目录](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/governance/core-catalog.json)逐项找回。旧代码仍在候选树中时，整树检查继续拦截。
 
 <a id="local"></a>

@@ -1,6 +1,5 @@
-"""Exercise existing collector views with synthetic server facts and raw checkpoints."""
+"""Exercise existing collector views with synthetic server facts."""
 from pathlib import Path
-import re
 import subprocess
 
 
@@ -47,36 +46,4 @@ descendants(container).find(node=>node.tag==='button').onclick();
 assert.deepEqual(saved,[{key:'1',status:'problem',note:'',data:'original-data',rules:'original-rules',expected_revision:8}]);
 renderCouponReview(container,{platform:{coupon_state:{records:[]}}},()=>{});
 assert.ok(!container.textContent.includes('固定有效期'));
-''')
-
-
-def test_columbia_page_stop_preserves_checkpoint_and_same_task_can_resume():
-    path = ROOT / 'delivery/p4/collector-extension/collector-page.js'
-    html = (path.parent / 'collector.html').read_text(encoding='utf-8')
-    assert 'id="stop" hidden' in html
-    source = re.sub(r'^import .*?;\s*', '', path.read_text(encoding='utf-8'), flags=re.M)
-    checkpoint = ROOT / 'p4/tools/columbia/platform-checkpoint.js'
-    node(DOM + f"const {{PlatformCapture:OriginalCapture}}=await import({str(checkpoint.as_uri())!r});" + r'''
-const TOOL='columbia',taskIdValue='task',contextValue={tool:TOOL,task_id:taskIdValue,standard_sha256:'a'.repeat(64),operation:'web'};
-let release,first=true,uploads=0,reads=0;const stored={'old-history':{preserved:true}};
-const storage={async get(key){return {[key]:stored[key]};},async set(value){Object.assign(stored,structuredClone(value));}};
-class Collector {
-  constructor(tab,event,check){this.check=check;}
-  async invoke(){reads++;return {name:'one',raw:'synthetic'};}
-  async web(){const row=await this.invoke('web.detail',{name:'one'});if(first){first=false;await new Promise(resolve=>release=resolve);}this.check();return [row];}
-}
-class PlatformCapture extends OriginalCapture {constructor(context,options){super(context,{...options,storage,CollectorType:Collector});}}
-const collectorContext=async()=>contextValue;
-const submitCapture=async(context,packet)=>{uploads++;assert.equal(packet.collection_complete,true);return {review_result:{outcome:'PASS'}};};
-const renderCouponReview=()=>{};
-globalThis.location={href:'chrome-extension://'+'a'.repeat(32)+'/collector.html?p4_task=task'};
-globalThis.chrome={tabs:{query:async()=>[{id:1,title:'synthetic'}]}};
-''' + source + r'''
-await tick();nodes.get('source-tab').value='1';const runButton=nodes.get('run'),stop=nodes.get('stop');
-const pending=runButton.onclick();await tick();assert.equal(stop.hidden,false);assert.equal(stop.disabled,false);
-stop.onclick();assert.equal(stop.disabled,true);release();await pending;
-assert.equal(uploads,0);assert.equal(stop.hidden,true);assert.ok(nodes.get('status').textContent.includes('停止'));
-const key='p4.columbia.capture.task.'+'a'.repeat(64);assert.equal(stored[key].collection_complete,false);assert.equal(stored[key].upload_state,'NOT_SENT');assert.equal(Object.keys(stored[key].details).length,1);
-await runButton.onclick();assert.equal(uploads,1);assert.equal(reads,1);assert.equal(stored[key].upload_state,'VERIFIED');assert.equal(stored[key].collection_complete,true);
-assert.deepEqual(stored['old-history'],{preserved:true});assert.equal(stop.hidden,true);
 ''')

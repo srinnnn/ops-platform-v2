@@ -95,9 +95,9 @@ P4 轻镜像使用 `delivery/p4/runtime/SHA256SUMS` 和同目录的离线 APK、
 
 运行 `python -B -m pytest -q p4/tests/test_inventory_biore_workspace.py p4/tests/test_import_biore_workspace.py` 验证合成库的只读盘点、重复导入、品牌隔离和冲突拒绝。
 
-## P4 跨电脑复查组件
+## P4 复查授权与历史组件
 
-运行 `python -B -m unittest p4.tests.test_portable_review -v` 验证启动链接、Core 授权回执校验和任务范围隔离。构件使用 `delivery/p4/package-pilot-desktop.py` 绑定固定源码版本并校验离线依赖。Windows 解包后执行 `Install-P4ReviewLink.ps1 -PortalOrigin $approvedPortalOrigin -WhatIf` 核对运行环境和注册命令。真正安装由当前员工或受控安装器执行。
+运行 `python -B -m unittest p4.tests.test_portable_review -v` 验证原任务授权回执校验和任务范围隔离。[旧桌面打包器](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/functions/delivery/p4/package-pilot-desktop.py)与[浏览器关闭回执联调](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/functions/p4/integration/test_collector_stop_http.py)只在原版环境下核对。历史联调仍需原有浏览器、锁定依赖和隔离数据。当前候选保留服务端关闭回执、原单恢复和跨范围拒绝测试。
 
 结束态回归运行 `python -B -m unittest p4.tests.test_portable_completion -v`。用合成 Core 事件回执复现结束事件和结束证据回包丢失，核对原事件编号及同一份证据的重试，覆盖结果摘要不符与租约失效。
 

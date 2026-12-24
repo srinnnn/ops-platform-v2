@@ -24,8 +24,8 @@ The RAPIDO source candidate targets extension 0.2.6. Promotion audit events are 
 | 对象 | 当前可确认 | 仍需核对 |
 | --- | --- | --- |
 | 基础建设 | [A1–A24](../governance/foundation-baseline.json) 为 2026-12-07 第一阶段验收，含 0.2.0 基础连接 | 不能据此推算整体进度 |
-| 员工机 | 负责人确认安装包 0.3.1，[version.py](../employee-agent/version.py) 同为 0.3.1。[客户端说明](../employee-agent/README.md) 保留已登记的五品牌，增加 Rituals 源码候选 | 制品摘要、安装后回读和 SIT 覆盖未在本次实测 |
-| Portal 分发 | [下载解析](../frontend/frontend/src/downloads/employeeClientRelease.ts)、[构建校验](../frontend/tools/verify-employee-client.py)和[测试](../frontend/frontend/src/downloads/employeeClientRelease.test.tsx)仍以 0.3.0 为基线 | 同步可信清单、文件名、版本、源码提交、大小、SHA-256 与构建检查。保留校验，实测页面下载并安装回读 |
+| 旧 Windows 客户端 | [源码版本 0.3.1](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/employee-agent/version.py) 和[配套说明](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/employee-agent/README.md)保留在历史提交 | 旧客户端已从公共候选移出。历史记录不证明已安装或已发布 |
+| Portal 分发 | 当前[下载入口](../frontend/frontend/src/downloads/EmployeeClientDownload.tsx)只提供浏览器公共插件。原[安装包读取](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/frontend/frontend/src/downloads/employeeClientRelease.ts)、[构建校验](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/frontend/tools/verify-employee-client.py)和[旧版测试](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/frontend/frontend/src/downloads/employeeClientRelease.test.tsx)按原版本核对 | 核实唯一下载地址、插件摘要和旧安装地址拒绝访问。页面显示不能证明已安装 |
 | 业务开发 | [#37](https://github.com/srinnnn/ops-platform-v2/pull/37) 授权与监控交互、[#39](https://github.com/srinnnn/ops-platform-v2/pull/39) 指定电脑后台领取与定时提醒、[#40](https://github.com/srinnnn/ops-platform-v2/pull/40) 架构指引均已合入 | [AF/HCO 候选清单](../governance/af-hco-candidate.json) 发布状态 PENDING。无本次现场发布证据 |
 | 后续调度升级 | 主线可查排期、执行和设备领取 | 多任务并行与异常自动接续未取得独立验收记录，不能按计划计为已交付 |
 
@@ -42,7 +42,7 @@ The RAPIDO source candidate targets extension 0.2.6. Promotion audit events are 
 | 高 | [实时任务概览](../backend/internal/core/task_dashboard.go)和[前端](../frontend/frontend/src/admin/TaskSummary.tsx)仅定义 P1、P4 试点来源 | P2、P3 无此概览来源，P1、P4 也仅限配置范围。按模块显示覆盖范围，未接入不填 0 |
 | 中 | [使用统计](../backend/internal/core/auditing.go)按分类、员工、品牌、应用、状态分组，未按动作、模块或日期细分 | 同一应用内不同功能无法从此接口分别计数。用同应用两个动作验证明细与聚合，避免把多次心跳或轮询当作多次使用 |
 | 中 | [定时复查](../backend/internal/core/review_schedules.go)创建复用派发，取消、阻断和到期状态转换未见逐次专属审计 | 逐次验证操作者或系统来源、计划编号、结果及失败原因，区别普通执行取消 |
-| 中 | [字典浏览](../backend/internal/core/platform_dictionary.go)与[员工机静态下载](../frontend/frontend/src/downloads/EmployeeClientDownload.tsx)未见专属使用事件 | 若需统计，定义一次有效查询或下载的证据。浏览器点击不能证明安装成功 |
+| 中 | [字典浏览](../backend/internal/core/platform_dictionary.go)与[公共插件下载](../frontend/frontend/src/downloads/EmployeeClientDownload.tsx)未见专属使用事件 | 若需统计，定义一次有效查询或下载的证据。浏览器点击不能证明安装成功 |
 | 中 | [P4 结果事件](../functions/p4/audit.py)把业务结论 FAIL 映射到 failed，duration_ms 固定为 0 | 复查发现差异与程序异常会混入同一失败统计。分别验证正常有差异、执行失败和未知；耗时另取实测回执 |
 
 <a id="features"></a>
@@ -92,7 +92,7 @@ The RAPIDO source candidate targets extension 0.2.6. Promotion audit events are 
 
 ### English summary
 
-Source review only. The client source and owner-reported package are 0.3.1. Portal download validation still pins 0.3.0. Review audit calls pass task IDs into the application field. The shared review selector includes a fourth candidate for Rituals, and live task summaries cover configured P1/P4 pilots. Business outcomes, employee activity, exceptions, efficiency and infrastructure require independent environment evidence. The Rituals candidate has not been deployed.
+Source review only. The portal candidate offers the browser extension only. Windows installer checks remain in the original revision. Review audit calls pass task IDs into the application field. The shared review selector includes a fourth candidate for Rituals, and live task summaries cover configured P1/P4 pilots. Business outcomes, employee activity, exceptions, efficiency and infrastructure require independent environment evidence. The Rituals candidate has not been deployed.
 
 <a id="anf-extension"></a>
 ## AF / HCO 活动复查插件

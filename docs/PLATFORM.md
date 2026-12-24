@@ -129,7 +129,7 @@ flowchart TD
 | backend/ | 公司 ops-core | 同上，另核对数据库迁移兼容性 |
 | functions/ | 公司 ops-p1-data | 另核对实际启用的业务域、入口和依赖 |
 
-[旧 Windows 客户端](../employee-agent/README.md)及其安装包、历史回执仅供追溯。保留相关源码、原任务和证据，新流程不依赖旧客户端。
+[旧 Windows 客户端](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/employee-agent/README.md)的源码、打包工具和专项测试按原提交保留备查。原任务、历史契约和回执继续保留。当前下载页只提供浏览器公共插件，旧安装地址继续拒绝访问。
 
 先核对[项目分支和 Agent](SDK-GOVERNANCE-PLAN.md#owners)。已有在用分支逐步纳入同一套治理，保留各自的工作目录和 Markdown 记录。中台新任务从核实的 main 派生，品牌项目独立维护并通过已发布接口和制品交接。新增工作树须逐次获钱陈确认。按[交付规范](../governance/zh-CN/remote-delivery-policy.md)逐文件同步获准组件，保留公司配置。区分代码合入、SIT 验证和生产发布。具体构建号、版本、进度及事故记录放在对应交付记录中。
 
@@ -156,7 +156,7 @@ For RAPIDO promotions, the candidate uses the employee’s browser for read-only
 
 Brands combine P1 data, P2 assets, P3 configuration and P4 review through approved contracts. Brand projects own their specific rules, templates and workflows. AF/HCO is one brand project with two independent shop scopes. Preserve the original ANF (AF) and HCO identifiers, permissions, tasks and receipts. Verify both scopes separately.
 
-Portal presents the workspace. Core manages identity, authorization, tasks, file access, receipts and audit. The browser extension is the only employee-side client. It collects and transfers raw inputs within the approved scope and keeps the login session in the browser. The platform independently parses files, maps fields, calculates prices, compares rules and produces results. Retain [legacy Windows client records](../employee-agent/README.md) for historical reference.
+Portal presents the workspace. Core manages identity, authorization, tasks, file access, receipts and audit. The browser extension is the only employee-side client. It collects and transfers raw inputs within the approved scope and keeps the login session in the browser. The platform independently parses files, maps fields, calculates prices, compares rules and produces results. Retain [legacy Windows client records](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/employee-agent/README.md) for historical reference.
 
 Start with [platform governance](CORE-GOVERNANCE.md) and the [capability catalog](../governance/core-catalog.json). Check the [existing interfaces](SDK-INVENTORY.md) and verify published versions before relying on an SDK. Each active branch keeps its own Agent and project records. If existing SDKs suffice, the brand handles the work. Otherwise document the gap and obtain Qian Chen’s explicit approval for each public SDK change before development. See the [governance plan](SDK-GOVERNANCE-PLAN.md#roadmap) for sequencing.
 

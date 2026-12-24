@@ -94,4 +94,4 @@ P4 的 ANF/HCO 活动复查、BAPE 价格核验及 P1 的碧柔日报共用业�
 
 Bee 正式构建固定使用 P4 试点镜像，并在隔离容器验证 ANF/HCO、BAPE 和碧柔复查入口。P1/P4 组合目标 `sit-pilots` 可单独验证，验证镜像保留在本机。[P4 镜像构建说明](delivery/p4/README.md) · [P1 依赖说明](delivery/p1/README.md)
 
-ANF/HCO 活动复核和 BAPE 价格核验的员工端候选支持 Portal 按任务授权，在换电脑后打开原任务并使用当前电脑的工具。见 [员工端安装和使用](delivery/p4/pilot-desktop/README.md)。
+[旧桌面复查组件](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/functions/delivery/p4/pilot-desktop/README.md)的安装与打包说明仅供历史核对。当前公共候选只提供浏览器插件，保留项目按各自版本核实任务授权、结果读回与恢复。

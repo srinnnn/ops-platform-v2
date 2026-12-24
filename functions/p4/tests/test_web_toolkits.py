@@ -2,14 +2,32 @@ import hashlib
 from io import BytesIO
 from zipfile import ZipFile
 import json
-from pathlib import Path
-import runpy
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from p4.web_authority import BRAND
 from p4.web_review import create_web_app
+
+
+def write_catalog(directory):
+    """Supply inert test input with the two existing archive formats."""
+    directory.mkdir()
+    items = []
+    for component, version, members in (
+        ("biore-worker", "0.5.24", {"BioreReview.exe": b"fixture", "Enable-BioreAssistant.ps1": b"# fixture"}),
+        ("biore-chrome", "0.5.23", {"worker.js": b"// fixture", "popup.js": b"// fixture",
+                                    "manifest.json": b'{"version":"0.5.23"}'}),
+    ):
+        stream = BytesIO()
+        with ZipFile(stream, "w") as archive:
+            for name, content in members.items():
+                archive.writestr(name, content)
+        data = stream.getvalue()
+        digest = hashlib.sha256(data).hexdigest()
+        (directory / (digest + ".zip")).write_bytes(data)
+        items.append({"id": component, "version": version, "sha256": digest, "size": len(data)})
+    (directory / "catalog.json").write_text(json.dumps({"brand_id": BRAND, "items": items}), encoding="utf-8")
 
 
 def test_toolkit_catalog_checks_scope_contents_and_access(tmp_path):
@@ -31,16 +49,7 @@ def test_toolkit_catalog_checks_scope_contents_and_access(tmp_path):
         pending = client.get(url).json()["items"]
         assert len(pending) == 2 and all(not r["available"] for r in pending)
         assert client.get(path + "?brand_id=other").status_code == 403
-        native = tmp_path / "native"
-        extension = tmp_path / "extension"
-        native.mkdir()
-        extension.mkdir()
-        (native / "BioreReview.exe").write_bytes(b"isolated package fixture")
-        for name in ("worker.js", "popup.js"):
-            (extension / name).write_text("// fixture")
-        (extension / "manifest.json").write_text(json.dumps({"version": "0.5.23"}))
-        root = Path(__file__).resolve().parents[2]
-        runpy.run_path(str(root / "delivery/p4/package-toolkit.py"))["pack"](native, extension, packages)
+        write_catalog(packages)
         tools = client.get(url).json()["items"]
         assert {t["id"] for t in tools} == {"biore-chrome", "biore-worker"}
         for tool in tools:

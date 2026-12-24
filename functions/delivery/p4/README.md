@@ -24,4 +24,4 @@ P4 服务以 `python -m p4.cli --container --port 8080 --config <挂载配置的
 
 The image requires an explicit mounted configuration or a supported SIT profile. For isolated smoke tests, mount the synthetic CI configuration read-only and pass its path with `--config`.
 
-在干净的 Windows onedir 发布目录和 Chrome 扩展 dist 构建完成后执行 `python delivery/p4/package-toolkit.py --native <含BioreReview.exe的目录> --extension <dist目录> --output <独立品牌目录>`。Windows 包包含 Enable-BioreAssistant.ps1。员工首次解压到固定目录后运行它，即可注册本用户的登录启动项并启动助手。脚本打包两个不可变 ZIP，以 SHA-256 命名，并原子替换 catalog.json。发布者将目录内容发布到 Core 挂载的 NAS 工具目录，Portal 使用 Core 的品牌工具接口。空目录仍展示两个必需组件的待发布状态。真实员工凭据、浏览器配置及工作数据应存放在构建目录外。
+旧 Windows 工具和采集器仅供追溯。按同一个历史版本核对[工具打包](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/functions/delivery/p4/package-toolkit.py)和[旧客户端采集器](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/functions/delivery/p4/package-brand-collector.py)。服务端仍须拒绝跨范围下载、受损内容和已撤销的访问。共享运行时清单和镜像检查继续沿用。

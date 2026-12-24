@@ -22,7 +22,7 @@ V2 无容器回归、固定离线输入、共用 P3 配置及容器入口见 [V2
 
 P4 轻镜像使用 `delivery/p4/runtime/SHA256SUMS` 和同目录的离线 APK、wheel。Bee 启动配置的 P4 回环验证由 `delivery/p4/smoke-first-pilots.py` 执行，配合 `delivery/p4/first-pilots-ci.json` 合成范围以及隔离环境中的独立测试凭据。它覆盖匿名鉴权及 BAPE multipart 解析。实际 SIT 需使用正式登记范围。
 
-碧柔 P1 单日报的 Core 工作区配置见[日报服务说明](../biore-daily-report后端/README.md#单日报任务保存到-core)。`tests/unit/test_core_daily_workspace.py` 使用合成 Core 模拟输入或结果已提交但响应丢失，核对新 worker 沿原任务恢复和授权下载。
+碧柔 P1 单日报的 Core 工作区配置见[日报服务说明](https://github.com/srinnnn/ops-platform-v2/blob/d988dd04c17f629c8c5d39a0dc6025058760c212/functions/biore-daily-report后端/README.md#单日报任务保存到-core)。`tests/unit/test_core_daily_workspace.py` 使用合成 Core 模拟输入或结果已提交但响应丢失，核对新 worker 沿原任务恢复和授权下载。
 
 ## 2026-11-19 P4 文件归档
 

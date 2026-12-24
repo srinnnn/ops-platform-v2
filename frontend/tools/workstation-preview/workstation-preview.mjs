@@ -14,10 +14,8 @@ if (Object.keys(process.env).some(name => name.toUpperCase().startsWith('WORKSTA
 const { handleFeedback } = await import('./feedback-preview.mjs');
 const { platformTasks } = await import('./platform-tasks.mjs');
 const { executionTiming } = await import('./execution-timing.mjs');
-const { fieldDictionaryPreview } = await import('./field-dictionary-preview.mjs');
+const { dictionaryScopes, fieldDictionaryPreview } = await import('./field-dictionary-preview.mjs');
 const { createAutomationApi } = await import('./automation-api.mjs');
-const { createAnfPreview } = await import('./anf-preview.mjs');
-const { createDailyPreview } = await import('./daily-preview.mjs');
 const { searchPreviewAssets } = await import('./asset-preview.mjs');
 const { handleConfigPreview } = await import('./config-preview.mjs');
 const { reviewFixture } = await import('./review-fixture.mjs');
@@ -29,25 +27,14 @@ const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': '
 const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', dateStyle: 'short' });
 const biore = 'f394db42f21dc0b14546113c6bad3224';
 const reviewApp = 'p4-biore-review';
-const dailyPrefix = '/p1/' + biore + '/p1-biore-daily-report/';
-const dailyFiles = new Map();
-for (const name of ['index.html', 'styles.css', 'workbench.mjs', 'client.mjs']) {
-  let contents;
-  try {
-    contents = await readFile(new URL('./daily-report/' + name, import.meta.url));
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    contents = await readFile(new URL('../../../functions/biore-daily-report前端/public/' + name, import.meta.url));
-  }
-  dailyFiles.set(name, contents);
-}
 const alternate = 'synthetic-brand';
 const employee = 'fixture-employee';
 const adminEmployee = 'fixture-admin';
 const brands = [
   { brand_id: biore, name: '碧柔', status: 'ACTIVE', revision: 1, access_epoch: 1 },
   { brand_id:'demo-anta', name:'安踏（合成）', status:'ACTIVE',revision:1,access_epoch:1 },
-  { brand_id: alternate, name: '合成品牌', status: 'ACTIVE', revision: 1, access_epoch: 1 }
+  { brand_id: alternate, name: '合成品牌', status: 'ACTIVE', revision: 1, access_epoch: 1 },
+  ...dictionaryScopes.map(({brandId,name})=>({brand_id:brandId,name,status:'ACTIVE',revision:1,access_epoch:1})),
 ];
 const configBrands = [
   ['842552234f8c9496f6c55ba2359ae221','RAPIDO','p3-rapido-promotion','常规促销','rapido-promotion-previews'],
@@ -56,16 +43,14 @@ const configBrands = [
   ['ac21743329a6a4f80f7be4438c19c5ef','HCO','p3-anf-hco-new-product-sort','新品排序预览','anf-hco-sort-previews'],
 ];
 for (const [brand_id,name] of configBrands) brands.push({ brand_id,name,status:'ACTIVE',revision:1,access_epoch:1 });
-function applications(brand,isAdmin) {
+function applications(brand) {
   const entry = (module_id, application_id, name, actions) => ({module_id,application_id,name,actions,active:true,revision:1});
   const config = configBrands.find(([id]) => id === brand);
   if (brand === 'demo-anta') return [entry('P2','demo-anta-assets','按货号查询素材',['view','asset.search'])];
-  if (config) {
-    const apps=[entry('P3',config[2],config[3],['view'])];
-    if(config[1]==='ANF') apps.push(entry('P1','p1-anf-hco-daily-report','ANF 每日报数',isAdmin?['view','dictionary.read']:['view','dictionary.read','execute','file.upload']));
-    return apps;
-  }
-  if (brand === biore) return [entry('P4',reviewApp,'碧柔促销复查',['view','execute']),entry('P1','p1-biore-daily-report','碧柔日报',isAdmin?['view','dictionary.read']:['view','execute','dictionary.read'])];
+  if (config) return [entry('P3',config[2],config[3],['view'])];
+  if (brand === biore) return [entry('P4',reviewApp,'碧柔促销复查',['view','execute'])];
+  const dictionary = dictionaryScopes.find(scope=>scope.brandId===brand);
+  if (dictionary) return [entry('P1',dictionary.applicationId,dictionary.report,['view','dictionary.read'])];
   return brand === alternate ? [entry('P1','daily','品牌日报',['view'])] : [];
 }
 const page = items => ({ items, next_cursor: null });
@@ -90,7 +75,7 @@ function auditSnapshot() {
   };
 }
 
-function metrics(reviewRows, dailyRows) {
+function metrics(reviewRows) {
   const now = new Date();
   const date = dayFormat.format(now);
   function source(module_id, sourceName, application_id, rows) {
@@ -101,18 +86,18 @@ function metrics(reviewRows, dailyRows) {
       running_application_count:Number(rows.some(row=>(row.execution_state || row.state)?.toUpperCase()==='RUNNING')),
       coverage:{...scope,platform_wide:false,metrics:{created_task_count:'AVAILABLE',queued_task_count:'AVAILABLE',running_application_count:'AVAILABLE'}}};
   }
-  const sources=[source('P4','ops-p4-review',reviewApp,reviewRows),source('P1','ops-p1-data','p1-biore-daily-report',dailyRows)];
+  const sources=[source('P4','ops-p4-review',reviewApp,reviewRows)];
   const coverage={platform_wide:false,metrics:sources[0].coverage.metrics};
-  const totals=Object.fromEntries(Object.keys(coverage.metrics).map(key=>[key,sources[0][key]+sources[1][key]]));
+  const totals=Object.fromEntries(Object.keys(coverage.metrics).map(key=>[key,sources[0][key]]));
   return { date, timezone:'Asia/Shanghai', sources, coverage, totals };
 }
 
 const basePort = Number(process.env.PORTAL_FIXTURE_BASE_PORT ?? 19687);
 if (!Number.isInteger(basePort) || basePort < 1024 || basePort > 65534) throw new Error('预览端口无效。');
 const timingSources=[];
-const helpers = ['platform-tasks.mjs','feedback-preview.mjs','execution-timing.mjs','field-dictionary-preview.mjs','automation-api.mjs','automation-engine.mjs','plan-reminders.mjs','review-fixture.mjs','anf-preview.mjs','anf_preview_worker.py','asset-preview.mjs','asset-preview.py','config-preview.mjs','daily-preview.mjs','daily-synthetic.py','sample-inputs.mjs'];
+const helpers = ['platform-tasks.mjs','feedback-preview.mjs','execution-timing.mjs','field-dictionary-preview.mjs','automation-api.mjs','automation-engine.mjs','plan-reminders.mjs','review-fixture.mjs','asset-preview.mjs','asset-preview.py','config-preview.mjs'];
 const helperBytes = await Promise.all(helpers.map(name=>readFile(new URL(name,import.meta.url))));
-const stamp = createHash('sha256').update(Buffer.concat(helperBytes)).update(Buffer.concat([...dailyFiles.values()])).update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
+const stamp = createHash('sha256').update(Buffer.concat(helperBytes)).update(rolePage).update(await readFile(fileURLToPath(import.meta.url))).update(await readFile(resolve(dist,'index.html'))).update(dist).digest('hex');
 const origin = port => 'http://127.0.0.1:' + port;
 if (ensure) {
   async function probe(port) {
@@ -137,32 +122,29 @@ if (ensure) {
 else {
   const reviews=[];
   const allTasks = () => reviews.flatMap(review=>review.snapshot());
-  const daily = createDailyPreview({storePath:resolve(dist,'..','preview-daily.json')});
-  const anf=createAnfPreview({storePath:resolve(dist,'..','preview-anf.json'),brandId:configBrands.find(row=>row[1]==='ANF')[0]});
-  timingSources.push(anf.timingRows, daily.timingRows);
   const csrf = randomUUID();
-  startRoleServer(basePort, false, reviews, allTasks, daily, csrf, anf);
-  startRoleServer(basePort + 1, true, reviews, allTasks, daily, csrf, anf);
+  startRoleServer(basePort, false, reviews, allTasks, csrf);
+  startRoleServer(basePort + 1, true, reviews, allTasks, csrf);
 }
 
-function feedbackApplications(brandId, isAdmin) {
+function feedbackApplications(brandId) {
   const brand = brands.find(b => b.brand_id === brandId && b.status === 'ACTIVE');
   if (!brand) return null;
-  return applications(brandId, isAdmin).filter(a => a.active && a.actions.includes('view')).map(app => ({
+  return applications(brandId).filter(a => a.active && a.actions.includes('view')).map(app => ({
     brand_id:brandId,brand_name:brand.name,application_id:app.application_id,application_name:app.name,
   }));
 }
 
-function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
+function startRoleServer(port, isAdmin, reviews, allTasks, csrf) {
   const grantFile=resolve(dist,'..','automation-'+port+'-grant.json');
   let denied=existsSync(grantFile) && JSON.parse(readFileSync(grantFile,'utf8')).denied!==false;
   let signedOut = false;
   let authorizationRevision=1;
   const owner=isAdmin?adminEmployee:employee;
   const review=reviewFixture({employee:owner,biore,reviewApp,storePath:resolve(dist,'..','preview-review-'+port+'.json'),
-    hasGrant:(who,brand,app)=>who===owner && !denied && applications(brand,isAdmin).some(grant=>grant.application_id===app && grant.actions.includes('execute'))});
+    hasGrant:(who,brand,app)=>who===owner && !denied && applications(brand).some(grant=>grant.application_id===app && grant.actions.includes('execute'))});
   reviews.push(review);
-  const automation=createAutomationApi({storePath:resolve(dist,'..','automation-'+port+'-'+owner+'.json'),owner,isAdmin,sharedPath:resolve(dist,'..','automation-'+basePort+'-shared.json'),hasGrant:()=>!denied && applications('demo-anta',isAdmin).some(app=>app.actions.includes('asset.search'))});
+  const automation=createAutomationApi({storePath:resolve(dist,'..','automation-'+port+'-'+owner+'.json'),owner,isAdmin,sharedPath:resolve(dist,'..','automation-'+basePort+'-shared.json'),hasGrant:()=>!denied && applications('demo-anta').some(app=>app.actions.includes('asset.search'))});
   timingSources.push(()=>automation.timingRows().map(row=>({...row,brand:'demo-anta'})));
   createServer(async (req, res) => {
     const expectedHost = '127.0.0.1:' + port;
@@ -196,11 +178,11 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
     const brand = url.searchParams.get('brand_id');
     const path = url.pathname;
     res.setHeader('Set-Cookie','__Host-ops-core-csrf='+csrf+'; Path=/; Secure; SameSite=Strict');
-    if (req.method==='POST' && (path.endsWith('/schedule') || path.startsWith('/api/core/v1/automation/my-review-schedules/') || path==='/api/workstation/automation' || path.startsWith('/p1/') || path.startsWith('/api/p3/') || path.startsWith('/workbench/p2/')) &&
+    if (/^\/(?:api\/)?p1(?:\/|$)/.test(path)) return json({error:{code:'PREVIEW_NOT_CONFIGURED'}},404);
+    if (req.method==='POST' && (path.endsWith('/schedule') || path.startsWith('/api/core/v1/automation/my-review-schedules/') || path==='/api/workstation/automation' || path.startsWith('/api/p3/') || path.startsWith('/workbench/p2/')) &&
         (req.headers.origin!==origin(port) || req.headers['x-csrf-token']!==csrf)) return json({error:'PERMISSION_DENIED'},403);
     if (await handleFeedback(req,url,json,{employee:id,isAdmin,denied,signedOut,csrf,origin:origin(port),feedbackApplications,store:resolve(dist,'..','feedback-'+basePort+'.json')})) return;
     if(path==='/api/workstation/automation')return automation(req,res,url,json,{signedOut,denied});
-    if (await anf(req,res,url,json,{employee:id,canExecute:!isAdmin,denied,signedOut})) return;
     if (path === '/workbench/p2/api/vector/search') {
       if (signedOut || denied) return json({error:'PERMISSION_DENIED'},signedOut?401:403);
       if (req.method!=='POST' || url.searchParams.get('brand')!=='ANTA') return json({error:'INVALID_SCOPE'},403);
@@ -215,31 +197,6 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
     if (path.startsWith('/api/p3/v1/')) {
       const allowed = configBrands.some(([id,,, ,route]) => path === '/api/p3/v1/brands/'+id+'/'+route);
       return handleConfigPreview(req,res,url,json,{denied:denied || !allowed,signedOut});
-    }
-    if (path.startsWith('/p1/')) {
-      if (signedOut || denied) return json({detail:'请登录具有碧柔日报查看权限的账号。'}, signedOut ? 401 : 403);
-      if (!path.startsWith(dailyPrefix)) return json({detail:'日报不存在。'}, 404);
-      if (path.startsWith(dailyPrefix+'samples/') || path.startsWith(dailyPrefix+'api/')) {
-        return daily(req,res,url,json,{employee:id,canExecute:!isAdmin,denied,signedOut});
-      }
-      if (req.method !== 'GET') return json({detail:'不支持此操作。'}, 405);
-      const name = path.slice(dailyPrefix.length) || 'index.html';
-
-      if (name==='sample-inputs.mjs') {
-        res.writeHead(200,{'Content-Type':'text/javascript'});
-        return res.end(await readFile(new URL('./sample-inputs.mjs',import.meta.url)));
-      }
-      const contents = dailyFiles.get(name);
-      if (!contents) return json({detail:'资源不存在。'}, 404);
-      res.writeHead(200, {'Content-Type': name.endsWith('.mjs') ? 'text/javascript' : mime[extname(name)]});
-      if (name === 'index.html') {
-        if (!isAdmin) return res.end(contents.toString().replace('<div class="form-body">',
-          '<div class="form-body"><button id="load-samples" type="button">载入本机验收样表</button><script type="module" src="sample-inputs.mjs"></script>'));
-        return res.end(contents.toString()
-          .replace('<div class="form-body">', '<fieldset disabled style="border:0;margin:0;padding:0"><legend>本机预览仅开放日报查看。</legend><div class="form-body">')
-          .replace('</form>', '</fieldset></form>'));
-      }
-      return res.end(contents);
     }
     if (path==='/__fixture/sample.xlsx' && !signedOut && !denied) return await review.handle(req,res,url,json);
     if (path.startsWith('/api/core/v1/') || path.startsWith('/api/p4/v2/')) {
@@ -265,7 +222,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
         if(summary && (!isAdmin || denied))return json({error:{code:'PERMISSION_DENIED'}},403);
         const result=platformTasks(reviews.flatMap(r=>r.executions()),url.searchParams,summary,id,
           (brandId,appId)=>!denied && brands.some(b=>b.brand_id===brandId && b.status==='ACTIVE') &&
-            (!appId || applications(brandId,isAdmin).some(a=>a.application_id===appId && a.active && a.actions.includes('view') &&
+            (!appId || applications(brandId).some(a=>a.application_id===appId && a.active && a.actions.includes('view') &&
               (appId!==reviewApp || a.actions.includes('execute')))),brands);
         return json(result.body,result.status);
       }
@@ -273,13 +230,13 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
       const dictionary=/^\/api\/core\/v1\/brands\/([^/]+)\/field-dictionary$/.exec(path);
       if(dictionary){
         const brandId=dictionary[1],applicationId=url.searchParams.get('application_id');
-        const authorized=applications(brandId,isAdmin).some(app=>app.application_id===applicationId && app.actions.includes('dictionary.read'));
+        const authorized=applications(brandId).some(app=>app.application_id===applicationId && app.actions.includes('dictionary.read'));
         const result=fieldDictionaryPreview({brandId,applicationId,report:url.searchParams.get('report'),catalogVersion:url.searchParams.get('catalog_version'),authorized});
         return json(result.body,result.status);
       }
-      if (path === '/api/core/v1/applications') return json(page(applications(brand,isAdmin)));
+      if (path === '/api/core/v1/applications') return json(page(applications(brand)));
       if (path === '/api/core/v1/me/permissions') return json({ employee_id:id,brand_id:brand,authorization_revision:authorizationRevision,
-        permissions:applications(brand,isAdmin).flatMap(app=>app.actions.map(action=>({module_id:app.module_id,application_id:app.application_id,action}))) });
+        permissions:applications(brand).flatMap(app=>app.actions.map(action=>({module_id:app.module_id,application_id:app.application_id,action}))) });
       if (path.endsWith('/brand-memberships')) return json({employee_id:id,brand_id:brand,configured:true,active:true,brand_epoch:1,current_brand_access_epoch:1,effective:true,revision:1});
       if(path==='/api/core/v1/admin/execution-timing'){
         if(!isAdmin || denied)return json({error:{code:'PERMISSION_DENIED'}},403);
@@ -289,7 +246,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, daily, csrf, anf) {
       }
       if (path.startsWith('/api/core/v1/statistics/') || path === '/api/core/v1/audit-events') {
         if (!isAdmin || denied) return json({ error: { code: 'PERMISSION_DENIED' } }, 403);
-        if (path.endsWith('/statistics/task-summary')) return json(metrics(allTasks(),daily.snapshot()));
+        if (path.endsWith('/statistics/task-summary')) return json(metrics(allTasks()));
         if (path.endsWith('/statistics/audit-summary')) return json(auditSnapshot());
         if (path.endsWith('/audit-events')) return json(page([{
           event_id: 'fixture-audit-01', occurred_at: new Date().toISOString(), actor_id: employee,

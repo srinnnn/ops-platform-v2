@@ -1,6 +1,0 @@
-version: 1
-# Candidate exports stay opt-in until real-engine and five-day business acceptance.
-weekly_export: false
-transient_retries: 2
-required_pilot_days: 5
-manual_work_reduction_target: 0.70

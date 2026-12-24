@@ -1,5 +1,0 @@
-# 仅用于已有 WPS/Excel 环境的本地兼容运行，不作为 Ubuntu 的替代部署。
-# BIORE_SPREADSHEET_CONFIG 指向此文件时生效。
-backend: windows_com
-python: ../.venv/Scripts/python.exe
-timeout_seconds: 240

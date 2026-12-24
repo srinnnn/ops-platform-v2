@@ -12,24 +12,22 @@ CONTEXTS = {
     "functions": ("Dockerfile", "p4/pyproject.toml"),
 }
 DOMAIN_ROOTS = {
-    "p1": ("p1_platform", "biore-daily-report后端/src", "p1_anf_daily"),
+    "p1": ("p1_platform",),
     "p2": ("p2-image/backend/dam_control_center", "p2-image/backend/image_naming_ui"),
     "p3": ("p3",),
     "p4": ("p4",),
 }
 OWNERS = {
-    "biore_daily_report": "p1",
     "ops_p1_data": "p1",
     "p1_platform": "p1",
-    "p1_anf_daily": "p1",
     "dam_control_center": "p2",
     "image_naming_ui": "p2",
     "p3": "p3",
     "p4": "p4",
 }
-# This inherited entry point composes the separately authorized P1 and P4
-# HTTP applications. Keep the existing import path for its CLI consumers.
-COMPOSITION_IMPORTS = {("p4/sit_container.py", "p1_platform.gateway")}
+# Removed report applications must not reappear as implicit P1 dependencies.
+DAILY_PACKAGE = re.compile(r"(?:p1_\w+_daily|\w+_daily_report)", re.IGNORECASE)
+DAILY_ROOT = re.compile(r".+-daily-report(?:前端|后端)", re.IGNORECASE)
 CONTEXT_ESCAPE = re.compile(r'(^|[\s"\[])(?:\.\./)+')
 BUSINESS_REPOS = {"ops-p1-data", "ops-p2-image", "ops-p3-config", "ops-p4-review", "ops-portal"}
 
@@ -76,6 +74,9 @@ def check_domain_imports() -> int:
     functions = ROOT / "functions"
     count = 0
     violations = []
+    for entry in functions.iterdir():
+        if DAILY_ROOT.fullmatch(entry.name) or DAILY_PACKAGE.fullmatch(entry.stem):
+            violations.append(f"{entry.relative_to(ROOT)} belongs in an application checkout")
     for domain, roots in DOMAIN_ROOTS.items():
         for root in (functions / path for path in roots):
             if not root.is_dir():
@@ -88,8 +89,9 @@ def check_domain_imports() -> int:
                 tree = ast.parse(file.read_bytes(), filename=str(file))
                 for name in imports_in(tree):
                     owner = OWNERS.get(name.partition(".")[0])
-                    direct = (file.relative_to(functions).as_posix(), name)
-                    if owner and owner != domain and direct not in COMPOSITION_IMPORTS:
+                    if DAILY_PACKAGE.fullmatch(name.partition(".")[0]):
+                        violations.append(f"{file.relative_to(ROOT)} imports removed application {name}")
+                    elif owner and owner != domain:
                         violations.append(f"{file.relative_to(ROOT)} imports {name} ({owner})")
     if violations:
         raise ValueError("Direct cross-domain imports:\n" + "\n".join(violations))

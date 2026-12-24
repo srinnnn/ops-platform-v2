@@ -1,4 +1,4 @@
-"""Same-origin entry point for Core and the three isolated P1 services."""
+"""Same-origin entry point for Core and isolated P1 services."""
 
 from __future__ import annotations
 

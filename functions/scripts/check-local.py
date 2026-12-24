@@ -12,15 +12,13 @@ from tempfile import TemporaryDirectory
 
 
 ROOT = Path(__file__).resolve().parents[1]
-P1 = ROOT / "biore-daily-report后端"
 P2 = ROOT / "p2-image" / "backend"
 PORTAL_P2 = ROOT.parent / "frontend" / "modules" / "p2-image"
 
-P1_TESTS = (
-    "tests/unit/test_core_daily_reader.py",
-    "tests/unit/test_core_daily_workspace.py",
-    "tests/unit/test_core_dictionary.py",
-    "tests/unit/test_web_app.py",
+PUBLIC_P1_TESTS = (
+    "tests/test_p1_platform.py",
+    "tests/test_p1_task_metrics.py",
+    "tests/test_p1_excel.py",
 )
 PUBLIC_P4_TESTS = (
     "tests/test_offline_inputs.py",
@@ -62,7 +60,7 @@ def pytest(cwd, tests, *, search_path=()):
 
 def verify_legacy_review():
     """Replay the original combination outside the public import path."""
-    print(f"Historical review tests only: {LEGACY_SOURCE}", flush=True)
+    print(f"Historical data and review tests only: {LEGACY_SOURCE}", flush=True)
     with TemporaryDirectory(prefix="review-history-") as tmp:
         archive = Path(tmp) / "source.tar"
         subprocess.run(["git", "--no-replace-objects", "archive", "--format=tar",
@@ -75,14 +73,25 @@ def verify_legacy_review():
             source.extractall(legacy, filter="data")
         # Read the exact suite from the pinned version without importing its runner.
         script = ast.parse((legacy / "scripts/check-local.py").read_bytes())
-        suite, = [ast.literal_eval(node.value) for node in script.body
-                  if isinstance(node, ast.Assign) and len(node.targets) == 1
-                  and isinstance(node.targets[0], ast.Name) and node.targets[0].id == "P4_TESTS"]
-        if (not isinstance(suite, tuple) or len(suite) != 12 or len(set(suite)) != 12
-                or any(not (legacy / name).is_file() for name in suite)):
-            raise ValueError("Incomplete historical review suite")
-        pytest(legacy, suite, search_path=(legacy, legacy / "p4/tools/biore/app/backend",
-                                          legacy / P1.name / "src"))
+        assignments = {node.targets[0].id: node.value for node in script.body
+                       if isinstance(node, ast.Assign) and len(node.targets) == 1
+                       and isinstance(node.targets[0], ast.Name)}
+
+        def pinned_tests(name, count, base):
+            suite = ast.literal_eval(assignments[name])
+            if (not isinstance(suite, tuple) or len(suite) != count or len(set(suite)) != count
+                    or any(not (base / path).is_file() for path in suite)):
+                raise ValueError(f"Incomplete historical suite: {name}")
+            return suite
+
+        daily = legacy / ast.literal_eval(assignments["P1"].right)
+        workspace, = legacy.glob("p1_*_daily/tests/test_workspace.py")
+        tests = pinned_tests("P1_TESTS", 4, daily)
+        review = pinned_tests("P4_TESTS", 12, legacy)
+        pytest(daily, tests, search_path=(daily / "src", legacy))
+        pytest(legacy, (str(workspace.relative_to(legacy)),), search_path=(legacy,))
+        pytest(legacy, review, search_path=(legacy, legacy / "p4/tools/biore/app/backend",
+                                           daily / "src"))
 
 
 def main():
@@ -90,8 +99,8 @@ def main():
     parser.add_argument("suite", choices=("p1-p4", "p2", "p3"))
     suite = parser.parse_args().suite
     if suite == "p1-p4":
-        pytest(P1, P1_TESTS, search_path=(P1 / "src", ROOT))
-        pytest(ROOT, ("p1_anf_daily/tests/test_workspace.py",), search_path=(ROOT,))
+        print("Current P1 shared data services", flush=True)
+        pytest(ROOT, PUBLIC_P1_TESTS, search_path=(ROOT,))
         print("Current standalone and shared listener checks", flush=True)
         pytest(ROOT, PUBLIC_P4_TESTS, search_path=(ROOT,))
         verify_legacy_review()

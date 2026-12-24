@@ -18,7 +18,7 @@ Bee 上海 SIT 使用 `ENV_ORIGIN=sit` 与显式 `OPS_P4_CONTAINER_PROFILE=first
 
 停止回执验签沿用 `OPS_P4_STOP_PROOF_TRUST_JSON` 及独立的 Bee 保密变量。需要核对配置时，将普通变量 `OPS_P4_REQUIRE_PORTABLE_PROOF` 设置为 `0`，启动后从每个 P4 副本的 `/api/health` 读取 `portable_stop_proof.anf`、`.hco` 和 `.bape`。配置 `1` 时，ANF 与 BAPE 均须至少有一个已登记试点，且各自的全部已配置店铺范围均能精确匹配验签配置，否则容器停止启动。HCO 继续独立显示就绪状态。留空使用原有健康响应。上线前分别核对 Core 开通范围、P4 各副本配置及员工机工具签发，员工用实际复查验证结束回执。
 
-可选 `daily_report` 对象使用 `core_origin`、`brand_id`、`application_id`、`routes_file`、`config_root`。路由文件采用 [P1 示例结构](../config/p1-routes.example.json)，正式仅登记碧柔 P1，worker 上游设为 `http://127.0.0.1:8002`，前端静态目录为 `/app/biore/frontend`。启动时设置 `P1_WORKSPACE_STORAGE=core`，读取独立的 `OPS_P1_BIORE_WORKSPACE_SECRET`，临时目录随工作进程生命周期管理。报表配置随批准的制表规则提供。Portal 将 `/api/p4/` 和 `/p1/` 转发到同一业务 listener，保留碧柔 `/api/p4/v2/` 和健康检查。
+可选 `daily_report` 对象使用 `core_origin`、`brand_id`、`application_id`、`routes_file`、`config_root`。路由文件采用 [历史 P1 配置](https://github.com/srinnnn/ops-platform-v2/blob/d988dd04c17f629c8c5d39a0dc6025058760c212/functions/config/p1-routes.example.json)，正式仅登记碧柔 P1，worker 上游设为 `http://127.0.0.1:8002`，前端静态目录为 `/app/biore/frontend`。启动时设置 `P1_WORKSPACE_STORAGE=core`，读取独立的 `OPS_P1_BIORE_WORKSPACE_SECRET`，临时目录随工作进程生命周期管理。报表配置随批准的制表规则提供。Portal 将 `/api/p4/` 和 `/p1/` 转发到同一业务 listener，保留碧柔 `/api/p4/v2/` 和健康检查。
 
 P4 与 P1 从 Core 读取任务、进度和回执。归档回执结果未知时按原操作 ID 查询。旧 SQLite 先停写并取得一致性副本，再核对原任务号、文件摘要和回执。实际品牌开通按各自上海 SIT 业务验收执行。
 
@@ -26,7 +26,7 @@ P4 与 P1 从 Core 读取任务、进度和回执。归档回执结果未知时�
 
 - ANF/HCO 使用 `/api/p4/v1/tasks` 创建、查找、上传原表和派发。任务完整结果包括原表与结果包的 Core 回执。员工端读取任务输入和回传时需要已验证租约。每品牌至少验收一个已授权员工和一次跨品牌拒绝。
 - BAPE 用 `/api/p4/v1/bape/price-verifications/inspection` 预览表头，再提交已确认映射及目标价 Excel。新版候选员工端仅按 [采集接入说明](../p4/tools/bape/README.md) 导出、下载及上传原始ZIP；Functions从Core原表和原始ZIP调用固定原算法独立核验，唯一结果ZIP含原始采集及四份报告。旧员工自报结果和输出归档入口已拒绝三品牌写入，不能以旧本机VERIFY作为新版验收。当前仍须完成独审、正式镜像与客户端、真实店铺容量及SIT验收；后文历史测试不代表新版已上线。
-- 碧柔 P1 先验证文件出表和授权交付，再以明确配置开启 Core 字段字典。[碧柔开发与启动说明](../biore-daily-report后端/README.md)和[文件模式说明](../biore-daily-report后端/README-拆分后端.md)提供受控规则、模板和测试入口。字典映射、精确 report 标识及脱敏样表由业务提供。
+- 碧柔 P1 先验证文件出表和授权交付，再以明确配置开启 Core 字段字典。[碧柔开发与启动说明](https://github.com/srinnnn/ops-platform-v2/blob/d988dd04c17f629c8c5d39a0dc6025058760c212/functions/biore-daily-report后端/README.md)和[文件模式说明](../biore-daily-report后端/README-拆分后端.md)提供受控规则、模板和测试入口。字典映射、精确 report 标识及脱敏样表由业务提供。
 - 保持碧柔 P4 下载、派发和归档的原接口回归。业务验收按试点单独记源码、镜像、SIT 任务号、产物哈希与复核人。单项暂停时，撤下该应用开通及相应配置，保留任务和归档数据。
 
 本地隔离验证、共享镜像构建、真实 SIT 任务验收和生产发布分别记证据。

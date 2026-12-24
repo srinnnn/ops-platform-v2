@@ -121,3 +121,115 @@ func testRetiredReportAccess(t *testing.T, legacy string) {
 	mgWrite(t, a, "PUT", opening, map[string]any{"module_id": "P1", "enabled": false, "expected_revision": 1, "reason": "fixture"}, 200)
 	mgWrite(t, a, "PATCH", "/applications/"+legacy, map[string]any{"active": false, "expected_revision": 1, "reason": "fixture"}, 200)
 }
+
+func TestRetiredReportReceiptReadback(t *testing.T) {
+	for _, id := range []string{anfHcoDailyWorkspaceApp, bioreDailyApp} {
+		for _, owner := range []string{"admin", "user"} {
+			for _, op := range []string{"file.upload", "execution.display-name.update", "task-notification.create"} {
+				t.Run(id+"/"+owner+"/"+op, func(t *testing.T) {
+					base, brand := armSeed(t)
+					a := appWithReceipts(t, base)
+					if err := a.DB.AutoMigrate(&executionDisplayName{}, &TaskNotification{}); err != nil {
+						t.Fatal(err)
+					}
+					actions := []string{"view", "execute", "file.metadata.read", "file.upload"}
+					app := Application{ID: id, ModuleID: "P1", Name: "Old", Active: true, Actions: actions, Revision: 1}
+					job := Execution{ID: newID(), BrandID: brand, EmployeeID: owner, Envelope: map[string]any{"application_id": id}, Revision: 1}
+					receiptReadInsert(t, a.DB, &app, &job,
+						&BrandApplication{BrandID: brand, ApplicationID: id, Active: true, Revision: 1},
+						&Grant{ID: newID(), BrandID: brand, EmployeeID: owner, ModuleID: app.ModuleID, ApplicationID: id, Actions: actions, Status: "ACTIVE", Epoch: 1, StartsAt: syntheticGrantStart(), Revision: 1})
+					row := receiptReadSeed(t, a, 1, owner, receiptCommitted, now())
+					row.OperationType, row.ResultType = op, receiptString(receiptResultType(op))
+					row.ResultBrandID, row.ResultModuleID, row.ResultApplicationID = &brand, &app.ModuleID, &app.ID
+					var expected string
+					switch op {
+					case "file.upload":
+						file := FileRecord{ID: newID(), BrandID: brand, ModuleID: app.ModuleID, ApplicationID: id, Version: 1, StorageKey: "fixture-key", LineageID: "fixture-line"}
+						receiptReadInsert(t, a.DB, &file)
+						row.ResultID, row.ResultRevision = &file.ID, &file.Version
+					case "execution.display-name.update":
+						label := executionDisplayName{ExecutionID: job.ID, DisplayName: "Old", Revision: 1}
+						receiptReadInsert(t, a.DB, &label)
+						row.ResultEmployeeID, row.ResultID, row.ResultRevision = &owner, &job.ID, &label.Revision
+						expected = textHash(label.DisplayName)
+					case "task-notification.create":
+						n := TaskNotification{ID: newID(), ExecutionID: job.ID, EmployeeID: owner, Revision: 1, Status: "PENDING"}
+						receiptReadInsert(t, a.DB, &n)
+						row.ResultEmployeeID, row.ResultID, row.ResultRevision = &owner, &n.ID, &n.Revision
+						expected = n.Status
+					}
+					// Reconstruct the evidence captured while the old application was still available.
+					raw, err := json.Marshal(operationReadbackEvidence{PolicyVersion: 1, OperationType: op, EmployeeID: owner,
+						Result: receiptResultReference(row), EmployeeRevision: 1, BrandEpoch: 1, PermissionReference: "former-access", QualifiedAt: now(), ExpectedState: expected})
+					if err != nil {
+						t.Fatal(err)
+					}
+					row.ReadbackEvidence = receiptString(string(raw))
+					if _, ok := originalReadbackEvidence(row, receiptResultReference(row)); !ok {
+						t.Fatal("fixture lacks historical readback")
+					}
+					receiptReadInsert(t, a.DB, &row, &OperationEmployeeGate{EmployeeID: owner, OperationIDHash: &row.OperationIDHash, Generation: row.Generation})
+					const list = "/api/core/v1/operations"
+					path := list + "/" + row.OperationID
+					page := receiptTestDecode[operationReceiptPage](t, receiptReadRequest(a, owner, "GET", list, ""), 200)
+					if len(page.Items) != 1 || page.Items[0].OperationID != row.OperationID {
+						t.Fatal("missing receipt")
+					}
+					detail := receiptTestDecode[operationReceiptView](t, receiptReadRequest(a, owner, "GET", path, ""), 200)
+					for _, view := range []operationReceiptView{page.Items[0], detail} {
+						if view.ResultRef != nil || view.AvailableAcknowledgementMode != nil {
+							t.Fatal("retired resource exposed or marked as a personal revocation")
+						}
+					}
+					for _, mode := range []string{receiptObjectVerified, receiptOutcomeAcknowledged} {
+						requireReceiptHTTP(t, receiptReadRequest(a, owner, "PUT", path+"/acknowledgement", `{"mode":"`+mode+`"}`), 409, "ACKNOWLEDGEMENT_MODE_NOT_ALLOWED")
+					}
+					var gate OperationEmployeeGate
+					var saved OperationReceipt
+					if err := a.DB.First(&gate, "employee_id = ?", owner).Error; err != nil || receiptValue(gate.OperationIDHash) != row.OperationIDHash {
+						t.Fatal("gate changed", err)
+					}
+					if err := a.DB.First(&saved, "operation_id_hash = ?", row.OperationIDHash).Error; err != nil || saved.AcknowledgementState != receiptUnacknowledged || saved.State != receiptCommitted {
+						t.Fatal("receipt changed", err)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestRetiredReportAdminCanVerifyOnlyOwnPendingApplication(t *testing.T) {
+	base, brand := armSeed(t)
+	identity := base.Identity.(*SyntheticIdentity)
+	identity.Principals["peer"] = Principal{Subject: "peer", Kind: "employee", EmployeeID: "peer"}
+	a := appWithReceipts(t, base)
+	const id = anfHcoDailyWorkspaceApp
+	receiptReadInsert(t, a.DB,
+		&Employee{ID: "peer", Name: "Peer", Status: "ACTIVE", Superadmin: true, Revision: 1},
+		&Application{ID: id, ModuleID: "P1", Active: true, Actions: []string{"view"}, Revision: 1},
+		&Application{ID: bioreDailyApp, ModuleID: "P1", Active: true, Actions: []string{"view"}, Revision: 1})
+	const prefix = "/api/core/v1/"
+	const apps = prefix + "applications"
+	check := func(actor, path string, visible bool) {
+		t.Helper()
+		resp := receiptHTTP(a, "GET", path, actor, "", "", "")
+		requireReceiptHTTP(t, resp, 200, "")
+		if strings.Contains(resp.Body.String(), id) != visible || strings.Contains(resp.Body.String(), bioreDailyApp) {
+			t.Fatal("wrong catalog visibility", actor, path)
+		}
+		if visible {
+			requireReceiptHTTP(t, resp, 200, `"revision":2`)
+		}
+	}
+	check("admin", apps, false)
+	requireReceiptHTTP(t, receiptHTTP(a, "PATCH", apps+"/"+id, "admin", testReceiptID, testReceiptKey,
+		`{"active":false,"expected_revision":1,"reason":"retire"}`), 200, id)
+	check("admin", apps, true)
+	check("peer", apps, false)
+	check("admin", apps+"?brand_id="+brand, false)
+	path := prefix + "operations/" + testReceiptID
+	requireReceiptHTTP(t, receiptReadRequest(a, "admin", "GET", path, ""), 200, receiptObjectVerified)
+	requireReceiptHTTP(t, receiptReadRequest(a, "admin", "PUT", path+"/acknowledgement", `{"mode":"OBJECT_VERIFIED"}`), 200, "OBJECT_READBACK_VERIFIED")
+	check("admin", apps, false)
+	requireReceiptHTTP(t, receiptHTTP(a, "POST", prefix+"employees", "admin", testReceiptID2, testReceiptKey2, `{"name":"Synthetic receipt"}`), 201, "employee_id")
+}

@@ -482,7 +482,22 @@ func (a *App) registerManagement() {
 		}
 		for _, app := range all {
 			if retiredReportApplication(app.ID) {
-				continue
+				// Only the administrator verifying their own application write
+				// needs the catalog row. Never restore a business entry.
+				if bid != "" || !a.Config.OperationReceipts {
+					continue
+				}
+				var pending int64
+				if e := tx.Model(&OperationReceipt{}).
+					Where("employee_id = ? AND state = ? AND acknowledgement_state = ?", p.EmployeeID, receiptCommitted, receiptUnacknowledged).
+					Where("operation_type IN ? AND result_type = ?", []string{"application.create", "application.update"}, "application").
+					Where("result_id = ? AND result_module_id = ? AND result_revision BETWEEN 1 AND ?", app.ID, app.ModuleID, app.Revision).
+					Count(&pending).Error; e != nil {
+					return nil, e
+				}
+				if pending == 0 {
+					continue
+				}
 			}
 			if bid == "" {
 				rows = append(rows, applicationEntry{Application: app})

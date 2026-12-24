@@ -154,7 +154,7 @@ P4 跨电脑接单候选的本地验证与配置见 [开发说明](docs/DEVELOPM
 
 登录失败时，用页面上的 `request_id` 在 Core 应用日志中搜索 `login_diagnostic`。[登录诊断字段和查询步骤](docs/LOGGING_POLICY_V1.md#登录诊断)
 
-碧柔 P1 日报支持由 Functions 通过已有任务工作区读取 PostgreSQL 中的版本化业务规则。接口、迁移与兼容顺序见 [接口契约](docs/API_CONTRACT.md) 和 [数据库](docs/DATABASE.md)。
+保留已冻结的历史规则和版本记录，旧日报工作区已停止提供读取服务。迁移与兼容顺序见[接口契约](docs/API_CONTRACT.md)和[数据库](docs/DATABASE.md)。
 
 
 通用飞书任务提醒候选的配置、迁移和验证入口见 docs/DEVELOPMENT.md「A15 自动触发接线候选」，接口和状态见 docs/API_CONTRACT.md「通用任务飞书提醒」。公司发布状态以固定交付证据为准。

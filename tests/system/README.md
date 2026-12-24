@@ -2,7 +2,9 @@
 
 当前候选未装配旧业务组合镜像，入口脚本会拒绝运行。P1 夹具使用独立的只读测试应用，按店铺、模块和应用核对员工权限及平台任务隔离，不启动专用日报进程，不提供其服务凭据。保留原 P2、P3、P4 测试要求。未启动完整组合时不能记为通过。
 
-The archived all-in-one image is unavailable on this candidate. The P1 fixture now checks scoped Core access without a report worker. The entry script must fail until the full integration environment is available.
+夹具登记两条已取消的执行记录，先核对员工能查到两条，再按模块、店铺、应用分别及组合筛选，逐项匹配唯一记录。复查草稿创建后再次核对。缺少成员确认或授权有效期迁移时拒绝准备测试数据。
+
+The archived all-in-one image is unavailable on this candidate. The P1 fixture checks scoped Core access using two cancelled executions without a report worker. The entry script must fail until the full integration environment is available.
 
 ## 历史组合的验收条件
 

@@ -67,11 +67,23 @@ def verify(run):
         assert any(row["application_id"] == scope["application_id"] and row["module_id"] == domain and row["action"] == "view"
                    for row in reply["permissions"])
 
+    def check_tasks(name, modules, **filters):
+        path = me + "/platform-tasks" + ("?" + urlencode(filters) if filters else "")
+        reply = request(name, path, 200, member)
+        assert reply["source"] == "core_executions" and not reply["next_cursor"], name
+        actual = sorted((item["execution_id"], item["task_id"], item["brand_id"], item["application_id"])
+                        for item in reply["items"])
+        expected = sorted(("fixture-execution-" + module, "fixture-task-" + module,
+                           client["scopes"][module]["brand_id"], client["scopes"][module]["application_id"])
+                          for module in modules)
+        assert actual == expected, name
+
     p1 = client["scopes"]["P1"]
-    p1_tasks = "/api/core/v1/me/platform-tasks?" + urlencode({
-        "module_id": "P1", "brand_id": p1["brand_id"], "application_id": p1["application_id"],
-    })
-    assert request("P1 initial task scope", p1_tasks, 200, member)["items"] == []
+    p1_filters = {"module_id": "P1", "brand_id": p1["brand_id"], "application_id": p1["application_id"]}
+    check_tasks("Both synthetic executions visible", ("P1", "P2"))
+    for key, value in p1_filters.items():
+        check_tasks("P1 filters by " + key, ("P1",), **{key: value})
+    check_tasks("P1 initial task scope", ("P1",), **p1_filters)
 
     p2 = "/workbench/p2"
     brand = "?brand=FIXTURE"
@@ -111,7 +123,7 @@ def verify(run):
     assert replay["task_id"] == task_id
     items = request("P4 lists one persisted draft", tasks, 200, member)["items"]
     assert [item["task_id"] for item in items] == [task_id]
-    assert request("P1 excludes the P4 draft", p1_tasks, 200, member)["items"] == []
+    check_tasks("P1 task scope unchanged after P4 draft", ("P1",), **p1_filters)
     assert request("Core employee remains active", me, 200, member)["employee_id"] == client["employee_id"]
     (run / "results.json").write_text(json.dumps({"checks": results, "count": len(results),
         "scope": "isolated three-container integration, one synthetic employee session"}))

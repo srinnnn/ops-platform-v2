@@ -153,8 +153,9 @@ def seed(root):
         if db.execute("SELECT COUNT(*) FROM employees").fetchone() != (0,):
             raise ValueError("unexpected employee data in fresh fixture")
         migrations = {row[0] for row in db.execute("SELECT version FROM schema_migrations")}
-        if not {"0008_audit_dashboard", "0010_service_task_bindings", "0011_service_task_workspaces"} <= migrations:
-            raise ValueError("fixture workspace migrations are incomplete")
+        if not {"0001_core_go", "0008_audit_dashboard", "0010_service_task_bindings", "0011_service_task_workspaces",
+                "0016_grant_validity_start", "0017_brand_membership_confirmation"} <= migrations:
+            raise ValueError("fixture migrations are incomplete")
         if db.execute("SELECT COUNT(*) FROM ha_contracts WHERE id = 'core' AND source_version = ?",
                       (ha["source_version"],)).fetchone() != (1,):
             raise ValueError("fixture HA enrollment not registered")
@@ -164,18 +165,28 @@ def seed(root):
             db.execute("INSERT INTO brands(id, name, status, epoch, revision, aliases, verification_status) "
                        "VALUES (?, ?, 'ACTIVE', 1, 1, '[]', 'OWNER_CONFIRMED')",
                        (brand_id, "Synthetic " + brand_id))
-            db.execute("INSERT INTO brand_memberships(employee_id, brand_id, epoch, active, revision) "
-                       "VALUES (?, ?, 1, 1, 1)", (EMPLOYEE, brand_id))
+            db.execute("INSERT INTO brand_memberships(employee_id, brand_id, epoch, active, confirmed, revision) "
+                       "VALUES (?, ?, 1, 1, 1, 1)", (EMPLOYEE, brand_id))
+        starts_at = (now - timedelta(minutes=1)).isoformat()
         for module, (brand_id, app, actions) in SCOPES.items():
             db.execute("INSERT INTO applications(id, module_id, name, actions, active, revision) "
                        "VALUES (?, ?, ?, ?, 1, 1)", (app, module, "Synthetic " + module, json.dumps(actions)))
             db.execute("INSERT INTO brand_applications(brand_id, application_id, active, revision) "
                        "VALUES (?, ?, 1, 1)", (brand_id, app))
-            db.execute("INSERT INTO module_memberships(employee_id, brand_id, module_id, epoch, active, revision) "
-                       "VALUES (?, ?, ?, 1, 1, 1)", (EMPLOYEE, brand_id, module))
+            db.execute("INSERT INTO module_memberships(employee_id, brand_id, module_id, epoch, active, confirmed, revision) "
+                       "VALUES (?, ?, ?, 1, 1, 1, 1)", (EMPLOYEE, brand_id, module))
             db.execute("INSERT INTO grants(id, employee_id, brand_id, epoch, module_id, application_id, actions, "
-                       "status, reason, granted_by, revision) VALUES (?, ?, ?, 1, ?, ?, ?, 'ACTIVE', 'synthetic system fixture', 'fixture', 1)",
-                       ("fixture-" + module, EMPLOYEE, brand_id, module, app, json.dumps(actions)))
+                       "starts_at, status, reason, granted_by, revision) "
+                       "VALUES (?, ?, ?, 1, ?, ?, ?, ?, 'ACTIVE', 'synthetic system fixture', 'fixture', 1)",
+                       ("fixture-" + module, EMPLOYEE, brand_id, module, app, json.dumps(actions), starts_at))
+        # Terminal rows exercise platform filtering without making any work dispatchable.
+        for module, source in (("P1", "ops-p1-data"), ("P2", "ops-p2-image")):
+            brand_id, app, _ = SCOPES[module]
+            envelope = json.dumps({"task_id": "fixture-task-" + module, "application_id": app})
+            db.execute("INSERT INTO executions(id, employee_id, source_application, brand_id, envelope, state, "
+                       "revision, created_at, expires_at) VALUES (?, ?, ?, ?, ?, 'CANCELLED', 1, ?, ?)",
+                       ("fixture-execution-" + module, EMPLOYEE, source, brand_id, envelope,
+                        now.isoformat(), (now + timedelta(minutes=1)).isoformat()))
         cookie, csrf = insert_session(db, EMPLOYEE, now + timedelta(hours=1))
         expired, _ = insert_session(db, EMPLOYEE, now - timedelta(hours=1))
 

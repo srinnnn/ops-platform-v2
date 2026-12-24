@@ -604,6 +604,9 @@ func inspectOperationReadback(tx *gorm.DB, receipt OperationReceipt, actor Emplo
 		if execution.EmployeeID != actor.ID || ref.EmployeeID != actor.ID || execution.BrandID != ref.BrandID || app.ID != ref.ApplicationID || app.ModuleID != ref.ModuleID {
 			return receiptReadbackMismatch, facts, nil
 		}
+		if retiredReportApplication(app.ID) {
+			return receiptAccessIneligible, facts, nil
+		}
 		for _, action := range []string{"view", "execute"} {
 			if err := authorizeAccess(query, Principal{Kind: "employee", EmployeeID: actor.ID, Subject: actor.ID}, ref.BrandID, ref.ModuleID, ref.ApplicationID, action, false); err != nil {
 				if isAuthorizationDenial(err) {
@@ -634,6 +637,9 @@ func inspectOperationReadback(tx *gorm.DB, receipt OperationReceipt, actor Emplo
 		if notification.EmployeeID != actor.ID || execution.EmployeeID != actor.ID || ref.EmployeeID != actor.ID ||
 			execution.BrandID != ref.BrandID || applicationID != ref.ApplicationID || application.ModuleID != ref.ModuleID {
 			return receiptReadbackMismatch, facts, nil
+		}
+		if retiredReportApplication(application.ID) {
+			return receiptAccessIneligible, facts, nil
 		}
 		facts.executionID = execution.ID
 		principal := Principal{Kind: "employee", EmployeeID: actor.ID, Subject: actor.ID}
@@ -687,6 +693,9 @@ func inspectOperationReadback(tx *gorm.DB, receipt OperationReceipt, actor Emplo
 		}
 		if row.ModuleID != ref.ModuleID || ref.ApplicationID != "" && ref.ApplicationID != row.ID {
 			return receiptReadbackMismatch, facts, nil
+		}
+		if retiredReportApplication(row.ID) && receipt.AcknowledgementState != receiptUnacknowledged {
+			return receiptAccessIneligible, facts, nil
 		}
 		version = row.Revision
 		resourceAvailable = row.Active
@@ -772,7 +781,7 @@ func receiptResourceHealth(query *gorm.DB, ref operationResultReference, action 
 		}
 		return false, 0, "", err
 	}
-	healthy := brand.Status == "ACTIVE" && application.Active && application.ModuleID == ref.ModuleID && opening.Active
+	healthy := brand.Status == "ACTIVE" && application.Active && !retiredReportApplication(application.ID) && application.ModuleID == ref.ModuleID && opening.Active
 	if action != "" && !contains(application.Actions, action) {
 		healthy = false
 	}

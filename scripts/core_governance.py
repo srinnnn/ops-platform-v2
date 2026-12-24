@@ -44,6 +44,12 @@ PLUGIN_BASE = "760ca6373ae14b7dbd98e717c29c45b8a9fdf2d6"
 PLUGIN_SOURCE = "88f7b8879b26cd7b4771891933237d7894e06dca"
 PLUGIN_ORIGINALS_SHA256 = "e6e123421467eabfc49b47a093d6d24c35906f19f8124c0fa43d187420896e58"
 PLUGIN_DOCS_SHA256 = "2b03a4905d3e28b1df376cd40cc7e3a6f804e562674a78df72fae05c1c20b569"
+DESKTOP_BASE = "fc15c10c379ba019dc12e81c402e7c974643fed0"
+DESKTOP_SOURCE = "43cb689334852c21104c8893ab0975b3653b8413"
+DESKTOP_ORIGINALS_SHA256 = "7de76cf8abe1fc3078ac10a0ddaf21b66ed1fd8a93b1ae55191b52e1af86ec56"
+DESKTOP_HISTORY_SHA256 = "61ba2d0b5b2c812f65325f8e9d430be3655dce4869d336bcaca2eb2134579e4d"
+DESKTOP_TESTS_SHA256 = "5a5013e0f6ef069c8e4f4ebf1f3f3be8c22e6ad52946fbabaa5db98c66dfef69"
+DESKTOP_DOCS_SHA256 = "2def4e7113fc30cd07eae15746c0ad8ee6e9b68299c58b0afeb69ab00681da71"
 EXTRACTION = "6a2b96ffbfddc1a20882378794f47ce437c8834e"
 CLEANUP_BRANCH = "codex/core-governance"
 CHECK_FILES = {
@@ -320,6 +326,25 @@ def _check_plugin_batch(history, before, after):
     return removed
 
 
+def _check_desktop_batch(history, before, after):
+    """The preceding version updated the client README. Verify both original sets."""
+    removed = before.keys() - after.keys()
+    if (after.keys() - before.keys() or any(p.startswith("employee-agent/") for p in after)
+            or len(removed) != 128 or sum(p.startswith("employee-agent/") for p in removed) != 114
+            or not removed <= history.keys()
+            or _originals_digest(before, removed) != DESKTOP_ORIGINALS_SHA256
+            or _originals_digest(history, removed) != DESKTOP_HISTORY_SHA256):
+        raise ValueError("旧客户端和配套入口须核实两个版本的全部原件，不得夹带、漏项或新增文件")
+    changed = {p for p in after if before[p] != after[p]}
+    docs = {p for p in changed if p.endswith(".md")}
+    tests = changed - docs
+    if (len(docs) != 6 or len(tests) != 5 or any(after[p][0] != before[p][0] for p in changed)
+            or _originals_digest(before, docs) != DESKTOP_DOCS_SHA256
+            or _originals_digest(before, tests) != DESKTOP_TESTS_SHA256):
+        raise ValueError("本批仅准同步六份引用说明和五份混合测试，公共服务和插件必须保持不变")
+    return removed
+
+
 def _check_profile_batch(before, after):
     """Bind each path to its pre-change mode and blob in the approved ten-file batch."""
     changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
@@ -342,7 +367,8 @@ def _check_extraction(root, branch, base):
     for earlier, later in ((REFERENCE, COVERAGE["commit"]), (COVERAGE["commit"], EXTRACTION),
                            (EXTRACTION, SCOPE_BASE), (SCOPE_BASE, PROFILE_BASE),
                            (PROFILE_BASE, PROFILE_SOURCE), (PROFILE_SOURCE, PLUGIN_BASE),
-                           (PLUGIN_BASE, PLUGIN_SOURCE), (PLUGIN_SOURCE, "HEAD")):
+                           (PLUGIN_BASE, PLUGIN_SOURCE), (PLUGIN_SOURCE, DESKTOP_BASE),
+                           (DESKTOP_BASE, DESKTOP_SOURCE), (DESKTOP_SOURCE, "HEAD")):
         if _git(root, "merge-base", earlier, later).strip() != earlier:
             raise ValueError("清理版本与原件历史不一致")
     before, fixed = tree(COVERAGE["commit"]), tree(EXTRACTION)
@@ -353,18 +379,24 @@ def _check_extraction(root, branch, base):
         raise ValueError("清理不得更改公共 SDK 或接口定义")
     previous, scoped = tree(SCOPE_BASE), tree(PROFILE_BASE)
     source, archived = tree(PROFILE_SOURCE), tree(PLUGIN_BASE)
-    public, current = tree(PLUGIN_SOURCE), tree("HEAD")
+    public, desktop = tree(PLUGIN_SOURCE), tree(DESKTOP_BASE)
+    candidate, current = tree(DESKTOP_SOURCE), tree("HEAD")
     _check_profile_batch(scoped, source)
     check_source_blobs({scoped[p][1] for p in scoped if scoped[p] != source[p]})
-    removed = _check_plugin_batch(tree(REFERENCE), archived, public)
+    history = tree(REFERENCE)
+    removed = _check_plugin_batch(history, archived, public)
     check_source_blobs({archived[p][1] for p in removed})
+    retired = _check_desktop_batch(history, desktop, candidate)
+    check_source_blobs({history[p][1] for p in retired} |
+                       {v[1] for p, v in desktop.items() if v != candidate.get(p)})
     for start, end, allowed in ((fixed, previous, CHECK_FILES), (previous, scoped, SCOPE_FILES),
-                                (source, archived, PROFILE_CHECKS), (public, current, PROFILE_CHECKS)):
+                                (source, archived, PROFILE_CHECKS), (public, desktop, PROFILE_CHECKS),
+                                (candidate, current, PROFILE_CHECKS)):
         changed = {p for p in start.keys() | end.keys() if start.get(p) != end.get(p)}
         if changed - allowed:
             raise ValueError(f"清理后出现范围外改动 {sorted(changed - allowed)[0]}")
     validate_public_candidate(current)
-    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != PLUGIN_SOURCE:
+    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != DESKTOP_SOURCE:
         raise ValueError("清理范围必须与登记的公共版本一致")
 
 
@@ -381,7 +413,7 @@ def check_delta(root, base):
     cleanup = requested == REFERENCE and branch == CLEANUP_BRANCH
     if cleanup:
         _check_extraction(root, branch, base)
-        base = PLUGIN_SOURCE
+        base = DESKTOP_SOURCE
     new = _names(root, "ls-files", "--others", "--exclude-standard")
     diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv")
     # Also examine the index: an unstaged reversal must not hide a staged violation.

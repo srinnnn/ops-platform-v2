@@ -177,6 +177,40 @@ class CatalogTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 check_scope(checker.CLEANUP_BRANCH, {path}, cleanup=True)
 
+    def test_desktop_archive_preserves_history_and_refuses_partial_removal(self):
+        from check_delivery_source import tree
+        history, before, after = map(tree, (checker.REFERENCE, checker.DESKTOP_BASE, checker.DESKTOP_SOURCE))
+        removed = checker._check_desktop_batch(history, before, after)
+        self.assertEqual(len(removed), 128)
+        self.assertEqual(len([p for p in removed if p.startswith("employee-agent/")]), 114)
+        self.assertEqual({p for p in removed if history[p] != before[p]}, {"employee-agent/README.md"})
+        self.assertFalse(any(p.startswith("employee-agent/") for p in after))
+        entry = "employee-agent/build.py"
+        doc = "employee-agent/README.md"
+        manifest = checker.CONSUMERS["plugin"]
+        test = "functions/p4/tests/test_web_toolkits.py"
+        for original, current in (
+            ({k: v for k, v in history.items() if k != entry}, after),
+            ({**history, doc: before[doc]}, after),
+            ({**history, entry: before[manifest]}, after),
+            (history, {**after, entry: before[entry]}),
+            (history, {**after, "employee-agent/other.py": before[entry]}),
+            (history, {**after, test: before[test]}),
+            (history, {**after, test: ("100755", after[test][1])}),
+            (history, {**after, manifest: before[entry]}),
+            (history, {**after, "sdk/plugin/index.mjs": before[entry]}),
+            (history, {**{k: v for k, v in after.items() if k != manifest}, entry: before[entry]}),
+        ):
+            with self.assertRaises(ValueError):
+                checker._check_desktop_batch(original, before, current)
+
+    def test_desktop_archive_does_not_authorize_later_edits(self):
+        for path in ("employee-agent/build.py", "frontend/tools/verify-employee-client.py",
+                     "functions/delivery/p4/package-pilot-desktop.py", "functions/delivery/p4/runtime/SHA256SUMS",
+                     "frontend/deploy/nginx.conf", checker.CONSUMERS["plugin"]):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                check_scope(checker.CLEANUP_BRANCH, {path}, cleanup=True)
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

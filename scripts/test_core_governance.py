@@ -356,6 +356,21 @@ class CatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_scope(checker.CLEANUP_BRANCH, {path}, cleanup=True)
 
+    def test_readback_fix_pins_the_first_review_and_corrected_files(self):
+        from check_delivery_source import tree
+        before, after = map(tree, (checker.READBACK_BASE, checker.READBACK_SOURCE))
+        self.assertEqual(len(checker._check_readback_fix(before, after)), 8)
+        paths = {p for p in before if before[p] != after[p]}
+        self.assertIn("backend/internal/core/operation_receipt_read.go", paths)
+        self.assertIn("tests/system/core/fixture.py", paths)
+        for name in paths:
+            for candidate in ({**after, name: before[name]}, {**after, name: after[CORE]},
+                              {p: v for p, v in after.items() if p != name}):
+                with self.assertRaises(ValueError):
+                    checker._check_readback_fix(before, candidate)
+        with self.assertRaises(ValueError):
+            checker._check_readback_fix(before, {**after, "sdk/new.py": after[CORE]})
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

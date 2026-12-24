@@ -21,10 +21,6 @@ from .platform import digest, canonical
 from .stop_proof import strict_json
 from .anf_evidence import ReviewEvidence, evaluate_evidence
 from .anf_periods import check_periods, preview_periods
-from .tools.anf.anf.domain import ReviewError, compare_products, compare_stage_products
-from .tools.anf.anf.workbooks import (
-    ColumnFilter, SheetFilter, SheetProducts, inspect_workbook, read_filter_values, read_selected_sheets,
-)
 
 
 class Inspection(BaseModel):
@@ -310,6 +306,8 @@ def valid_preview(task, scope, entries, expected):
 
 
 def compare_preview(entry, codes):
+    from .tools.anf.anf.domain import compare_products, compare_stage_products
+
     selection, rows = entry['selection'], entry['parsed']
     baseline = selection.get('baseline_sheet')
     if [row['sheet_name'] for row in rows] != selection['sheets'] + ([baseline] if baseline else []):
@@ -471,7 +469,22 @@ def finish_setup(workspace, task, setup):
     register_browser(workspace, task, task['employee_id'], scope, body)
 
 
+def inspect_workbook(*args, **kwargs):
+    from .tools.anf.anf.workbooks import inspect_workbook as inspect
+    return inspect(*args, **kwargs)
+
+
+def read_selected_sheets(*args, **kwargs):
+    from .tools.anf.anf.workbooks import read_selected_sheets as read
+    return read(*args, **kwargs)
+
+
 def register_anf_preparation(app, workspace, Sheet):
+    from .tools.anf.anf.domain import ReviewError, compare_stage_products
+    from .tools.anf.anf.workbooks import (
+        ColumnFilter, SheetFilter, SheetProducts, read_filter_values,
+    )
+
     # Reuse the existing request model to keep filter column semantics identical.
     class FilterValues(Sheet):
         column_index: int = Field(ge=0)

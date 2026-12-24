@@ -589,10 +589,12 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
     workspace = Workspace(root, authority, pilots, service, workspace_clients, stop_proof_verifier,
                           af_hco_review_only=af_hco_review_only, enrolled_review_profile=enrolled_review_profile)
 
+    rituals_only = {row["tool"] for row in workspace.scopes.values()} == {"rituals"}
+
     @asynccontextmanager
     async def lifespan(_):
         runner = None
-        if workspace.executions is not None:
+        if workspace.executions is not None and not rituals_only:
             import asyncio
             runner = asyncio.create_task(workspace.executions.run())
         try:
@@ -607,8 +609,20 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         title="P4 pilot tasks", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
     )
     app.state.pilot = workspace
-    register_anf_preparation(app, workspace, Sheet)
-    register_pilot_schedules(app,workspace,stamp)
+    if rituals_only:
+        scope = next(iter(workspace.scopes.values()))
+
+        @app.middleware("http")
+        async def check_rituals_scope(request, call_next):
+            params = request.query_params
+            if (len(params.multi_items()) != len(params)
+                    or any(key in params and params[key] != scope[key]
+                           for key in ("brand_id", "application_id", "shop_id"))):
+                return JSONResponse({"detail": "PILOT_SCOPE_NOT_FOUND"}, status_code=404)
+            return await call_next(request)
+    else:
+        register_anf_preparation(app, workspace, Sheet)
+        register_pilot_schedules(app, workspace, stamp)
 
     @app.exception_handler(httpx.HTTPError)
     async def upstream(_, exc):
@@ -797,7 +811,6 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
             wire["collection"] = form.collection.model_dump()
         return wire
 
-    @app.get(PREFIX + "/tasks/{tid}/input/prepared")
     def prepared_input(request: Request, tid: str):
         from .tools.anf.anf.prepared_input import validate_prepared_input
         task = workspace.leased(request, tid)
@@ -816,6 +829,9 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         if package['sha256'] != task.get('prepared_input_sha256'):
             raise HTTPException(409, 'PREPARED_INPUT_MISMATCH')
         return package
+
+    if not rituals_only:
+        app.get(PREFIX + "/tasks/{tid}/input/prepared")(prepared_input)
 
     @app.get(PREFIX + "/tasks/{tid}/input/content")
     def source(request: Request, tid: str):
@@ -948,7 +964,7 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
             raise HTTPException(503, "OUTPUT_RECEIPT_PENDING")
         return snapshot
 
-    if enrolled_review_profile and not af_hco_review_only:
+    if enrolled_review_profile and not af_hco_review_only and not rituals_only:
         @app.post(PREFIX + "/tasks/{tid}/bape-archive/retry")
         def retry_bape_archive(request: Request, tid: str):
             task = workspace.owned(request, tid, "execute")
@@ -1033,13 +1049,15 @@ def create_pilot_app(root, authority, pilots, *, service=None, workspace_clients
         )
 
     if not af_hco_review_only:
-        from .bape_routes import install_bape_routes
-        install_bape_routes(app)
+        if not rituals_only:
+            from .bape_routes import install_bape_routes
+            install_bape_routes(app)
         if any(row["tool"] == "rituals" for row in workspace.scopes.values()):
             from .rituals_enrollment import install
             install(app, workspace, PREFIX, read_body)
-        from .brand_review import install_brand_routes
-        install_brand_routes(app)
+        if not rituals_only:
+            from .brand_review import install_brand_routes
+            install_brand_routes(app)
         if enrolled_review_profile:
             from .brand_execution import ReviewExecutions
             workspace.executions = ReviewExecutions(app)

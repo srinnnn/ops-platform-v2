@@ -3,14 +3,86 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
-	"net/url"
 	"testing"
 
 	"gorm.io/gorm"
 )
 
 const brandFixtureOperator = "synthetic-brand-operator"
+
+func syntheticCandidates() brandCandidateSet {
+	var set brandCandidateSet
+	for i := 1; i <= 26; i++ {
+		set.Brands = append(set.Brands, brandCandidate{
+			Name:               fmt.Sprintf("Sample %02d", i),
+			Aliases:            []string{fmt.Sprintf("SAMPLE %02d", i)},
+			VerificationStatus: "VERIFIED",
+		})
+	}
+	return set
+}
+
+func TestBrandMasterMissingRosterStopsBothEntrypoints(t *testing.T) {
+	app := testApp(t)
+	app.Config.BrandMasterOperators = map[string]string{brandFixtureOperator: "admin"}
+	db := app.DB
+	fingerprint, err := DatabaseFingerprint(app.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := func() string {
+		return digest([]any{
+			brandPrivilegeState(t, db),
+			brandFixtureRows[Brand](t, db.Order("id")),
+			brandFixtureRows[BrandSearchClaim](t, db.Order("key_hash")),
+			brandFixtureRows[AuditEvent](t, db.Order("id")),
+			brandFixtureRows[IdempotencyRecord](t, db.Order("key_hash")),
+			brandFixtureRows[HAContract](t, db.Order("id")),
+			brandFixtureRows[SchemaMigration](t, db.Order("version")),
+		})
+	}
+	expect := func(err error, code string) {
+		t.Helper()
+		var api *APIError
+		if !errors.As(err, &api) || api.Code != code || api.Outcome != "NOT_APPLIED" {
+			t.Fatalf("expected %s with no write, got %v", code, err)
+		}
+	}
+	for _, phase := range []string{"empty", "prior receipt"} {
+		t.Run(phase, func(t *testing.T) {
+			if phase == "prior receipt" {
+				verifyBrandInitialization(t, app)
+			}
+			before := snapshot()
+			_, err := app.initializeBrandMaster("unmapped", true, fingerprint)
+			expect(err, "BRAND_INITIALIZATION_OPERATOR_DENIED")
+			_, err = app.initializeBrandMaster(brandFixtureOperator, true, "other")
+			expect(err, "BRAND_INITIALIZATION_DATABASE_MISMATCH")
+			expect(initializeSITReleaseBrands(db, "", false), "SIT_BRAND_INITIALIZATION_APPROVER_INVALID")
+			for _, execute := range []bool{false, true} {
+				report, err := app.initializeBrandMaster(brandFixtureOperator, execute, fingerprint)
+				expect(err, "BRAND_INITIALIZATION_CANDIDATES_UNAVAILABLE")
+				if report.Outcome != "NOT_APPLIED" || report.CandidateDigest != "" || len(report.Items) != 0 {
+					t.Fatalf("reported nonexistent input: %+v", report)
+				}
+				if snapshot() != before {
+					t.Fatal("manual initialization changed state")
+				}
+			}
+			for _, renewed := range []bool{false, true} {
+				err := db.Transaction(func(tx *gorm.DB) error {
+					return initializeSITReleaseBrands(tx, "jm000001", renewed)
+				})
+				expect(err, "BRAND_INITIALIZATION_CANDIDATES_UNAVAILABLE")
+				if snapshot() != before {
+					t.Fatal("dependent renewal changed state")
+				}
+			}
+		})
+	}
+}
 
 func TestBrandMasterInitialization(t *testing.T) {
 	app := testApp(t)
@@ -99,7 +171,7 @@ func verifyBrandInitialization(t *testing.T, app *App) {
 	if len(brandFixtureRows[Brand](t, db)) != 0 {
 		t.Fatal("fixture already contains brands")
 	}
-	preview, err := app.initializeBrandMaster(brandFixtureOperator, false, "")
+	preview, err := app.initializeBrandBatch(brandFixtureOperator, false, "", syntheticCandidates())
 	if err != nil || preview.Outcome != "PREVIEW" || len(preview.Items) != 26 || preview.BeforeBrandCount != 0 || preview.ProjectedBrandCount != 26 {
 		t.Fatalf("unexpected preview: %v %+v", err, preview)
 	}
@@ -108,7 +180,7 @@ func verifyBrandInitialization(t *testing.T, app *App) {
 		t.Fatal("dry-run wrote data")
 	}
 	logBrandEvidence(t, "BRAND_INIT_PREVIEW", preview)
-	applied, err := app.initializeBrandMaster(brandFixtureOperator, true, preview.DatabaseFingerprint)
+	applied, err := app.initializeBrandBatch(brandFixtureOperator, true, preview.DatabaseFingerprint, syntheticCandidates())
 	if err != nil || applied.Outcome != "COMMITTED" || len(applied.Items) != 26 {
 		t.Fatalf("initialization failed: %v %+v", err, applied)
 	}
@@ -118,7 +190,7 @@ func verifyBrandInitialization(t *testing.T, app *App) {
 			t.Fatalf("unexpected init item %+v", item)
 		}
 	}
-	replay, err := app.initializeBrandMaster(brandFixtureOperator, true, preview.DatabaseFingerprint)
+	replay, err := app.initializeBrandBatch(brandFixtureOperator, true, preview.DatabaseFingerprint, syntheticCandidates())
 	if err != nil || replay.Outcome != "COMMITTED" || len(replay.Items) != 26 {
 		t.Fatalf("replay: %v", err)
 	}
@@ -179,17 +251,8 @@ func verifyBrandInitialization(t *testing.T, app *App) {
 	if len(user["items"].([]any)) != 0 {
 		t.Fatal("initialization provided access")
 	}
-	for _, pair := range preview.Combinations {
-		q := "/admin/brands?q=" + url.QueryEscape(pair.Alias)
-		result := mgRequest(t, app, http.MethodGet, q, "admin", "", nil, 200)
-		if len(result["items"].([]any)) != 2 {
-			t.Fatalf("bad combination result for %s", pair.Alias)
-		}
-		for _, raw := range result["items"].([]any) {
-			if !contains(pair.RelatedNames, raw.(map[string]any)["display_name"].(string)) {
-				t.Fatal("wrong combination member")
-			}
-		}
+	if len(preview.Combinations) != 0 {
+		t.Fatal("ordinary candidates inherited a project relationship")
 	}
 	after := brandPrivilegeState(t, db)
 	if digest(after) != digest(before) {
@@ -217,7 +280,7 @@ func TestBrandMasterInitializationHistoryAndRollback(t *testing.T) {
 	t.Run("historical brand and permissions", func(t *testing.T) {
 		app := testApp(t)
 		app.Config.BrandMasterOperators = map[string]string{brandFixtureOperator: "admin"}
-		existing := Brand{ID: "historical-nike", Name: "Nike", Status: "INACTIVE", Epoch: 2, Revision: 5, Aliases: []string{"Existing Alias"}, VerificationStatus: "PENDING"}
+		existing := Brand{ID: "historical-sample", Name: "Sample 01", Status: "INACTIVE", Epoch: 2, Revision: 5, Aliases: []string{"Existing Alias"}, VerificationStatus: "PENDING"}
 		unrelated := Brand{ID: "unrelated-history", Name: "Historical Brand", Status: "ACTIVE", Epoch: 1, Revision: 3, Aliases: []string{}, VerificationStatus: "PENDING"}
 		for _, row := range []Brand{existing, unrelated} {
 			if err := app.DB.Transaction(func(tx *gorm.DB) error {
@@ -242,13 +305,13 @@ func TestBrandMasterInitializationHistoryAndRollback(t *testing.T) {
 		}
 		before := brandPrivilegeState(t, app.DB)
 		fp, _ := DatabaseFingerprint(app.Config)
-		result, err := app.initializeBrandMaster(brandFixtureOperator, true, fp)
+		result, err := app.initializeBrandBatch(brandFixtureOperator, true, fp, syntheticCandidates())
 		if err != nil || result.ProjectedBrandCount != 27 {
 			t.Fatalf("history initialization failed: %v", err)
 		}
 		var after Brand
 		if err := app.DB.First(&after, "id = ?", existing.ID).Error; err != nil || after.Status != "ACTIVE" || after.Epoch != 2 ||
-			after.Revision != 6 || !contains(after.Aliases, "Existing Alias") || !contains(after.Aliases, "NIKE") {
+			after.Revision != 6 || !contains(after.Aliases, "Existing Alias") || !contains(after.Aliases, "SAMPLE 01") {
 			t.Fatalf("existing brand not safely enabled: %+v %v", after, err)
 		}
 		var saved Brand
@@ -270,7 +333,7 @@ func TestBrandMasterInitializationHistoryAndRollback(t *testing.T) {
 		if err := app.DB.Model(&Brand{}).Where("id = ?", existing.ID).Update("status", "INACTIVE").Error; err != nil {
 			t.Fatal(err)
 		}
-		if result, err := app.initializeBrandMaster(brandFixtureOperator, true, fp); err == nil || result.Outcome != "NOT_APPLIED" {
+		if result, err := app.initializeBrandBatch(brandFixtureOperator, true, fp, syntheticCandidates()); err == nil || result.Outcome != "NOT_APPLIED" {
 			t.Fatal("rerun overwrote post-initialization drift")
 		}
 	})
@@ -290,7 +353,7 @@ func TestBrandMasterInitializationHistoryAndRollback(t *testing.T) {
 			t.Fatal(err)
 		}
 		fp, _ := DatabaseFingerprint(app.Config)
-		result, err := app.initializeBrandMaster(brandFixtureOperator, true, fp)
+		result, err := app.initializeBrandBatch(brandFixtureOperator, true, fp, syntheticCandidates())
 		if !errors.Is(err, fault) || result.Outcome != "NOT_APPLIED" || attempts != 2 {
 			t.Fatalf("audit fault not surfaced: %v", err)
 		}
@@ -306,9 +369,9 @@ func TestBrandMasterInitializationConflicts(t *testing.T) {
 		brand      Brand
 		member     bool
 	}{
-		{"alias", "BRAND_NAME_CONFLICT", Brand{ID: "historical", Name: "Other Brand", Aliases: []string{"NIKE"}}, false},
-		{"id", "BRAND_ID_CONFLICT", Brand{ID: plannedBrandID("Nike"), Name: "Other Brand"}, false},
-		{"effective membership", "BRAND_ACTIVATION_WOULD_RESTORE_MEMBERSHIP", Brand{ID: "historical", Name: "Nike"}, true},
+		{"alias", "BRAND_NAME_CONFLICT", Brand{ID: "historical", Name: "Other Brand", Aliases: []string{"SAMPLE 01"}}, false},
+		{"id", "BRAND_ID_CONFLICT", Brand{ID: plannedBrandID("Sample 01"), Name: "Other Brand"}, false},
+		{"effective membership", "BRAND_ACTIVATION_WOULD_RESTORE_MEMBERSHIP", Brand{ID: "historical", Name: "Sample 01"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := testApp(t)
@@ -324,20 +387,20 @@ func TestBrandMasterInitializationConflicts(t *testing.T) {
 				}
 			}
 			fp, _ := DatabaseFingerprint(app.Config)
-			if _, err := app.initializeBrandMaster("unmapped", true, fp); err == nil {
+			if _, err := app.initializeBrandBatch("unmapped", true, fp, syntheticCandidates()); err == nil {
 				t.Fatal("unmapped operator authorized")
 			}
-			if _, err := app.initializeBrandMaster(brandFixtureOperator, true, "wrong"); err == nil {
+			if _, err := app.initializeBrandBatch(brandFixtureOperator, true, "wrong", syntheticCandidates()); err == nil {
 				t.Fatal("wrong database fingerprint accepted")
 			}
 			for _, execute := range []bool{false, true} {
-				report, err := app.initializeBrandMaster(brandFixtureOperator, execute, fp)
+				report, err := app.initializeBrandBatch(brandFixtureOperator, execute, fp, syntheticCandidates())
 				if err == nil || report.Outcome != "NOT_APPLIED" || len(report.Items) != 26 {
 					t.Fatalf("conflict not reported: %v", err)
 				}
 				found := false
 				for _, item := range report.Items {
-					if item.Candidate == "Nike" && item.Conflict == tc.code {
+					if item.Candidate == "Sample 01" && item.Conflict == tc.code {
 						found = true
 					}
 				}
@@ -359,7 +422,7 @@ func TestBrandMasterInitializationOrphanedReferences(t *testing.T) {
 
 func verifyBrandInitializationOrphanedReferences(t *testing.T, app *App) {
 	t.Helper()
-	id := plannedBrandID("Nike")
+	id := plannedBrandID("Sample 01")
 	fingerprint, err := DatabaseFingerprint(app.Config)
 	if err != nil {
 		t.Fatal(err)
@@ -403,7 +466,7 @@ func verifyBrandInitializationOrphanedReferences(t *testing.T, app *App) {
 			auditBefore := digest(brandFixtureRows[AuditEvent](t, db.Order("id")))
 			claimsBefore := digest(brandFixtureRows[BrandSearchClaim](t, db.Order("key_hash")))
 			for _, execute := range []bool{false, true} {
-				report, err := app.initializeBrandMaster(brandFixtureOperator, execute, fingerprint)
+				report, err := app.initializeBrandBatch(brandFixtureOperator, execute, fingerprint, syntheticCandidates())
 				var api *APIError
 				if !errors.As(err, &api) || api.Code != "BRAND_INITIALIZATION_CONFLICT" ||
 					report.Outcome != "NOT_APPLIED" || len(report.Items) != 26 {
@@ -411,12 +474,12 @@ func verifyBrandInitializationOrphanedReferences(t *testing.T, app *App) {
 				}
 				found := false
 				for _, item := range report.Items {
-					if item.Candidate == "Nike" {
+					if item.Candidate == "Sample 01" {
 						found = item.Disposition == "CONFLICT" && item.Conflict == "BRAND_ID_CONFLICT"
 					}
 				}
 				if !found {
-					t.Fatalf("execute=%t: missing BRAND_ID_CONFLICT for Nike", execute)
+					t.Fatalf("execute=%t: missing BRAND_ID_CONFLICT for Sample 01", execute)
 				}
 				if err := history.Take(tc.row).Error; err != nil || digest(tc.row) != rowBefore {
 					t.Fatalf("execute=%t: original reference changed: %v", execute, err)

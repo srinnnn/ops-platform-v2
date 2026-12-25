@@ -348,16 +348,7 @@ verified_business_actors 默认 false。启用前由运维核对 BUSINESS 审计
 
 ## 品牌主数据初始化命令
 
-在已完成显式迁移的 Core 配置中，将获准的 Windows SID 或 Linux 主机绑定 UID 映射到在职超级管理员。配置项为 `brand_master_operators`，值是 OS 身份到 Employee ID 的映射，由部署管理员管理。可用现有 `-command uac-operator-identity` 查询当前进程的 OS 身份标识。审计使用映射后重新校验的 Employee ID。
-
-```text
-ops-core -command initialize-brand-master -config <config.json> -dry-run
-ops-core -command initialize-brand-master -config <config.json> -execute -expected-database-fingerprint <preview-database-fingerprint>
-```
-
-显式选择一个模式。SQLite 测试使用已迁移的本地文件 URI（例如 `file:brand-init.db?mode=rw`），预检按只读模式打开。预检以 JSON 返回候选摘要、数据库指纹、两组组合别名，以及 26 条记录的原值、拟写入值或冲突。执行重新进行完整预检，有任何冲突则整批停止。执行成功的报告为 COMMITTED，重复执行已符合目标的记录为 UNCHANGED。已有品牌保留原 ID、原展示名、已有别名和已填的官方名称，按已确认数据补充缺少的别名及负责人核验状态。若已有一次性执行记录后出现管理变更，报告冲突并保留当前状态。UNKNOWN 表示提交回执未知，先以 dry-run 和审计读回核实。
-
-管理审计按品牌保存任务、员工、完整前后快照及结果。仅对实际变更写入审计。历史组合仍由两对指定品牌共用，VERIFIED 表示项目负责人确认。公司 SIT 和生产数据初始化另行审批。
+公共版本不含项目名单，`initialize-brand-master` 保留操作员身份和数据库指纹检查。通过前置检查后，`-dry-run` 与 `-execute` 都会返回 `BRAND_INITIALIZATION_CANDIDATES_UNAVAILABLE`，不会生成名单或使用旧回执代替本次授权。请保留现有数据和授权。需要项目资料时，先核对项目版本和单独的导入审批。
 
 ## BEE 镜像构建
 
@@ -386,7 +377,7 @@ Go 编译在公司 Jenkins 节点执行，不依赖开发者电脑上的产物�
 
 Dockerfile 恢复 #7 已成功的单阶段打包配置，两处 USER 均为 vmuser，基础镜像仍为 `ic-harbor.baozun.com/ic/base-norm:v0.1`。容器内不执行 Go 编译。只复制主机生成的五个文件：二进制、二进制摘要、构建信息、非秘密 SIT 配置及其摘要；校验源码信息与配置 source_version 等于完整 SHA、UID 非 0、两份 SHA256 一致。
 
-`.dockerignore` 只放行上述五个产物，其他源码、Git 元数据、测试、合成文件、配置和缓存均不进入上下文。构建脚本对干净源码和输出目录符号链接执行既有检查；不会删除仓库测试或生产内嵌资源。26个已批准品牌候选仍编译入二进制。
+`.dockerignore` 只放行上述五个产物，其他源码、Git 元数据、测试、合成文件、配置和缓存均不进入上下文。构建脚本对干净源码和输出目录符号链接执行既有检查；不会删除仓库测试或生产内嵌资源。公共构建不携带项目名单。
 
 在干净 checkout、已启用 Go 1.26 的隔离构建环境，可重现打包步骤：
 
@@ -581,19 +572,9 @@ BEE 的启动钩子会创建 `/service/mount/app/sit/rsc-1zu/ops-core/<POD_IP>`�
 
 ### 上海 SIT 随版本初始化品牌
 
-批准本次品牌导入的 BEE 发布人员在现有续登记值末尾加上已确认的 Core 超管工号，格式为：
+公共版遇到依赖项目名单的续签会终止整次操作，即使当前版本已经登记也不返回导入成功。不得自动删除导入要求或替换成其他名单重试。独立获批的普通续签仍按原契约执行。
 
-```text
-<新完整SHA>@<数据库指纹>@<UTC到期时间>|<旧完整SHA>|<批准人的Core超管工号>
-```
-
-请将 Core 工号与本次批准记录核对。运行时从发布配置取得工号，并查询有效的 Core 超管记录。数据库审计将实际执行人记为 BEE 发布服务，并记录批准工号。BEE 发布审批和 Core 员工超管校验各自生效。
-
-Core 在一个事务中校验前序部署契约、导入内嵌的 26 个候选品牌、记录导入回执，再续登记源码版本。已有品牌按展示名匹配并保留原 ID。若发布报告品牌冲突或授权有误，核对原因后再重试。若提交结果不确定，先查版本登记、品牌管理目录和审计回执。
-
-验收时核对两个副本就绪、26 个候选均已启用、组合别名可查到对应品牌，并读取唯一的 deployment.brand.initialize 审计记录。发布后按普通续登记流程移除限时变量即可。进程重启期间如果标记仍有效，会读取已有回执并保留后续品牌维护结果。
-
-本地 PostgreSQL 并发演练在 --renew-core 后增加 --initialize-brands。
+本地隔离验证脚本中，`--initialize-brands` 用于核对缺资料时的拒绝、原有记录不变和普通续签的回滚。旧名单、对应校验和旧版导入演练保存在[原始版本](https://github.com/srinnnn/ops-platform-v2/tree/7306631645d973796cc2326f08043a47438cc8da/backend)，旧回执只适用于原版。
 
 ## P1 字段字典配置
 

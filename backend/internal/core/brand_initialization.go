@@ -2,13 +2,10 @@ package core
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
 
-	"github.com/santhosh-tekuri/jsonschema/v6"
-	"github.com/srinnnn/ops-core/data"
 	"gorm.io/gorm"
 )
 
@@ -37,39 +34,17 @@ type brandCandidateSet struct {
 	Combinations []brandCombination `json:"alias_relationships"`
 }
 
-func loadBrandInitializationCandidates() (brandCandidateSet, error) {
-	invalid := fail("BRAND_INITIALIZATION_CANDIDATES_INVALID", 422)
-	schemaJSON, err := jsonschema.UnmarshalJSON(strings.NewReader(data.BrandMasterCandidatesV1Schema))
-	if err != nil {
-		return brandCandidateSet{}, invalid
+// No project roster is distributed with the platform. Both production entry
+// points use this empty set. A stored receipt is not an authorization to import.
+func bundledBrandCandidates() brandCandidateSet {
+	return brandCandidateSet{}
+}
+
+func (candidates brandCandidateSet) requireRoster() error {
+	if len(candidates.Brands) == 0 {
+		return fail("BRAND_INITIALIZATION_CANDIDATES_UNAVAILABLE", 503)
 	}
-	const location = "https://ops.invalid/brand-master-candidates-v1.schema.json"
-	compiler := jsonschema.NewCompiler()
-	if err := compiler.AddResource(location, schemaJSON); err != nil {
-		return brandCandidateSet{}, invalid
-	}
-	schema, err := compiler.Compile(location)
-	if err != nil || !strictReceiptJSON([]byte(data.BrandMasterCandidatesV1)) {
-		return brandCandidateSet{}, invalid
-	}
-	document, err := jsonschema.UnmarshalJSON(strings.NewReader(data.BrandMasterCandidatesV1))
-	if err != nil || schema.Validate(document) != nil {
-		return brandCandidateSet{}, invalid
-	}
-	var candidates brandCandidateSet
-	if err := json.Unmarshal([]byte(data.BrandMasterCandidatesV1), &candidates); err != nil {
-		return brandCandidateSet{}, invalid
-	}
-	for _, combination := range candidates.Combinations {
-		names := make([]string, 0, len(combination.RelatedNames))
-		for _, name := range combination.RelatedNames {
-			names = append(names, brandKey(name))
-		}
-		if !slices.Equal(combinationMembers(brandKey(combination.Alias)), names) {
-			return brandCandidateSet{}, invalid
-		}
-	}
-	return candidates, nil
+	return nil
 }
 
 type BrandInitializationItem struct {
@@ -118,6 +93,10 @@ func (a *App) InitializeBrandMaster(execute bool, expectedDatabase string) (Bran
 }
 
 func (a *App) initializeBrandMaster(identity string, execute bool, expectedDatabase string) (BrandInitializationReport, error) {
+	return a.initializeBrandBatch(identity, execute, expectedDatabase, bundledBrandCandidates())
+}
+
+func (a *App) initializeBrandBatch(identity string, execute bool, expectedDatabase string, candidates brandCandidateSet) (BrandInitializationReport, error) {
 	employeeID := a.Config.BrandMasterOperators[identity]
 	if !validID(employeeID) {
 		return BrandInitializationReport{}, fail("BRAND_INITIALIZATION_OPERATOR_DENIED", 403)
@@ -126,9 +105,8 @@ func (a *App) initializeBrandMaster(identity string, execute bool, expectedDatab
 	if err != nil || (execute && expectedDatabase == "") || (expectedDatabase != "" && fingerprint != expectedDatabase) {
 		return BrandInitializationReport{}, fail("BRAND_INITIALIZATION_DATABASE_MISMATCH", 422)
 	}
-	candidates, err := loadBrandInitializationCandidates()
-	if err != nil {
-		return BrandInitializationReport{}, err
+	if err := candidates.requireRoster(); err != nil {
+		return BrandInitializationReport{Outcome: "NOT_APPLIED"}, err
 	}
 	report := BrandInitializationReport{TaskID: brandInitializationTask, OperatorEmployeeID: employeeID,
 		DatabaseFingerprint: fingerprint, CandidateDigest: digest(candidates), Combinations: candidates.Combinations,
@@ -244,8 +222,8 @@ func initializeSITReleaseBrands(tx *gorm.DB, approverID string, renewed bool) er
 	if !firstAdminEmployeeID.MatchString(approverID) {
 		return fail("SIT_BRAND_INITIALIZATION_APPROVER_INVALID", 422)
 	}
-	candidates, err := loadBrandInitializationCandidates()
-	if err != nil {
+	candidates := bundledBrandCandidates()
+	if err := candidates.requireRoster(); err != nil {
 		return err
 	}
 	report := BrandInitializationReport{TaskID: brandInitializationTask, CandidateDigest: digest(candidates)}

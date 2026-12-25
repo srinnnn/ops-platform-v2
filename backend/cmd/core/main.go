@@ -34,6 +34,15 @@ func stderrCode(err error) string {
 	return "OPERATION_FAILED"
 }
 
+// Only the fixed missing-roster result is safe to expose at this command boundary.
+func brandInitializationResult(err error) error {
+	const unavailable = "BRAND_INITIALIZATION_CANDIDATES_UNAVAILABLE"
+	if failure, ok := err.(*core.APIError); ok && failure != nil && failure.Code == unavailable && failure.Status == 503 && failure.Outcome == "NOT_APPLIED" {
+		return startupFailure(unavailable)
+	}
+	return err
+}
+
 var sitSourceRestoreComplete = errors.New("SIT_SOURCE_RESTORED")
 
 func main() {
@@ -429,7 +438,7 @@ func run(args []string) error {
 				return err
 			}
 		}
-		return err
+		return brandInitializationResult(err)
 	case "cleanup-auth":
 		e = a.CleanupAuth()
 	}

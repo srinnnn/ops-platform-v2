@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestBoundedReviewCollectionRedemptionSourceContract(t *testing.T) {
+func TestReviewStartBoundedCollectionRedemptionSourceContract(t *testing.T) {
 	var snapshot map[string]any
 	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "openapi.json"))
 	if err != nil {

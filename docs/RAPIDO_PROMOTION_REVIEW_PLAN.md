@@ -2,9 +2,9 @@
 
 本项目已暂缓。下文仅记录原版插件操作，不适用于当前公共插件。
 
-[中台候选](../.srin/tasks/rapido-platform/REQUIREMENTS.md)沿用原工作台和员工数字工作站插件。满减与满件折共用常规促销入口，按活动编号分别保存本人确认的标准和复查报告。未部署，未新增授权，不修改商家后台。
+[中台候选](https://github.com/srinnnn/ops-platform-v2/blob/60beb188f4c80c54ec33a9f03acc9ace79bdfd01/.srin/tasks/rapido-platform/REQUIREMENTS.md)沿用原工作台和员工数字工作站插件。满减与满件折共用常规促销入口，按活动编号分别保存本人确认的标准和复查报告。未部署，未新增授权，不修改商家后台。
 
-本机候选支持[多场只读复查](../.srin/tasks/rapido-multi/REQUIREMENTS.md)。启动方指定已获准的活动，运营在原配置工作台逐场确认标准，在复查工作台按场查看本次实况与差异。保留[单场快照比对](../.srin/tasks/rapido-standard/REQUIREMENTS.md)、手工预览、本地模拟与[独立只读报告](#observation)。本机确认仅供复查，不代表平台审批。未修改商家配置，未接入正式任务或统计，未上线。
+本机候选支持[多场只读复查](https://github.com/srinnnn/ops-platform-v2/blob/60beb188f4c80c54ec33a9f03acc9ace79bdfd01/.srin/tasks/rapido-multi/REQUIREMENTS.md)。启动方指定已获准的活动，运营在原配置工作台逐场确认标准，在复查工作台按场查看本次实况与差异。保留[单场快照比对](https://github.com/srinnnn/ops-platform-v2/blob/60beb188f4c80c54ec33a9f03acc9ace79bdfd01/.srin/tasks/rapido-standard/REQUIREMENTS.md)、手工预览、本地模拟与[独立只读报告](#observation)。本机确认仅供复查，不代表平台审批。未修改商家配置，未接入正式任务或统计，未上线。
 
 ## 运营从哪里开始
 
@@ -66,7 +66,7 @@ P4 分别列出设置差异、少选、多选及应排除却已选的货号。�
 2. 采集器核对商家主体及唯一记录，在原页面内同源读详情、按需查已选商品、再次读详情。快照通过启动时的私有管道送入本机进程。页面不能上传或替换快照。重开 P4 仍用当前确认版本核对同一份快照，不会重新请求商家。
 3. 启动函数在原页完成一次性授权，返回汇总 `observation`、进程号 `pid` 和端口 `port`。仅在该 Ego 浏览器会话中打开 `http://127.0.0.1:<port>/workspace/workbench-p3` 或 `/workspace/workbench-p4`，选择 RAPIDO。退出登录后原授权失效。
 
-详见 [P3 文件与版本契约](../functions/p3/docs/API_CONTRACT.md#rapido-standard)和 [P4 比对返回值](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/docs/API_CONTRACT.md#rapido-standard)。文件演练单独使用模拟样例和模拟版本。原[手工预览](../.srin/tasks/rapido-promo/REQUIREMENTS.md)、[模拟商城](../.srin/tasks/rapido-interfaces/REQUIREMENTS.md)与下方独立只读报告继续按各自方式运行。
+详见 [P3 文件与版本契约](../functions/p3/docs/API_CONTRACT.md#rapido-standard)和 [P4 比对返回值](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/docs/API_CONTRACT.md#rapido-standard)。文件演练单独使用模拟样例和模拟版本。原[手工预览](https://github.com/srinnnn/ops-platform-v2/blob/60beb188f4c80c54ec33a9f03acc9ace79bdfd01/.srin/tasks/rapido-promo/REQUIREMENTS.md)、[模拟商城](https://github.com/srinnnn/ops-platform-v2/blob/60beb188f4c80c54ec33a9f03acc9ace79bdfd01/.srin/tasks/rapido-interfaces/REQUIREMENTS.md)与下方独立只读报告继续按各自方式运行。
 
 <a id="observation"></a>
 ### 独立只读报告

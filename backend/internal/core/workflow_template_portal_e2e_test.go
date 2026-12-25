@@ -55,7 +55,7 @@ func TestWorkflowTemplatePortalRealHTTP(t *testing.T) {
 	if err := MigrateWorkflowTemplatePresets(a.DB); err != nil {
 		t.Fatal(err)
 	}
-	seedPresetScope(t, a)
+	seedPortalTemplates(t, a)
 	type httpCall struct {
 		Method string `json:"method"`
 		Path   string `json:"path"`
@@ -171,6 +171,34 @@ func TestWorkflowTemplatePortalRealHTTP(t *testing.T) {
 	t.Logf("Actual Portal TS helpers over real loopback Core: 3 templates/3 create audits/1 archive/0 executions; only GET on lost-response recovery; source SHA256=%x", sha256.Sum256(before))
 }
 
+func seedPortalTemplates(t *testing.T, a *App) {
+	t.Helper()
+	const app = "template-app"
+	actions := []string{"view", "execute"}
+	rows := []any{
+		&Employee{ID: "other", Name: "另一位员工", Status: "ACTIVE", Revision: 1},
+		&Application{ID: app, ModuleID: "P1", Active: true, Actions: actions},
+	}
+	for _, brand := range []string{"template-store-one", "template-store-two"} {
+		rows = append(rows, &Brand{ID: brand, Status: "ACTIVE", Epoch: 1},
+			&BrandApplication{BrandID: brand, ApplicationID: app, Active: true})
+		// Both employees can use the application. Only ownership may hide a private template.
+		for _, actor := range []string{"user", "other"} {
+			rows = append(rows,
+				&BrandMembership{EmployeeID: actor, BrandID: brand, Epoch: 1, Active: true, Confirmed: true},
+				&ModuleMembership{EmployeeID: actor, BrandID: brand, ModuleID: "P1", Epoch: 1, Active: true, Confirmed: true},
+				&Grant{ID: actor + "-" + brand, EmployeeID: actor, BrandID: brand, ModuleID: "P1", ApplicationID: app,
+					Epoch: 1, Status: "ACTIVE", StartsAt: syntheticGrantStart(), Actions: actions})
+		}
+	}
+	for _, row := range rows {
+		if err := a.DB.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.Identity.(*SyntheticIdentity).Principals["other"] = Principal{Kind: "employee", Subject: "other", EmployeeID: "other"}
+}
+
 const templatePortalHTTPFixture = `
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
@@ -199,33 +227,43 @@ globalThis.fetch=async(input,options={})=>{
   return response;
 };
 const signal=()=>new AbortController().signal;
-function body(name,baseline,brand='e4df136a99874a164cf5910e8f8921c9'){
-  const parameters={activity_id:'P123',sheets:['活动'],filters:[{sheet_name:'活动',price_flags:['RL'],columns:[{column_index:0,values:['s:ANF','s:','null:','n:0']}]}],product_source:'DATA_QUERY'};
-  if(baseline!=='omit')parameters.baseline_sheet=baseline;
-  return {brand_id:brand,application_id:'p4-anf-hco-review',name,description:'合成跨端验收',scope:'personal',preset:{kind:'af-hco-review',schema_version:1,parameters,column_headers:[{sheet_name:'活动',column_index:0,label:'Brand'}]}};
+function plain(name,brand='template-store-one'){
+  return {brand_id:brand,application_id:'template-app',name,description:'合成跨端验收',scope:'personal'};
 }
-function equalPreset(actual,expected){assert.deepEqual(actual,expected);}
-const nullBody=body('null参数',null),nullTemplate=await submitWorkflowTemplate('user',nullBody,signal());
-equalPreset(nullTemplate.preset,nullBody.preset);assert.ok(Object.hasOwn(nullTemplate.preset.parameters,'baseline_sheet'));assert.equal(nullTemplate.preset.parameters.baseline_sheet,null);assert.equal(pendingWorkflowTemplate('user'),null);
-const omittedBody=body('省略参数','omit'),omitted=await submitWorkflowTemplate('user',omittedBody,signal());
-equalPreset(omitted.preset,omittedBody.preset);assert.equal(Object.hasOwn(omitted.preset.parameters,'baseline_sheet'),false);
-const lostBody=body('HCO断线保全','基准','ac21743329a6a4f80f7be4438c19c5ef');dropNext='create';
-lostBody.preset.parameters.filters.push({sheet_name:'基准',price_flags:[],columns:[]});
+function verifyPlain(template,expected){
+  for(const [key,value] of Object.entries(expected))assert.equal(template[key],value);
+  assert.equal(Object.hasOwn(template,'preset'),false);
+  assert.equal(template.archived,false);
+  assert.equal(template.can_use,true);
+  assert.equal(pendingWorkflowTemplate('user'),null);
+}
+for(const preset of [null,{kind:'custom',schema_version:1}]){
+  await assert.rejects(submitWorkflowTemplate('user',{...plain('拒绝专属参数'),preset},signal()),/无法核实原模板保存记录/);
+  assert.equal(calls.length,0);
+  assert.equal(values.size,0);
+}
+const original=plain('普通模板一'),first=await submitWorkflowTemplate('user',original,signal());
+verifyPlain(first,original);
+const secondBody=plain('普通模板二'),second=await submitWorkflowTemplate('user',secondBody,signal());
+verifyPlain(second,secondBody);
+assert.notEqual(first.template_id,second.template_id);
+const lostBody=plain('另一店铺模板','template-store-two');dropNext='create';
 await assert.rejects(submitWorkflowTemplate('user',lostBody,signal()),error=>error instanceof ApiError&&error.outcome==='UNKNOWN');
 const pending=structuredClone(pendingWorkflowTemplate('user'));assert.equal(pending.attempted,true);const beforeInvalid=calls.length;
 await assert.rejects(submitWorkflowTemplate('user',{...lostBody,name:'不得换键重建'},signal()));assert.equal(calls.length,beforeInvalid);
 const beforeResume=calls.length,recovered=await submitWorkflowTemplate('user',lostBody,signal());
 assert.deepEqual(calls.slice(beforeResume).map(x=>[x.method,x.path]),[['GET','/api/core/v1/me/workflow-template-submissions/'+pending.key]]);
-equalPreset(recovered.preset,lostBody.preset);assert.equal(pendingWorkflowTemplate('user'),null);
-dropNext='archive';await assert.rejects(archiveWorkflowTemplate('user',nullTemplate,signal()),error=>error instanceof ApiError&&error.outcome==='UNKNOWN');
-const archivePending=structuredClone(pendingTemplateArchive('user'));assert.equal(archivePending.template_id,nullTemplate.template_id);
+verifyPlain(recovered,lostBody);
+assert.ok(![first.template_id,second.template_id].includes(recovered.template_id));
+dropNext='archive';await assert.rejects(archiveWorkflowTemplate('user',first,signal()),error=>error instanceof ApiError&&error.outcome==='UNKNOWN');
+const archivePending=structuredClone(pendingTemplateArchive('user'));assert.equal(archivePending.template_id,first.template_id);
 const beforeArchiveResume=calls.length;await archiveWorkflowTemplate('user',undefined,signal());
-assert.deepEqual(calls.slice(beforeArchiveResume).map(x=>[x.method,x.path]),[['GET','/api/core/v1/me/workflow-templates/'+nullTemplate.template_id]]);
+assert.deepEqual(calls.slice(beforeArchiveResume).map(x=>[x.method,x.path]),[['GET','/api/core/v1/me/workflow-templates/'+first.template_id]]);
 assert.equal(pendingTemplateArchive('user'),null);
-const archived=await coreRequest('/me/workflow-templates/'+nullTemplate.template_id);assert.equal(archived.archived,true);assert.equal(archived.revision,2);assert.equal(archived.can_use,false);equalPreset(archived.preset,nullBody.preset);
-actor='other';await assert.rejects(coreRequest('/me/workflow-templates/'+omitted.template_id),error=>error instanceof ApiError&&error.status===404);
+const archived=await coreRequest('/me/workflow-templates/'+first.template_id);assert.equal(archived.archived,true);assert.equal(archived.revision,2);assert.equal(archived.can_use,false);assert.equal(archived.preset,undefined);assert.equal(archived.name,original.name);
+actor='other';await assert.rejects(coreRequest('/me/workflow-templates/'+second.template_id),error=>error instanceof ApiError&&error.status===404);
 const hidden=await coreRequest('/me/workflow-template-submissions/'+pending.key);assert.deepEqual(hidden,{status:'NOT_FOUND',template:null});
 const foreignList=await coreRequest('/me/workflow-templates');assert.deepEqual(foreignList.items,[]);
 assert.equal(dropped,2);assert.equal(calls.filter(x=>x.method==='POST'&&x.path==='/api/core/v1/me/workflow-templates').length,3);assert.equal(calls.filter(x=>x.method==='POST'&&x.path.endsWith('/archives')).length,1);
-process.stdout.write(JSON.stringify({status:'VERIFIED_LOCAL_SYNTHETIC_HTTP',cases:['actual_create_original_get','explicit_null_preserved','omitted_baseline_preserved','HCO_lost_create_response_only_GET_recovery','changed_unknown_intent_no_request','lost_archive_response_only_GET_recovery','archived_current_readback','other_employee_private_and_key_isolation'],browser_storage:'synthetic memory plus lock adapter',identity:'synthetic Core identity only',transport:'actual product coreRequest/apiFetch over real loopback HTTP',company_accessed:false}));
+process.stdout.write(JSON.stringify({status:'VERIFIED_LOCAL_SYNTHETIC_HTTP',cases:['actual_create_original_get','null_preset_rejected_before_network','opaque_preset_rejected_before_network','second_store_lost_create_response_only_GET_recovery','changed_unknown_intent_no_request','lost_archive_response_only_GET_recovery','archived_current_readback','other_employee_private_and_key_isolation'],browser_storage:'synthetic memory plus lock adapter',identity:'synthetic Core identity only',transport:'actual product coreRequest/apiFetch over real loopback HTTP',company_accessed:false}));
 `

@@ -1,4 +1,4 @@
-import {createDeviceClient} from './sdk/index.mjs';
+import {createDeviceClient, createSiteAccessClient} from './sdk/index.mjs';
 
 const device = createDeviceClient();
 const messages = {
@@ -30,6 +30,45 @@ const actions = {
   clearing: ['clear'], revoking: ['check'], unknown: ['view']
 };
 const byId = id => document.getElementById(id);
+const access = createSiteAccessClient();
+
+function siteRow(site) {
+  const row = document.createElement('div');
+  const status = document.createElement('p');
+  const button = document.createElement('button');
+  function render() {
+    status.textContent = site.label + ' · ' + (site.granted ? '已授权' : '未授权');
+    button.textContent = (site.granted ? '检查授权' : '授权访问') + ' · ' + site.label;
+  }
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      const next = site.granted ? (await access.list()).find(item => item.id === site.id)
+        : await access.request(site.id);
+      if (!next) throw Error();
+      site = next;
+      render();
+    } catch {
+      status.textContent = site.label + ' · 暂时无法核实权限，请重新打开扩展选项。';
+    } finally {
+      button.disabled = false;
+    }
+  };
+  render();
+  row.append(status, button);
+  return row;
+}
+
+async function showSites() {
+  try {
+    const sites = await access.list();
+    if (!sites.length) return;
+    byId('site-list').replaceChildren(...sites.map(siteRow));
+  } catch {
+    byId('site-list').textContent = '暂时无法读取网站权限，请重新打开扩展选项。';
+  }
+  byId('sites').hidden = false;
+}
 const dialog = document.querySelector('dialog');
 const time = value => value ? new Date(value).toLocaleString('zh-CN', {hour12: false}) : '未确认';
 const unavailable = {state: 'unavailable', mode: 'unknown'};
@@ -106,6 +145,7 @@ const unsubscribe = device.onChange(() => {
   void update();
 });
 void update();
+void showSites();
 const timer = setInterval(() => {
   if (['approving', 'active', 'switched'].includes(current?.mode)) void update();
 }, 3000);

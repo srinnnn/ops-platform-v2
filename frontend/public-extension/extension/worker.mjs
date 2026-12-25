@@ -1,3 +1,4 @@
 import {installWorker} from './sdk/index.mjs';
+import {modules} from './modules.mjs';
 
-installWorker();
+installWorker(globalThis.chrome, {modules});

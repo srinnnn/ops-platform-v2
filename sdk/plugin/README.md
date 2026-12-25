@@ -4,7 +4,7 @@
 
 ## 接入
 
-在包源码目录执行 `npm pack --offline --ignore-scripts`，在扩展项目中用 `npm install ./ops-platform-plugin-sdk-0.1.0.tgz` 安装本地包。运行时无第三方依赖，无需安装脚本。已有打包器可从 `@ops-platform/plugin-sdk` 导入下方四个函数。
+在包源码目录执行 `npm pack --offline --ignore-scripts`，在扩展项目中用 `npm install ./ops-platform-plugin-sdk-0.2.0.tgz` 安装本地包。运行时无第三方依赖，无需安装脚本。保留 0.1.0 的四个导出及默认行为，新增 `installPortalBridge` 和 `createSiteAccessClient`。
 
 直接加载扩展时，将包内的所有 `.mjs` 文件和 `portal.js` 原样放入扩展的 `sdk/` 子目录。保留原扩展的三段式版本号和选项页。下面是宿主清单所需字段的示例，宿主已有同类配置时合并到原入口。
 
@@ -57,6 +57,42 @@ async function checkVersionOnRequest() {
 }
 ```
 
+## 装配采集模块
+
+在仓库根目录运行 `python frontend/tools/package-review-extension.py` 生成公共壳。加上 `--modules assembly.json` 可装配一份统一安装包。复核时用相同的参数加 `--check`。相对目录从清单所在目录解析，入口和内容脚本均须列入 `files`。装配命令会替换下载目录中经摘要核实的上一版安装包和对应清单。公共分支只提交不带模块的版本。
+
+```json
+{
+  "version": "0.3.1",
+  "modules": [{
+    "namespace": "demo_site",
+    "root": "demo",
+    "entry": "entry.mjs",
+    "files": ["entry.mjs"],
+    "optional_host_permissions": ["https://shop.example.invalid/*"]
+  }]
+}
+```
+
+入口默认导出一个 `CollectorModule`，命名空间与清单一致。装配器生成模块表，后台以 `installWorker(globalThis.chrome, {modules})` 注册。只装配经过审查的本地模块。模块与设备逻辑共用扩展服务工作线程，禁止导入设备内部文件或访问设备存储。处理函数只接收业务请求和标签页编号、来源。未声明 `requiresDeviceBinding` 时不读取登记状态，设为 `true` 时仅允许登记处于 `active` 的设备执行。
+
+```js
+export default {
+  namespace: 'demo_site',
+  sites: [{id: 'demo', label: '示例网站', origins: ['https://shop.example.invalid/*']}],
+  async handleMessage({action, payload}, {tabId, origin}) {
+    if (action !== 'check') throw Error()
+    return {tabId, origin}
+  }
+}
+```
+
+装配器将同一份 `installPortalBridge({origin, namespaces})` 和命名空间清单写入本地内容脚本，公共壳无模块时不监听业务消息。自备内容脚本可在隔离环境中直接调用该函数，保存返回值供卸载时调用。仅同源顶层页面可发送 `OPS_WORKSTATION_RPC_V1`，须带非空字符串 `requestId`、已登记的 `namespace`、非空字符串 `action`。默认 `payload` 序列化后最多 262144 个 UTF-8 字节。页面按请求编号和命名空间匹配 `OPS_WORKSTATION_RPC_RESULT_V1`，模块异常只返回 `MODULE_EXECUTION_FAILED`。
+
+顶层选项页用 `const access = createSiteAccessClient()` 创建客户端，渲染前用 `await access.list()` 读取已登记站点和授权状态。每次读取都会更新该客户端的白名单。站点编号在扩展内唯一，授权范围仅限精确的 `https://<host>/*` 规则。
+
+在本人点击授权的事件处理函数中直接调用同一客户端的 `access.request(siteId)`，调用前不要等待其他异步操作。客户端会同步调用页面的 `chrome.permissions.request`，未列入白名单的站点不会弹窗。弹窗结束后，客户端重新调用 `list()`，以后台核实的 `granted` 为准。可通过 `createSiteAccessClient(runtime, permissions)` 传入页面接口。页面缺少 `permissions.request` 时由后台核实站点并处理请求。
+
 ## 回执与恢复
 
 | 方法 | 行为 |
@@ -78,7 +114,7 @@ async function checkVersionOnRequest() {
 
 ## 版本核对
 
-`checkRelease()` 读取宿主根目录的 `build.json` 和现有中台的 `/review-extension.json`。仅在宿主属于这条分发渠道时使用。两份清单都须含 `version` 与 64 位小写十六进制 `source_sha256`。其他渠道可对已取得的清单调用纯函数 `compareRelease(installed, remote, runtimeVersion)`。这里的版本是宿主扩展版本，SDK 包独立版本为 `0.1.0`。
+`checkRelease()` 读取宿主根目录的 `build.json` 和现有中台的 `/review-extension.json`。仅在宿主属于这条分发渠道时使用。两份清单都须含 `version` 与 64 位小写十六进制 `source_sha256`。其他渠道可对已取得的清单调用纯函数 `compareRelease(installed, remote, runtimeVersion)`。这里的版本是宿主扩展版本，SDK 包独立版本为 `0.2.0`。
 
 `current` 表示版本与摘要一致，`newer` 表示中台版本更高，`older` 表示中台版本更低，`different` 表示同版本内容不同，`unknown` 表示无法核实。SDK 只返回核对结果，不下载、替换或执行远程代码。
 

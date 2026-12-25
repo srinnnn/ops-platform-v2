@@ -18,9 +18,11 @@ ARCHIVES = {".zip", ".7z", ".rar", ".tgz", ".tar", ".gz", ".xls", ".xlsx", ".xls
 def verify_source(archive):
     """Also support the standalone Portal build, which only receives frontend/."""
     pin = json.loads(SDK_SOURCE.read_bytes())
-    if (pin["commit"] != "e2a6cd1122eb92c6913b8679761f422104d8c695"
+    if (pin.get("sdk_version") != "0.2.0"
             or set(pin["files"]) != PACK["SDK_FILES"]):
         raise ValueError("Unexpected SDK source reference")
+    if PACK["SDK"].exists() and json.loads((PACK["SDK"] / "package.json").read_bytes())["version"] != pin["sdk_version"]:
+        raise ValueError("SDK version differs from pinned source")
     host = PACK["SOURCE"]
     if {p.name for p in host.iterdir()} != PACK["FILES"]:
         raise ValueError("The public plugin file list has changed")
@@ -38,7 +40,7 @@ def verify(root, dist=None):
     pin = json.loads((root / "src/downloads/chromeRelease.json").read_bytes())
     version, digest = pin["version"], pin["sha256"]
     if (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
-            or tuple(map(int, version.split("."))) < (0, 2, 8)
+            or tuple(map(int, version.split("."))) < (0, 3, 0)
             or not re.fullmatch(r"[a-f0-9]{64}", digest)):
         raise ValueError("Unapproved public plugin version or digest")
     url = f"/assets/review-extension/Review-SIT-{version}-{digest[:12]}.zip"
@@ -64,7 +66,7 @@ def verify(root, dist=None):
             source.update(name.encode() + b"\0" + archive.read(name) + b"\0")
         manifest = json.loads(archive.read("manifest.json"))
         build = json.loads(archive.read("build.json"))
-        if (build != json.loads(release) or build["version"] != version
+        if (build != json.loads(release) or build["version"] != version or build.get("namespaces") != []
                 or PACK["check_manifest"](manifest) != version
                 or build["source_sha256"] != source.hexdigest()):
             raise ValueError("Portal version, plugin manifest and package build must match")

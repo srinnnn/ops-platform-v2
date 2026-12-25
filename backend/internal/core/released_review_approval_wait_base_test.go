@@ -7,7 +7,7 @@ import "testing"
 // The installed client starts polling before the employee approves in Portal.
 // An unknown proof must remain a read-only wait, never create a device or task.
 func TestReleasedReviewUnapprovedProofWaitsWithoutWrites(t *testing.T) {
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		t.Run(brand, func(t *testing.T) {
 			f := newReleasedReviewFixture(t, brand)
 			proof := portableTestProof(t)
@@ -40,7 +40,7 @@ func TestReleasedReviewUnapprovedProofWaitsWithoutWrites(t *testing.T) {
 			f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": "invalid"}, 503)
 			f.queue(t, "approve-after-wait")
 			f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{
-				"brand_id": brand, "application_id": anfHcoToolkitApp, "task_id": "approve-after-wait",
+				"brand_id": brand, "application_id": "p4-paired-review", "task_id": "approve-after-wait",
 				"code_challenge": reviewProofDigest(proof),
 			}, 200)
 			grant := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", body, 200)

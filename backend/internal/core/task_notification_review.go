@@ -12,7 +12,7 @@ import (
 // The existing unique key covers execution, trigger and event revision.
 // A stable recipient position distinguishes deliveries without inventing events.
 func (a *App) createReviewDeliveries(tx *gorm.DB, ex Execution, primary TaskNotificationRecipientBinding, input taskNotificationInput, parent *TaskNotification) error {
-	if reviewNotificationScope(ex) && !anfActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) && !a.pilotResultOwner(ex, primary) {
+	if reviewNotificationScope(ex) && !primaryActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) && !a.pilotResultOwner(ex, primary) {
 		return fail("VALIDATION_ERROR", 422)
 	}
 	if !input.IncludeResult && len(input.AdditionalRecipientIDs) == 0 {
@@ -73,10 +73,10 @@ func (a *App) createReviewDeliveries(tx *gorm.DB, ex Execution, primary TaskNoti
 
 func notificationReviewPair(brand, app string) bool {
 	// Collector enrollment alone does not grant directory or notification access.
-	return anfActivityScope(brand, app) ||
-		brand == bapeToolkitBrand && app == bapeToolkitApp ||
-		brand == rapidoSITBrand && app == rapidoSITApplication ||
-		brand == columbiaSITBrand && app == columbiaSITApplication
+	return primaryActivityScope(brand, app) ||
+		brand == reviewProfiles["export"].BrandID && app == reviewProfiles["export"].ApplicationID ||
+		brand == reviewProfiles["coupon"].BrandID && app == reviewProfiles["coupon"].ApplicationID ||
+		brand == reviewProfiles["workbook"].BrandID && app == reviewProfiles["workbook"].ApplicationID
 }
 
 func reviewNotificationScope(ex Execution) bool {
@@ -99,7 +99,7 @@ func (a *App) reviewNotificationText(tx *gorm.DB, ex Execution, to TaskNotificat
 	if ex.State == "EXECUTION_COMPLETED" && ex.ClosureState != "RECEIVED" && ex.Kind != browserReviewKind && !workspaceServerExecution(ex) {
 		return "", nil
 	}
-	if !anfActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
+	if !primaryActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
 		if !a.pilotResultScope(ex, to) {
 			return "", fail("PERMISSION_DENIED", 403)
 		}
@@ -107,7 +107,7 @@ func (a *App) reviewNotificationText(tx *gorm.DB, ex Execution, to TaskNotificat
 	}
 	task := mapString(ex.Envelope, "task_id")
 	p := Principal{Kind: "employee", EmployeeID: ex.EmployeeID, Subject: ex.EmployeeID}
-	scope, err := a.afReviewCollectionScope(tx, p, afReviewCollectionQuery{brand: ex.BrandID, application: anfHcoToolkitApp}, false)
+	scope, err := a.pairedReviewCollectionScope(tx, p, pairedReviewCollectionQuery{brand: ex.BrandID, application: reviewProfiles["primary"].ApplicationID}, false)
 	if err != nil {
 		return "", err
 	}
@@ -163,10 +163,7 @@ func (a *App) reviewNotificationText(tx *gorm.DB, ex Execution, to TaskNotificat
 		if conclusion == "" {
 			return "", nil
 		}
-		brand := "AF"
-		if ex.BrandID == hcoToolkitBrand {
-			brand = "HCO"
-		}
+		brand := notificationBrand(ex)
 		text := fmt.Sprintf("【%s 活动复查】\n任务编号：%s\n%s", brand, task, conclusion)
 		if to.EmployeeID != ex.EmployeeID {
 			return text + "\n如需查看详情，请联系任务创建人。", nil
@@ -210,10 +207,7 @@ func (a *App) reviewNotificationText(tx *gorm.DB, ex Execution, to TaskNotificat
 	if conclusion == "" {
 		return "", nil
 	}
-	brand := "AF"
-	if ex.BrandID == hcoToolkitBrand {
-		brand = "HCO"
-	}
+	brand := notificationBrand(ex)
 	text := fmt.Sprintf("【%s 核对结果】\n任务编号：%s\n结论：%s\n文件：%s", brand, task, conclusion, file)
 	if to.EmployeeID != ex.EmployeeID {
 		return text + "\n如需查看详情，请联系任务创建人。", nil

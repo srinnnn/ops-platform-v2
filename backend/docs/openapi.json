@@ -1,6 +1,6 @@
 {
   "info": {
-    "description": "Generated Go path and JSON struct inventory. Required-field, permission, idempotency and response semantics are defined in API_CONTRACT.md and behavior tests; external consumers remain pending.",
+    "description": "Public Go path and JSON struct inventory. Project-only operations and private request variants are documented separately. Required-field, permission, idempotency and response semantics are defined in API_CONTRACT.md and behavior tests; external consumers remain pending.",
     "title": "Operations Core Go API",
     "version": "0.1.0"
   },
@@ -5492,7 +5492,7 @@
     },
     "/api/core/v1/admin/review-collections": {
       "get": {
-        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Rituals distinguishes INCOMPLETE from UNKNOWN in review outcomes and summary counts. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result. Exact application_id=p4-anf-hco-review retains the original AF/HCO v1 response; its bounded input and result never use the registered collector FUNCTIONS producer contract.",
+        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. The collector distinguishes INCOMPLETE from UNKNOWN in review outcomes and summary counts. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result. The authorized application selects the registered response variant. Bounded review inputs and results retain their original producer contract.",
         "parameters": [
           {
             "in": "query",
@@ -5965,7 +5965,8 @@
                             "additionalProperties": false,
                             "properties": {
                               "application_id": {
-                                "const": "p4-anf-hco-review"
+                                "minLength": 1,
+                                "type": "string"
                               },
                               "brand_id": {
                                 "type": "string"
@@ -6150,7 +6151,7 @@
     },
     "/api/core/v1/admin/review-collections/summary": {
       "get": {
-        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Rituals distinguishes INCOMPLETE from UNKNOWN in review outcomes and summary counts. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result.",
+        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. The collector distinguishes INCOMPLETE from UNKNOWN in review outcomes and summary counts. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result.",
         "parameters": [
           {
             "in": "query",
@@ -6374,7 +6375,7 @@
     },
     "/api/core/v1/admin/review-collections/{task_id}": {
       "get": {
-        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Rituals distinguishes INCOMPLETE from UNKNOWN in review outcomes and summary counts. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result. Exact application_id=p4-anf-hco-review retains the original AF/HCO v1 response; its bounded input and result never use the registered collector FUNCTIONS producer contract.",
+        "description": "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. The collector distinguishes INCOMPLETE from UNKNOWN in review outcomes and summary counts. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result. The authorized application selects the registered response variant. Bounded review inputs and results retain their original producer contract.",
         "parameters": [
           {
             "in": "path",
@@ -6464,11 +6465,14 @@
                   "oneOf": [
                     {
                       "additionalProperties": false,
+                      "not": {
+                        "required": [
+                          "review_result",
+                          "execution_source"
+                        ]
+                      },
                       "properties": {
                         "application_id": {
-                          "not": {
-                            "const": "p4-anf-hco-review"
-                          },
                           "type": "string"
                         },
                         "binding_state": {
@@ -6795,7 +6799,8 @@
                       "additionalProperties": false,
                       "properties": {
                         "application_id": {
-                          "const": "p4-anf-hco-review"
+                          "minLength": 1,
+                          "type": "string"
                         },
                         "brand_id": {
                           "type": "string"
@@ -7812,7 +7817,8 @@
     },
     "/api/core/v1/application-toolkits/{brand_id}/{application_id}": {
       "get": {
-        "description": "Employee session and current P4 view permission. Read the ANF, HCO or BAPE toolkit catalogue scoped to the brand and application.",
+        "deprecated": true,
+        "description": "Retired endpoint. Access checks remain in effect. No file, catalogue or task rules are returned.",
         "parameters": [
           {
             "in": "path",
@@ -7832,291 +7838,25 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "application_id": {
-                      "type": "string"
-                    },
-                    "brand_id": {
-                      "type": "string"
-                    },
-                    "items": {
-                      "items": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "available": {
-                            "type": "boolean"
-                          },
-                          "id": {
-                            "type": "string"
-                          },
-                          "name": {
-                            "type": "string"
-                          },
-                          "path": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "previous_release": {
-                            "anyOf": [
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "available": {
-                                    "type": "boolean"
-                                  },
-                                  "id": {
-                                    "type": "string"
-                                  },
-                                  "name": {
-                                    "type": "string"
-                                  },
-                                  "path": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "previous_release": {
-                                    "anyOf": [
-                                      {
-                                        "additionalProperties": false,
-                                        "properties": {
-                                          "available": {
-                                            "type": "boolean"
-                                          },
-                                          "id": {
-                                            "type": "string"
-                                          },
-                                          "name": {
-                                            "type": "string"
-                                          },
-                                          "path": {
-                                            "anyOf": [
-                                              {
-                                                "type": "string"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "previous_release": {
-                                            "anyOf": [
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "available": {
-                                                    "type": "boolean"
-                                                  },
-                                                  "id": {
-                                                    "type": "string"
-                                                  },
-                                                  "name": {
-                                                    "type": "string"
-                                                  },
-                                                  "path": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "previous_release": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "sha256": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "size": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "version": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  }
-                                                },
-                                                "type": "object"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "sha256": {
-                                            "anyOf": [
-                                              {
-                                                "type": "string"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "size": {
-                                            "anyOf": [
-                                              {
-                                                "type": "integer"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "version": {
-                                            "anyOf": [
-                                              {
-                                                "type": "string"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          }
-                                        },
-                                        "type": "object"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "sha256": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "size": {
-                                    "anyOf": [
-                                      {
-                                        "type": "integer"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "version": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  }
-                                },
-                                "type": "object"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "sha256": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "size": {
-                            "anyOf": [
-                              {
-                                "type": "integer"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "version": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          }
-                        },
-                        "type": "object"
-                      },
-                      "type": "array"
-                    }
-                  },
-                  "required": [
-                    "brand_id",
-                    "items",
-                    "application_id"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Toolkit catalogue. Unpublished components have null version, size, sha256 and path. BAPE exposes the version-pinned bape-catalog-collector from the Core image."
-          },
           "401": {
             "description": "No trusted identity"
           },
           "403": {
-            "description": "Permission denied"
+            "description": "This operation has been retired or access is denied"
           },
           "404": {
-            "description": "Brand is unavailable to the employee"
+            "description": "The requested scope is unavailable"
           },
           "503": {
-            "description": "Dependency unavailable or outcome unknown"
+            "description": "The base platform does not serve this operation"
           }
         }
       }
     },
     "/api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content": {
       "get": {
-        "description": "Employee session and current P4 view permission. Verify and stream the published ANF, HCO or BAPE installation package for the brand and application.",
+        "deprecated": true,
+        "description": "Retired endpoint. Access checks remain in effect. No file, catalogue or task rules are returned.",
         "parameters": [
           {
             "in": "path",
@@ -8144,48 +7884,25 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/zip": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Verified ZIP attachment",
-            "headers": {
-              "Content-Length": {
-                "schema": {
-                  "minimum": 1,
-                  "type": "integer"
-                }
-              },
-              "X-File-SHA256": {
-                "schema": {
-                  "pattern": "^[0-9a-f]{64}$",
-                  "type": "string"
-                }
-              }
-            }
-          },
           "401": {
             "description": "No trusted identity"
           },
           "403": {
-            "description": "Permission denied"
+            "description": "This operation has been retired or access is denied"
           },
           "404": {
-            "description": "Brand is unavailable to the employee or component is unpublished"
+            "description": "The requested scope is unavailable"
           },
           "503": {
-            "description": "Dependency unavailable or outcome unknown"
+            "description": "The base platform does not serve this operation"
           }
         }
       }
     },
     "/api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content/{sha256}": {
       "get": {
+        "deprecated": true,
+        "description": "Retired endpoint. Access checks remain in effect. No file, catalogue or task rules are returned.",
         "parameters": [
           {
             "in": "path",
@@ -8221,30 +7938,24 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
-          },
           "401": {
             "description": "No trusted identity"
           },
           "403": {
-            "description": "Permission denied"
+            "description": "This operation has been retired or access is denied"
           },
-          "409": {
-            "description": "Revision/idempotency/lease conflict"
-          },
-          "422": {
-            "description": "Invalid input"
+          "404": {
+            "description": "The requested scope is unavailable"
           },
           "503": {
-            "description": "Dependency unavailable or outcome unknown"
+            "description": "The base platform does not serve this operation"
           }
         }
       }
     },
     "/api/core/v1/applications": {
       "get": {
-        "description": "Brand-scoped application catalogue. The enrolled RAPIDO P3 and P4 applications include promotion_platform=true. Check employee permissions separately.",
+        "description": "Brand-scoped application catalogue. Check current employee permissions separately.",
         "responses": {
           "200": {
             "description": "Success; see API_CONTRACT.md for result fields and business semantics"
@@ -8267,7 +7978,7 @@
         }
       },
       "post": {
-        "description": "Brand-scoped application catalogue. The enrolled RAPIDO P3 and P4 applications include promotion_platform=true. Check employee permissions separately.",
+        "description": "Brand-scoped application catalogue. Check current employee permissions separately.",
         "parameters": [
           {
             "description": "Required on every client when the matching receipt route is enabled.",
@@ -9038,7 +8749,7 @@
     },
     "/api/core/v1/automation/executions/{execution_id}/lease-checks": {
       "post": {
-        "description": "Resource identity only. Read-only verification of current assignment, active employee binding, generation, lease, fencing token, account lock and current permissions. Only a verified Chrome assignment includes the original binding_id, positive integer binding_generation and the matching chrome_bape_price or chrome_rapido_coupon flag.",
+        "description": "Resource identity only. Read-only verification of current assignment, active employee binding, generation, lease, fencing token, account lock and current permissions. Only a verified Chrome assignment includes the original binding_id, positive integer binding_generation and the matching application capability.",
         "parameters": [
           {
             "in": "path",
@@ -9240,7 +8951,7 @@
     },
     "/api/core/v1/automation/my-review-executions": {
       "post": {
-        "description": "员工通过会话、CSRF、有效任务绑定及执行权限派发本人的复查。ANF/HCO 活动列表另核对工作区类型和店铺，要求同名设备能力及最低版本 1.1.0。",
+        "description": "Dispatch the employee's own review. Require a session, CSRF, a current task binding, execute permission and the registered device capability and version.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -9275,7 +8986,7 @@
     },
     "/api/core/v1/automation/my-review-executions/{task_id}": {
       "get": {
-        "description": "Employee session: fetch the persisted execution receipt for this authorized, bound P4 review task. For receipt-checked reviews, including Chrome BAPE and RAPIDO, only reconciled completions include closure_state=RECEIVED, result_ref (task ID), result_sha256, output_file_id and output_sha256. A verified Chrome BAPE rejection returns FAILED, RECEIVED, BAPE_EXPORT_REJECTED, bape_rejection_reason and a null result_ref.",
+        "description": "Read the persisted execution receipt for the employee's authorized, bound P4 review task. Only reconciled completions include closure_state=RECEIVED with result_ref, result_sha256, output_file_id and output_sha256.",
         "parameters": [
           {
             "in": "path",
@@ -9334,8 +9045,7 @@
             "required": false,
             "schema": {
               "enum": [
-                "review",
-                "anf_activity_list"
+                "review"
               ],
               "type": "string"
             }
@@ -9381,7 +9091,7 @@
     },
     "/api/core/v1/automation/my-review-schedules": {
       "get": {
-        "description": "Own confirmed Biore P4 review only. Scheduling atomically reserves the binding and execution. At due_at Core rechecks ownership, grants, original binding revision and validity. Cancel before dispatch. Session and CSRF for writes.",
+        "description": "Own confirmed, explicitly enrolled P4 review only. Scheduling atomically reserves the binding and execution. At due_at Core rechecks ownership, grants, original binding revision and validity. Cancel before dispatch. Session and CSRF for writes.",
         "responses": {
           "200": {
             "description": "Success; see API_CONTRACT.md for result fields and business semantics"
@@ -9404,7 +9114,7 @@
         }
       },
       "post": {
-        "description": "Own confirmed Biore P4 review only. Scheduling atomically reserves the binding and execution. At due_at Core rechecks ownership, grants, original binding revision and validity. Cancel before dispatch. Session and CSRF for writes.",
+        "description": "Own confirmed, explicitly enrolled P4 review only. Scheduling atomically reserves the binding and execution. At due_at Core rechecks ownership, grants, original binding revision and validity. Cancel before dispatch. Session and CSRF for writes.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -9450,7 +9160,7 @@
     },
     "/api/core/v1/automation/my-review-schedules/{schedule_id}/cancellations": {
       "post": {
-        "description": "Own confirmed Biore P4 review only. Scheduling atomically reserves the binding and execution. At due_at Core rechecks ownership, grants, original binding revision and validity. Cancel before dispatch. Session and CSRF for writes.",
+        "description": "Own confirmed, explicitly enrolled P4 review only. Scheduling atomically reserves the binding and execution. At due_at Core rechecks ownership, grants, original binding revision and validity. Cancel before dispatch. Session and CSRF for writes.",
         "parameters": [
           {
             "in": "path",
@@ -9485,7 +9195,7 @@
     },
     "/api/core/v1/automation/my-review-session-grants": {
       "post": {
-        "description": "Opt-in P4 pilot: employee session and CSRF approve a challenge for one queued task owned by the employee. Shanghai SIT AF/HCO freezes the approved source and original input per task/execution across challenges; approval alone is not evidence of synthetic collection.",
+        "description": "Opt-in P4 pilot: employee session and CSRF approve a challenge for one queued task owned by the employee. The registered workflow freezes the approved source and original input per task/execution across challenges; approval alone is not evidence of synthetic collection.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -9554,7 +9264,7 @@
     },
     "/api/core/v1/automation/my-review-starts": {
       "post": {
-        "description": "Employee session and CSRF confirm one original task and device. Chrome requires the exact site flag. RAPIDO uses chrome_rapido_coupon=true for immediate coupon tasks only. BAPE uses chrome_bape_price=true and requires explicit export confirmation for shop 22 in the immutable dispatch. Scheduled Chrome approvals also require scheduled_reviews=true and the exact due_at.",
+        "description": "Employee session and CSRF confirm one original task and device. Scheduled approvals also require scheduled_reviews=true and the exact due_at.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -9569,12 +9279,6 @@
                   },
                   "brand_id": {
                     "type": "string"
-                  },
-                  "chrome_bape_price": {
-                    "type": "boolean"
-                  },
-                  "chrome_rapido_coupon": {
-                    "type": "boolean"
                   },
                   "due_at": {
                     "type": "string"
@@ -9613,12 +9317,6 @@
                     },
                     "brand_id": {
                       "type": "string"
-                    },
-                    "chrome_bape_price": {
-                      "type": "boolean"
-                    },
-                    "chrome_rapido_coupon": {
-                      "type": "boolean"
                     },
                     "due_at": {
                       "type": "string"
@@ -9662,7 +9360,7 @@
     },
     "/api/core/v1/automation/my-review-starts/{execution_id}": {
       "get": {
-        "description": "Read an employee's BAPE price or RAPIDO coupon start status. Manual launch requires MANUAL. For Chrome approvals, supply both binding_id and resource_generation to read the exact original Chrome approval.",
+        "description": "Read only the current employee's start status for an enrolled execution, without query parameters. Manual launch requires MANUAL. Reading a device-bound approval is a separate project contract.",
         "parameters": [
           {
             "in": "path",
@@ -9671,21 +9369,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "binding_id",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "resource_generation",
-            "schema": {
-              "minimum": 1,
-              "type": "integer"
-            }
           }
         ],
         "responses": {
@@ -9693,108 +9376,30 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "properties": {
-                        "chrome_bape_price": {
-                          "description": "Present only for MANUAL BAPE prices. Selecting Chrome requires true.",
-                          "type": "boolean"
-                        },
-                        "chrome_rapido_coupon": {
-                          "description": "Present for eligible MANUAL RAPIDO coupons. Selecting Chrome requires true.",
-                          "type": "boolean"
-                        },
-                        "execution_id": {
-                          "type": "string"
-                        },
-                        "start_status": {
-                          "enum": [
-                            "MANUAL",
-                            "AUTHORIZED",
-                            "AUTO",
-                            "EXPIRED",
-                            "STORE_BUSY",
-                            "UNAVAILABLE"
-                          ]
-                        },
-                        "task_id": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "execution_id",
-                        "task_id",
-                        "start_status"
-                      ],
-                      "type": "object"
+                  "properties": {
+                    "execution_id": {
+                      "type": "string"
                     },
-                    {
-                      "additionalProperties": false,
-                      "oneOf": [
-                        {
-                          "properties": {
-                            "chrome_bape_price": {
-                              "const": true
-                            }
-                          },
-                          "required": [
-                            "chrome_bape_price"
-                          ]
-                        },
-                        {
-                          "properties": {
-                            "chrome_rapido_coupon": {
-                              "const": true
-                            }
-                          },
-                          "required": [
-                            "chrome_rapido_coupon"
-                          ]
-                        }
-                      ],
-                      "properties": {
-                        "application_id": {
-                          "type": "string"
-                        },
-                        "binding_id": {
-                          "type": "string"
-                        },
-                        "brand_id": {
-                          "type": "string"
-                        },
-                        "chrome_bape_price": {
-                          "type": "boolean"
-                        },
-                        "chrome_rapido_coupon": {
-                          "type": "boolean"
-                        },
-                        "due_at": {
-                          "type": "string"
-                        },
-                        "execution_id": {
-                          "type": "string"
-                        },
-                        "resource_generation": {
-                          "type": "integer"
-                        },
-                        "scheduled_reviews": {
-                          "type": "boolean"
-                        },
-                        "task_id": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "binding_id",
-                        "resource_generation",
-                        "brand_id",
-                        "application_id",
-                        "execution_id",
-                        "task_id"
-                      ],
-                      "type": "object"
+                    "start_status": {
+                      "enum": [
+                        "MANUAL",
+                        "AUTHORIZED",
+                        "AUTO",
+                        "EXPIRED",
+                        "STORE_BUSY",
+                        "UNAVAILABLE"
+                      ]
+                    },
+                    "task_id": {
+                      "type": "string"
                     }
-                  ]
+                  },
+                  "required": [
+                    "execution_id",
+                    "task_id",
+                    "start_status"
+                  ],
+                  "type": "object"
                 }
               }
             },
@@ -10117,7 +9722,7 @@
     },
     "/api/core/v1/automation/resources/{resource_id}/review-starts": {
       "post": {
-        "description": "Chrome declares ready sites (chrome_bape_price or chrome_rapido_coupon) with code_challenge, or enabled=false to stop polling. pickup_only selects one declared site. A separate chrome_bape_status or chrome_rapido_coupon_status request checks only an expired claim's terminal receipt using the original device and challenge. It never offers work or updates readiness.",
+        "description": "An authorized resource polls using code_challenge and omits enabled. Send enabled=false without a challenge or automatic pickup to stop. Browser pickup and receipt checks use the enrolled project contract. Recheck the original challenge when the outcome is unknown. Do not release or reissue the task.",
         "parameters": [
           {
             "in": "path",
@@ -10132,149 +9737,26 @@
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
-                  {
-                    "additionalProperties": false,
-                    "allOf": [
+                "additionalProperties": false,
+                "properties": {
+                  "code_challenge": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "anyOf": [
                       {
-                        "if": {
-                          "properties": {
-                            "pickup_only": {
-                              "const": "chrome_rapido_coupon"
-                            }
-                          },
-                          "required": [
-                            "pickup_only"
-                          ]
-                        },
-                        "then": {
-                          "required": [
-                            "chrome_rapido_coupon"
-                          ]
-                        }
+                        "type": "boolean"
                       },
                       {
-                        "if": {
-                          "properties": {
-                            "pickup_only": {
-                              "const": "chrome_bape_price"
-                            }
-                          },
-                          "required": [
-                            "pickup_only"
-                          ]
-                        },
-                        "then": {
-                          "required": [
-                            "chrome_bape_price"
-                          ]
-                        }
+                        "type": "null"
                       }
-                    ],
-                    "dependentRequired": {
-                      "chrome_bape_price": [
-                        "code_challenge"
-                      ],
-                      "chrome_rapido_coupon": [
-                        "code_challenge"
-                      ],
-                      "pickup_only": [
-                        "code_challenge"
-                      ]
-                    },
-                    "properties": {
-                      "bape_ready": {
-                        "type": "boolean"
-                      },
-                      "chrome_bape_price": {
-                        "const": true,
-                        "type": "boolean"
-                      },
-                      "chrome_rapido_coupon": {
-                        "const": true,
-                        "type": "boolean"
-                      },
-                      "code_challenge": {
-                        "type": "string"
-                      },
-                      "enabled": {
-                        "anyOf": [
-                          {
-                            "type": "boolean"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "pickup_only": {
-                        "enum": [
-                          "chrome_bape_price",
-                          "chrome_rapido_coupon"
-                        ],
-                        "type": "string"
-                      },
-                      "pilot_auto": {
-                        "type": "boolean"
-                      }
-                    },
-                    "type": "object"
+                    ]
                   },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "chrome_bape_status": {
-                        "const": true
-                      },
-                      "code_challenge": {
-                        "description": "The original offer challenge",
-                        "maxLength": 43,
-                        "minLength": 43,
-                        "type": "string"
-                      },
-                      "execution_id": {
-                        "type": "string"
-                      },
-                      "task_id": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "chrome_bape_status",
-                      "code_challenge",
-                      "task_id",
-                      "execution_id"
-                    ],
-                    "type": "object"
-                  },
-                  {
-                    "additionalProperties": false,
-                    "properties": {
-                      "chrome_rapido_coupon_status": {
-                        "const": true
-                      },
-                      "code_challenge": {
-                        "description": "The original offer challenge",
-                        "maxLength": 43,
-                        "minLength": 43,
-                        "type": "string"
-                      },
-                      "execution_id": {
-                        "type": "string"
-                      },
-                      "task_id": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "chrome_rapido_coupon_status",
-                      "code_challenge",
-                      "task_id",
-                      "execution_id"
-                    ],
-                    "type": "object"
+                  "pilot_auto": {
+                    "type": "boolean"
                   }
-                ]
+                },
+                "type": "object"
               }
             }
           },
@@ -10285,153 +9767,46 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "properties": {
-                        "available": {
-                          "type": "boolean"
-                        }
-                      },
-                      "required": [
-                        "available"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "additionalProperties": false,
-                      "oneOf": [
-                        {
-                          "properties": {
-                            "error_code": {
-                              "type": "null"
-                            },
-                            "status": {
-                              "const": "EXECUTION_COMPLETED"
-                            }
-                          }
-                        },
-                        {
-                          "properties": {
-                            "error_code": {
-                              "enum": [
-                                "BAPE_NO_EXPORT",
-                                "BAPE_EXPORT_REJECTED"
-                              ],
-                              "type": "string"
-                            },
-                            "status": {
-                              "const": "FAILED"
-                            }
-                          }
-                        }
-                      ],
-                      "properties": {
-                        "application_id": {
-                          "const": "p4-bape-price-verification"
-                        },
-                        "binding_id": {
-                          "type": "string"
-                        },
-                        "brand_id": {
-                          "type": "string"
-                        },
-                        "chrome_bape_price": {
-                          "const": true
-                        },
-                        "closure_state": {
-                          "const": "RECEIVED"
-                        },
-                        "error_code": {},
-                        "execution_id": {
-                          "type": "string"
-                        },
-                        "lease_current": {
-                          "const": false
-                        },
-                        "resource_generation": {
-                          "minimum": 1,
-                          "type": "integer"
-                        },
-                        "status": {
-                          "type": "string"
-                        },
-                        "task_id": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "chrome_bape_price",
-                        "brand_id",
-                        "application_id",
-                        "task_id",
-                        "execution_id",
-                        "binding_id",
-                        "resource_generation",
-                        "closure_state",
-                        "lease_current",
-                        "status",
-                        "error_code"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "additionalProperties": false,
-                      "properties": {
-                        "application_id": {
-                          "const": "p4-rapido-review"
-                        },
-                        "binding_id": {
-                          "type": "string"
-                        },
-                        "brand_id": {
-                          "type": "string"
-                        },
-                        "chrome_rapido_coupon": {
-                          "const": true
-                        },
-                        "closure_state": {
-                          "const": "RECEIVED"
-                        },
-                        "error_code": {
-                          "type": "null"
-                        },
-                        "execution_id": {
-                          "type": "string"
-                        },
-                        "lease_current": {
-                          "const": false
-                        },
-                        "resource_generation": {
-                          "minimum": 1,
-                          "type": "integer"
-                        },
-                        "status": {
-                          "const": "EXECUTION_COMPLETED"
-                        },
-                        "task_id": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "chrome_rapido_coupon",
-                        "brand_id",
-                        "application_id",
-                        "task_id",
-                        "execution_id",
-                        "binding_id",
-                        "resource_generation",
-                        "closure_state",
-                        "lease_current",
-                        "status",
-                        "error_code"
-                      ],
-                      "type": "object"
+                  "if": {
+                    "properties": {
+                      "available": {
+                        "const": true
+                      }
                     }
-                  ]
+                  },
+                  "properties": {
+                    "application_id": {
+                      "type": "string"
+                    },
+                    "available": {
+                      "type": "boolean"
+                    },
+                    "brand_id": {
+                      "type": "string"
+                    },
+                    "execution_id": {
+                      "type": "string"
+                    },
+                    "task_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "available"
+                  ],
+                  "then": {
+                    "required": [
+                      "brand_id",
+                      "application_id",
+                      "task_id",
+                      "execution_id"
+                    ]
+                  },
+                  "type": "object"
                 }
               }
             },
-            "description": "Poll availability or the verified terminal receipt for the original Chrome claim. An unconfirmed status must never release local work."
+            "description": "Availability and, only for an offer, the original task and execution scope"
           },
           "401": {
             "description": "No trusted identity"
@@ -10615,7 +9990,7 @@
     },
     "/api/core/v1/automation/review-recovery/{execution_id}": {
       "get": {
-        "description": "Employee or administrator checks the original assignment. Only unclaimed work may be cancelled. Unlock requires administrator access, an expired lease, matching ownership and a verified BAPE stop before export.",
+        "description": "Employee or administrator checks the original assignment. Only unclaimed work may be cancelled. Unlock requires administrator access, an expired lease, matching ownership and a verified stop before export.",
         "parameters": [
           {
             "in": "path",
@@ -10714,7 +10089,7 @@
         }
       },
       "post": {
-        "description": "Employee or administrator checks the original assignment. Only unclaimed work may be cancelled. Unlock requires administrator access, an expired lease, matching ownership and a verified BAPE stop before export.",
+        "description": "Employee or administrator checks the original assignment. Only unclaimed work may be cancelled. Unlock requires administrator access, an expired lease, matching ownership and a verified stop before export.",
         "parameters": [
           {
             "in": "path",
@@ -10787,7 +10162,7 @@
     },
     "/api/core/v1/automation/review-session-grants/redeem": {
       "post": {
-        "description": "本机程序提交单次证明。ANF/HCO 活动列表设备同时声明 1.1.0 以上（含）版本及 review、anf_activity_list 两项能力。普通来源复查支持旧请求；合成来源首次及重复兑换均须声明 collection_source_protocol=af-hco-synthetic-v1，缺失或不匹配不签发凭据。该声明只证明客户端理解协议，不替代授权。相同证明和设备声明可在批准窗口内重复兑换；来源按任务/执行批准预留及实际资源签发回执冻结，不因配置移除而降级为真实来源。既有过期和撤销检查仍生效。",
+        "description": "Redeem an approved, single-use challenge. Both first redemption and replay require the registered protocol for synthetic sources. No credential is issued for an absent or mismatched required protocol.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -10804,7 +10179,7 @@
                     "type": "string"
                   },
                   "collection_source_protocol": {
-                    "description": "Optional for ordinary sources. Synthetic sources require the exact value af-hco-synthetic-v1 before any credential is issued, including redemption replay. This is capability negotiation, not authorization.",
+                    "description": "Optional for ordinary sources. Synthetic sources require the exact registered protocol before any credential is issued, including redemption replay. This is capability negotiation, not authorization.",
                     "type": "string"
                   },
                   "runtime_version": {
@@ -10834,13 +10209,15 @@
                       "description": "Optional Core-attested synthetic source; ordinary source responses omit this field. Bound to the actual redeemed task and execution; never inferred from current configuration on replay.",
                       "properties": {
                         "application_id": {
-                          "const": "p4-anf-hco-review"
+                          "minLength": 1,
+                          "type": "string"
                         },
                         "brand_id": {
                           "type": "string"
                         },
                         "dataset_id": {
-                          "const": "af-hco-device-link-v1"
+                          "minLength": 1,
+                          "type": "string"
                         },
                         "execution_id": {
                           "type": "string"
@@ -10924,91 +10301,10 @@
         }
       }
     },
-    "/api/core/v1/bape-evidence/{task_id}/{file_id}/content": {
-      "get": {
-        "description": "Employee session, current BAPE view permission and original task owner required. Reads one immutable derived evidence part.",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "task_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "file_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "brand_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-BAPE-Evidence-Operation",
-            "required": true,
-            "schema": {
-              "pattern": "^bape-evidence-[0-9a-f]{64}$",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Verified derived evidence part",
-            "headers": {
-              "Content-Length": {
-                "schema": {
-                  "minimum": 0,
-                  "type": "integer"
-                }
-              },
-              "X-File-SHA256": {
-                "schema": {
-                  "pattern": "^[0-9a-f]{64}$",
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No trusted identity"
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "404": {
-            "description": "No matching part visible to this task owner"
-          },
-          "422": {
-            "description": "Invalid input"
-          },
-          "503": {
-            "description": "Dependency unavailable or outcome unknown"
-          }
-        }
-      }
-    },
     "/api/core/v1/brand-toolkits/{brand_id}": {
       "get": {
-        "description": "Employee session and current Bior茅 P4 view permission. Read the Core NAS toolkit catalogue for the brand.",
+        "deprecated": true,
+        "description": "Retired endpoint. Access checks remain in effect. No file, catalogue or task rules are returned.",
         "parameters": [
           {
             "in": "path",
@@ -11020,287 +10316,25 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "brand_id": {
-                      "type": "string"
-                    },
-                    "items": {
-                      "items": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "available": {
-                            "type": "boolean"
-                          },
-                          "id": {
-                            "type": "string"
-                          },
-                          "name": {
-                            "type": "string"
-                          },
-                          "path": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "previous_release": {
-                            "anyOf": [
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "available": {
-                                    "type": "boolean"
-                                  },
-                                  "id": {
-                                    "type": "string"
-                                  },
-                                  "name": {
-                                    "type": "string"
-                                  },
-                                  "path": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "previous_release": {
-                                    "anyOf": [
-                                      {
-                                        "additionalProperties": false,
-                                        "properties": {
-                                          "available": {
-                                            "type": "boolean"
-                                          },
-                                          "id": {
-                                            "type": "string"
-                                          },
-                                          "name": {
-                                            "type": "string"
-                                          },
-                                          "path": {
-                                            "anyOf": [
-                                              {
-                                                "type": "string"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "previous_release": {
-                                            "anyOf": [
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "available": {
-                                                    "type": "boolean"
-                                                  },
-                                                  "id": {
-                                                    "type": "string"
-                                                  },
-                                                  "name": {
-                                                    "type": "string"
-                                                  },
-                                                  "path": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "previous_release": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "sha256": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "size": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "version": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  }
-                                                },
-                                                "type": "object"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "sha256": {
-                                            "anyOf": [
-                                              {
-                                                "type": "string"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "size": {
-                                            "anyOf": [
-                                              {
-                                                "type": "integer"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "version": {
-                                            "anyOf": [
-                                              {
-                                                "type": "string"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          }
-                                        },
-                                        "type": "object"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "sha256": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "size": {
-                                    "anyOf": [
-                                      {
-                                        "type": "integer"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "version": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  }
-                                },
-                                "type": "object"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "sha256": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "size": {
-                            "anyOf": [
-                              {
-                                "type": "integer"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "version": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          }
-                        },
-                        "type": "object"
-                      },
-                      "type": "array"
-                    }
-                  },
-                  "required": [
-                    "brand_id",
-                    "items"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Toolkit catalogue. Unpublished components have null version, size, sha256 and path."
-          },
           "401": {
             "description": "No trusted identity"
           },
           "403": {
-            "description": "Permission denied"
+            "description": "This operation has been retired or access is denied"
           },
           "404": {
-            "description": "Brand is unavailable to the employee"
+            "description": "The requested scope is unavailable"
           },
           "503": {
-            "description": "Dependency unavailable or outcome unknown"
+            "description": "The base platform does not serve this operation"
           }
         }
       }
     },
     "/api/core/v1/brand-toolkits/{brand_id}/{component}/content": {
       "get": {
-        "description": "Employee session and current Bior茅 P4 view permission. Verify and stream the published Core NAS installation package.",
+        "deprecated": true,
+        "description": "Retired endpoint. Access checks remain in effect. No file, catalogue or task rules are returned.",
         "parameters": [
           {
             "in": "path",
@@ -11320,42 +10354,17 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/zip": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Verified ZIP attachment",
-            "headers": {
-              "Content-Length": {
-                "schema": {
-                  "minimum": 1,
-                  "type": "integer"
-                }
-              },
-              "X-File-SHA256": {
-                "schema": {
-                  "pattern": "^[0-9a-f]{64}$",
-                  "type": "string"
-                }
-              }
-            }
-          },
           "401": {
             "description": "No trusted identity"
           },
           "403": {
-            "description": "Permission denied"
+            "description": "This operation has been retired or access is denied"
           },
           "404": {
-            "description": "Brand is unavailable to the employee or component is unpublished"
+            "description": "The requested scope is unavailable"
           },
           "503": {
-            "description": "Dependency unavailable or outcome unknown"
+            "description": "The base platform does not serve this operation"
           }
         }
       }
@@ -14102,7 +13111,7 @@
             }
           },
           {
-            "description": "One inclusive bytes=start-end range for AF/HCO P4 task source workbooks only. The final byte is capped at EOF. Ignored for other files.",
+            "description": "One inclusive bytes=start-end range for eligible P4 task source workbooks only. The final byte is capped at EOF. Ignored for other files.",
             "in": "header",
             "name": "Range",
             "schema": {
@@ -14286,7 +13295,7 @@
     },
     "/api/core/v1/me/device-bindings": {
       "get": {
-        "description": "List this employee's devices. Use client=chrome for registrations or the exact brand and application for Chrome BAPE price or RAPIDO coupon readiness in ready_brand_ids.",
+        "description": "List this employee's devices. Use client=chrome for registrations or the exact brand and application for Chrome site readiness in ready_brand_ids.",
         "parameters": [
           {
             "in": "query",
@@ -15773,7 +14782,7 @@
     },
     "/api/core/v1/me/review-collections": {
       "get": {
-        "description": "Session-only AF/HCO P4 workspace summary projection. Employee reads require current own view permission; admin reads require superadmin. No workspace payload is selected. Valid v1 producer facts are AVAILABLE; missing collection is NOT_CONNECTED/UNKNOWN, invalid collection is UNAVAILABLE/UNKNOWN. Nullable counts remain null. Collection completion, business outcome and archive status are independent. review_result contains bounded product differences, duplicates, cumulative additions and activity-label overlaps; truncation never means a complete result. schedule_id, scheduled_for and schedule_status are read from the original Core-bound schedule and never dispatch on GET. review_input exposes only the bounded original approved parameters and standard SHA under af-hco-review-rules-v1; missing or oversized plans are NOT_CONNECTED or UNAVAILABLE without truncation. execution_source identifies the execution-bound current employee-agent resource and worker protocol version, not an attested installed package or historical runtime version. See API_CONTRACT.md for the full versioned response. Optional top-level collection_source_mode=SIT_SYNTHETIC_ACCEPTANCE is projected only from an independent Core-issued receipt matching the actual resource, employee, brand, application, task, execution, original SHA and dataset. Approval reservations alone are not evidence of use. Historical classification survives configuration expiry/removal without granting access or backfilling legacy records. Damaged evidence is isolated: list omits the entry and detail returns 404; it is never relabelled as a real source. Both list and detail accept the same explicit date_basis for the native projection of bound non-synthetic review tasks. A native item includes execution_id and task_created_at. Detail accepts no date bounds.",
+        "description": "Session-only P4 workspace summary projection. Employee reads require current own view permission; admin reads require superadmin. No workspace payload is selected. Valid v1 producer facts are AVAILABLE; missing collection is NOT_CONNECTED/UNKNOWN, invalid collection is UNAVAILABLE/UNKNOWN. Nullable counts remain null. Collection completion, business outcome and archive status are independent. review_result contains bounded product differences, duplicates, cumulative additions and activity-label overlaps; truncation never means a complete result. schedule_id, scheduled_for and schedule_status are read from the original Core-bound schedule and never dispatch on GET. review_input exposes only the bounded original approved parameters and standard SHA under the approved version of the rules; missing or oversized plans are NOT_CONNECTED or UNAVAILABLE without truncation. execution_source identifies the execution-bound current employee-agent resource and worker protocol version, not an attested installed package or historical runtime version. See API_CONTRACT.md for the full versioned response. Optional top-level collection_source_mode=SIT_SYNTHETIC_ACCEPTANCE is projected only from an independent Core-issued receipt matching the actual resource, employee, brand, application, task, execution, original SHA and dataset. Approval reservations alone are not evidence of use. Historical classification survives configuration expiry/removal without granting access or backfilling legacy records. Damaged evidence is isolated: list omits the entry and detail returns 404; it is never relabelled as a real source. Both list and detail accept the same explicit date_basis for the native projection of bound non-synthetic review tasks. A native item includes execution_id and task_created_at. Detail accepts no date bounds.",
         "parameters": [
           {
             "description": "Explicit basis selects the Core review task projection. Omit to retain the legacy query semantics.",
@@ -15793,10 +14802,8 @@
             "name": "brand_id",
             "required": true,
             "schema": {
-              "enum": [
-                "e4df136a99874a164cf5910e8f8921c9",
-                "ac21743329a6a4f80f7be4438c19c5ef"
-              ]
+              "minLength": 1,
+              "type": "string"
             }
           },
           {
@@ -15804,7 +14811,8 @@
             "name": "application_id",
             "required": true,
             "schema": {
-              "const": "p4-anf-hco-review"
+              "minLength": 1,
+              "type": "string"
             }
           },
           {
@@ -15909,7 +14917,8 @@
                         "additionalProperties": false,
                         "properties": {
                           "application_id": {
-                            "const": "p4-anf-hco-review"
+                            "minLength": 1,
+                            "type": "string"
                           },
                           "brand_id": {
                             "type": "string"
@@ -16067,7 +15076,7 @@
     },
     "/api/core/v1/me/review-collections/{task_id}": {
       "get": {
-        "description": "Session-only AF/HCO P4 workspace summary projection. Employee reads require current own view permission; admin reads require superadmin. No workspace payload is selected. Valid v1 producer facts are AVAILABLE; missing collection is NOT_CONNECTED/UNKNOWN, invalid collection is UNAVAILABLE/UNKNOWN. Nullable counts remain null. Collection completion, business outcome and archive status are independent. review_result contains bounded product differences, duplicates, cumulative additions and activity-label overlaps; truncation never means a complete result. schedule_id, scheduled_for and schedule_status are read from the original Core-bound schedule and never dispatch on GET. review_input exposes only the bounded original approved parameters and standard SHA under af-hco-review-rules-v1; missing or oversized plans are NOT_CONNECTED or UNAVAILABLE without truncation. execution_source identifies the execution-bound current employee-agent resource and worker protocol version, not an attested installed package or historical runtime version. See API_CONTRACT.md for the full versioned response. Optional top-level collection_source_mode=SIT_SYNTHETIC_ACCEPTANCE is projected only from an independent Core-issued receipt matching the actual resource, employee, brand, application, task, execution, original SHA and dataset. Approval reservations alone are not evidence of use. Historical classification survives configuration expiry/removal without granting access or backfilling legacy records. Damaged evidence is isolated: list omits the entry and detail returns 404; it is never relabelled as a real source. Both list and detail accept the same explicit date_basis for the native projection of bound non-synthetic review tasks. A native item includes execution_id and task_created_at. Detail accepts no date bounds.",
+        "description": "Session-only P4 workspace summary projection. Employee reads require current own view permission; admin reads require superadmin. No workspace payload is selected. Valid v1 producer facts are AVAILABLE; missing collection is NOT_CONNECTED/UNKNOWN, invalid collection is UNAVAILABLE/UNKNOWN. Nullable counts remain null. Collection completion, business outcome and archive status are independent. review_result contains bounded product differences, duplicates, cumulative additions and activity-label overlaps; truncation never means a complete result. schedule_id, scheduled_for and schedule_status are read from the original Core-bound schedule and never dispatch on GET. review_input exposes only the bounded original approved parameters and standard SHA under the approved version of the rules; missing or oversized plans are NOT_CONNECTED or UNAVAILABLE without truncation. execution_source identifies the execution-bound current employee-agent resource and worker protocol version, not an attested installed package or historical runtime version. See API_CONTRACT.md for the full versioned response. Optional top-level collection_source_mode=SIT_SYNTHETIC_ACCEPTANCE is projected only from an independent Core-issued receipt matching the actual resource, employee, brand, application, task, execution, original SHA and dataset. Approval reservations alone are not evidence of use. Historical classification survives configuration expiry/removal without granting access or backfilling legacy records. Damaged evidence is isolated: list omits the entry and detail returns 404; it is never relabelled as a real source. Both list and detail accept the same explicit date_basis for the native projection of bound non-synthetic review tasks. A native item includes execution_id and task_created_at. Detail accepts no date bounds.",
         "parameters": [
           {
             "in": "path",
@@ -16095,10 +15104,8 @@
             "name": "brand_id",
             "required": true,
             "schema": {
-              "enum": [
-                "e4df136a99874a164cf5910e8f8921c9",
-                "ac21743329a6a4f80f7be4438c19c5ef"
-              ]
+              "minLength": 1,
+              "type": "string"
             }
           },
           {
@@ -16106,7 +15113,8 @@
             "name": "application_id",
             "required": true,
             "schema": {
-              "const": "p4-anf-hco-review"
+              "minLength": 1,
+              "type": "string"
             }
           },
           {
@@ -16126,7 +15134,8 @@
                   "additionalProperties": false,
                   "properties": {
                     "application_id": {
-                      "const": "p4-anf-hco-review"
+                      "minLength": 1,
+                      "type": "string"
                     },
                     "brand_id": {
                       "type": "string"
@@ -16712,11 +15721,8 @@
                     "entry": {
                       "enum": [
                         "",
-                        "BIORE_REVIEW",
                         "PLATFORM_VALIDATION",
-                        "ANF_HCO_REVIEW",
-                        "P4_COLLECTOR_REVIEW",
-                        "RITUALS_REVIEW"
+                        "P4_COLLECTOR_REVIEW"
                       ],
                       "type": "string"
                     },
@@ -16830,7 +15836,7 @@
                             },
                             "preset": {
                               "additionalProperties": false,
-                              "description": "64 KiB maximum UTF-8 JSON; exact AF/HCO scope only. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields.",
+                              "description": "Read-only projection of an existing preset. The registered application determines the exact kind and scope. Maximum 64 KiB UTF-8 JSON. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields.",
                               "properties": {
                                 "column_headers": {
                                   "items": {
@@ -16865,7 +15871,8 @@
                                   "uniqueItems": true
                                 },
                                 "kind": {
-                                  "const": "af-hco-review"
+                                  "minLength": 1,
+                                  "type": "string"
                                 },
                                 "parameters": {
                                   "additionalProperties": false,
@@ -17141,7 +16148,7 @@
                           },
                           "preset": {
                             "additionalProperties": false,
-                            "description": "64 KiB maximum UTF-8 JSON; exact AF/HCO scope only. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields.",
+                            "description": "Read-only projection of an existing preset. The registered application determines the exact kind and scope. Maximum 64 KiB UTF-8 JSON. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields.",
                             "properties": {
                               "column_headers": {
                                 "items": {
@@ -17176,7 +16183,8 @@
                                 "uniqueItems": true
                               },
                               "kind": {
-                                "const": "af-hco-review"
+                                "minLength": 1,
+                                "type": "string"
                               },
                               "parameters": {
                                 "additionalProperties": false,
@@ -17369,7 +16377,7 @@
         }
       },
       "post": {
-        "description": "Create template metadata and optional AF/HCO review preset, limited to 64 KiB UTF-8 JSON and exact AF/HCO brand/P4/application scope. No file, credential, permission, schedule or recipient is saved. Personal scope is default; company requires an active superadmin. Existing idempotency covers the canonical preset.",
+        "description": "Create ordinary template metadata. Project-specific presets require a separate registered contract. No file, credential, permission, schedule or recipient is saved. Personal scope is default; company requires an active superadmin. Idempotency covers the original input.",
         "parameters": [
           {
             "in": "header",
@@ -17400,177 +16408,6 @@
                     "maxLength": 60,
                     "minLength": 1,
                     "type": "string"
-                  },
-                  "preset": {
-                    "anyOf": [
-                      {
-                        "additionalProperties": false,
-                        "description": "64 KiB maximum UTF-8 JSON; exact AF/HCO scope only. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields.",
-                        "properties": {
-                          "column_headers": {
-                            "items": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "column_index": {
-                                  "maximum": 9007199254740991,
-                                  "minimum": 0,
-                                  "type": "integer"
-                                },
-                                "label": {
-                                  "maxLength": 256,
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "sheet_name": {
-                                  "maxLength": 31,
-                                  "minLength": 1,
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "sheet_name",
-                                "column_index",
-                                "label"
-                              ],
-                              "type": "object"
-                            },
-                            "maxItems": 7680,
-                            "minItems": 0,
-                            "type": "array",
-                            "uniqueItems": true
-                          },
-                          "kind": {
-                            "const": "af-hco-review"
-                          },
-                          "parameters": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "activity_id": {
-                                "pattern": "^P[0-9]{1,79}$",
-                                "type": "string"
-                              },
-                              "baseline_sheet": {
-                                "anyOf": [
-                                  {
-                                    "maxLength": 31,
-                                    "minLength": 1,
-                                    "type": "string"
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
-                              },
-                              "filters": {
-                                "items": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "columns": {
-                                      "items": {
-                                        "additionalProperties": false,
-                                        "properties": {
-                                          "column_index": {
-                                            "maximum": 9007199254740991,
-                                            "minimum": 0,
-                                            "type": "integer"
-                                          },
-                                          "values": {
-                                            "items": {
-                                              "maxLength": 2048,
-                                              "minLength": 1,
-                                              "pattern": "^(s:|n:|d:|b:|null:)",
-                                              "type": "string"
-                                            },
-                                            "maxItems": 20000,
-                                            "minItems": 1,
-                                            "type": "array",
-                                            "uniqueItems": true
-                                          }
-                                        },
-                                        "required": [
-                                          "column_index",
-                                          "values"
-                                        ],
-                                        "type": "object"
-                                      },
-                                      "maxItems": 30,
-                                      "minItems": 0,
-                                      "type": "array",
-                                      "uniqueItems": true
-                                    },
-                                    "price_flags": {
-                                      "description": "An empty array skips price filtering for this sheet. A nonempty array preserves the selected price flags.",
-                                      "items": {
-                                        "maxLength": 2048,
-                                        "minLength": 1,
-                                        "type": "string"
-                                      },
-                                      "maxItems": 100,
-                                      "minItems": 0,
-                                      "type": "array",
-                                      "uniqueItems": true
-                                    },
-                                    "sheet_name": {
-                                      "maxLength": 31,
-                                      "minLength": 1,
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "sheet_name",
-                                    "price_flags",
-                                    "columns"
-                                  ],
-                                  "type": "object"
-                                },
-                                "maxItems": 256,
-                                "minItems": 0,
-                                "type": "array",
-                                "uniqueItems": true
-                              },
-                              "product_source": {
-                                "enum": [
-                                  "DATA_QUERY",
-                                  "PAGE"
-                                ],
-                                "type": "string"
-                              },
-                              "sheets": {
-                                "items": {
-                                  "maxLength": 31,
-                                  "minLength": 1,
-                                  "type": "string"
-                                },
-                                "maxItems": 255,
-                                "minItems": 1,
-                                "type": "array",
-                                "uniqueItems": true
-                              }
-                            },
-                            "required": [
-                              "activity_id",
-                              "sheets",
-                              "filters",
-                              "product_source"
-                            ],
-                            "type": "object"
-                          },
-                          "schema_version": {
-                            "const": 1
-                          }
-                        },
-                        "required": [
-                          "kind",
-                          "schema_version",
-                          "parameters",
-                          "column_headers"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   },
                   "scope": {
                     "enum": [
@@ -17622,7 +16459,7 @@
                     },
                     "preset": {
                       "additionalProperties": false,
-                      "description": "64 KiB maximum UTF-8 JSON; exact AF/HCO scope only. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields.",
+                      "description": "Read-only projection of an existing preset. The registered application determines the exact kind and scope. Maximum 64 KiB UTF-8 JSON. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields.",
                       "properties": {
                         "column_headers": {
                           "items": {
@@ -17657,7 +16494,8 @@
                           "uniqueItems": true
                         },
                         "kind": {
-                          "const": "af-hco-review"
+                          "minLength": 1,
+                          "type": "string"
                         },
                         "parameters": {
                           "additionalProperties": false,
@@ -17885,7 +16723,7 @@
                     },
                     "preset": {
                       "additionalProperties": false,
-                      "description": "64 KiB maximum UTF-8 JSON; exact AF/HCO scope only. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields.",
+                      "description": "Read-only projection of an existing preset. The registered application determines the exact kind and scope. Maximum 64 KiB UTF-8 JSON. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields.",
                       "properties": {
                         "column_headers": {
                           "items": {
@@ -17920,7 +16758,8 @@
                           "uniqueItems": true
                         },
                         "kind": {
-                          "const": "af-hco-review"
+                          "minLength": 1,
+                          "type": "string"
                         },
                         "parameters": {
                           "additionalProperties": false,
@@ -18799,82 +17638,6 @@
         "x-receipt-configuration": "operation_receipts"
       }
     },
-    "/api/core/v1/p3-sort-collections/{brand}": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "brand",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
-          },
-          "401": {
-            "description": "No trusted identity"
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "409": {
-            "description": "Revision/idempotency/lease conflict"
-          },
-          "422": {
-            "description": "Invalid input"
-          },
-          "503": {
-            "description": "Dependency unavailable or outcome unknown"
-          }
-        }
-      }
-    },
-    "/api/core/v1/rituals-pdf/{task_id}/{file_id}/content": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "task_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "file_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
-          },
-          "401": {
-            "description": "No trusted identity"
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "409": {
-            "description": "Revision/idempotency/lease conflict"
-          },
-          "422": {
-            "description": "Invalid input"
-          },
-          "503": {
-            "description": "Dependency unavailable or outcome unknown"
-          }
-        }
-      }
-    },
     "/api/core/v1/roles": {
       "get": {
         "responses": {
@@ -19129,7 +17892,7 @@
     },
     "/api/core/v1/service-file-uploads/{operation_id}": {
       "get": {
-        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-\u003c64 lowercase hex\u003e, filename evidence-\u003csix digits\u003e.json.part and a maximum of 1 MiB for each part. Only the registered P4 BAPE service for a confirmed Chrome shop 22 price review can upload a result named bape-verification.zip up to 128 MiB. All Chrome BAPE originals and results require the current task owner for employee access and cannot be used as previous_file_id for ordinary uploads.",
+        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the original ID after an uncertain outcome. Private originals and results require current ownership and cannot be used as previous_file_id for ordinary uploads.",
         "parameters": [
           {
             "in": "path",
@@ -19162,7 +17925,7 @@
         }
       },
       "put": {
-        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the same ID after an uncertain outcome. BAPE private evidence uses role evidence, operation bape-evidence-\u003c64 lowercase hex\u003e, filename evidence-\u003csix digits\u003e.json.part and a maximum of 1 MiB for each part. Only the registered P4 BAPE service for a confirmed Chrome shop 22 price review can upload a result named bape-verification.zip up to 128 MiB. All Chrome BAPE originals and results require the current task owner for employee access and cannot be used as previous_file_id for ordinary uploads.",
+        "description": "P4 task bearer required. Use a different stable operation ID for each file and replay the original ID after an uncertain outcome. Private originals and results require current ownership and cannot be used as previous_file_id for ordinary uploads.",
         "parameters": [
           {
             "in": "path",
@@ -19566,7 +18329,7 @@
     },
     "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/execution-claims": {
       "post": {
-        "description": "Existing exact workspace verifier only. Owner is derived from the current workspace and binding; current execute and file.upload grants and the verified original archive are rechecked, including on idempotent replay. Only enrolled Columbia operations fixed-price, legacy, fixed-price-custom, membership and direct can use this server execution path. No employee resource, browser closure, enrollment capability or new credential is created. FAILED means the execution could not produce a complete verified result; a complete business FAIL still reports EXECUTION_COMPLETED. Lease expiry becomes OUTCOME_UNKNOWN and never automatically requeues. Names and reminders use the existing employee execution APIs as separate recoverable steps. A lost nonempty claim response uses the same idempotency key and lease; a new poll uses a new key. Empty polls create no permanent idempotency record. The request body is an empty object.",
+        "description": "Existing exact workspace verifier only. Owner is derived from the current workspace and binding; current execute and file.upload grants and the verified original archive are rechecked, including on idempotent replay. Only operations explicitly enrolled for the exact application can use this server execution path. No employee resource, browser closure, enrollment capability or new credential is created. FAILED means the execution could not produce a complete verified result; a complete business FAIL still reports EXECUTION_COMPLETED. Lease expiry becomes OUTCOME_UNKNOWN and never automatically requeues. Names and reminders use the existing employee execution APIs as separate recoverable steps. A lost nonempty claim response uses the same idempotency key and lease; a new poll uses a new key. Empty polls create no permanent idempotency record. The request body is an empty object.",
         "parameters": [
           {
             "in": "path",
@@ -19724,106 +18487,6 @@
           },
           "404": {
             "description": "Task or bound execution not found"
-          },
-          "409": {
-            "description": "Revision/idempotency/lease conflict"
-          },
-          "422": {
-            "description": "Invalid input"
-          },
-          "503": {
-            "description": "Dependency unavailable or outcome unknown"
-          }
-        }
-      }
-    },
-    "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/rapido-promotions/{operation}": {
-      "post": {
-        "description": "Enrolled RAPIDO workspace service only. Core rechecks the employee and exact P3 or P4 permissions. Catalogues, previews, immutable versions, reader claims and reports are employee and shop scoped.",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "module_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "application_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "brand_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "operation",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "claim_id": {
-                    "type": "string"
-                  },
-                  "employee_id": {
-                    "type": "string"
-                  },
-                  "module": {
-                    "type": "string"
-                  },
-                  "payload": {},
-                  "reason": {
-                    "type": "string"
-                  },
-                  "rule_id": {
-                    "type": "string"
-                  },
-                  "standard_sha256": {
-                    "type": "string"
-                  },
-                  "task_id": {
-                    "type": "string"
-                  },
-                  "ticket": {
-                    "type": "string"
-                  },
-                  "version": {
-                    "type": "integer"
-                  }
-                },
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
-          },
-          "401": {
-            "description": "No trusted identity"
-          },
-          "403": {
-            "description": "Permission denied"
           },
           "409": {
             "description": "Revision/idempotency/lease conflict"
@@ -20374,7 +19037,7 @@
     },
     "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/execution": {
       "get": {
-        "description": "Existing exact workspace verifier only. Owner is derived from the current workspace and binding; current execute and file.upload grants and the verified original archive are rechecked, including on idempotent replay. Only enrolled Columbia operations fixed-price, legacy, fixed-price-custom, membership and direct can use this server execution path. No employee resource, browser closure, enrollment capability or new credential is created. FAILED means the execution could not produce a complete verified result; a complete business FAIL still reports EXECUTION_COMPLETED. Lease expiry becomes OUTCOME_UNKNOWN and never automatically requeues. Names and reminders use the existing employee execution APIs as separate recoverable steps.",
+        "description": "Existing exact workspace verifier only. Owner is derived from the current workspace and binding; current execute and file.upload grants and the verified original archive are rechecked, including on idempotent replay. Only operations explicitly enrolled for the exact application can use this server execution path. No employee resource, browser closure, enrollment capability or new credential is created. FAILED means the execution could not produce a complete verified result; a complete business FAIL still reports EXECUTION_COMPLETED. Lease expiry becomes OUTCOME_UNKNOWN and never automatically requeues. Names and reminders use the existing employee execution APIs as separate recoverable steps.",
         "parameters": [
           {
             "in": "path",
@@ -20517,7 +19180,7 @@
         }
       },
       "post": {
-        "description": "Existing exact workspace verifier only. Owner is derived from the current workspace and binding; current execute and file.upload grants and the verified original archive are rechecked, including on idempotent replay. Only enrolled Columbia operations fixed-price, legacy, fixed-price-custom, membership and direct can use this server execution path. No employee resource, browser closure, enrollment capability or new credential is created. FAILED means the execution could not produce a complete verified result; a complete business FAIL still reports EXECUTION_COMPLETED. Lease expiry becomes OUTCOME_UNKNOWN and never automatically requeues. Names and reminders use the existing employee execution APIs as separate recoverable steps.",
+        "description": "Existing exact workspace verifier only. Owner is derived from the current workspace and binding; current execute and file.upload grants and the verified original archive are rechecked, including on idempotent replay. Only operations explicitly enrolled for the exact application can use this server execution path. No employee resource, browser closure, enrollment capability or new credential is created. FAILED means the execution could not produce a complete verified result; a complete business FAIL still reports EXECUTION_COMPLETED. Lease expiry becomes OUTCOME_UNKNOWN and never automatically requeues. Names and reminders use the existing employee execution APIs as separate recoverable steps.",
         "parameters": [
           {
             "in": "path",
@@ -20699,7 +19362,7 @@
     },
     "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/execution/reports": {
       "post": {
-        "description": "Existing exact workspace verifier only. Owner is derived from the current workspace and binding; current execute and file.upload grants and the verified original archive are rechecked, including on idempotent replay. Only enrolled Columbia operations fixed-price, legacy, fixed-price-custom, membership and direct can use this server execution path. No employee resource, browser closure, enrollment capability or new credential is created. FAILED means the execution could not produce a complete verified result; a complete business FAIL still reports EXECUTION_COMPLETED. Lease expiry becomes OUTCOME_UNKNOWN and never automatically requeues. Names and reminders use the existing employee execution APIs as separate recoverable steps.",
+        "description": "Existing exact workspace verifier only. Owner is derived from the current workspace and binding; current execute and file.upload grants and the verified original archive are rechecked, including on idempotent replay. Only operations explicitly enrolled for the exact application can use this server execution path. No employee resource, browser closure, enrollment capability or new credential is created. FAILED means the execution could not produce a complete verified result; a complete business FAIL still reports EXECUTION_COMPLETED. Lease expiry becomes OUTCOME_UNKNOWN and never automatically requeues. Names and reminders use the existing employee execution APIs as separate recoverable steps.",
         "parameters": [
           {
             "in": "path",
@@ -21158,7 +19821,8 @@
     },
     "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/report-rules": {
       "get": {
-        "description": "Bioré P1 daily report server workspace bearer and current task owner execute permission required.",
+        "deprecated": true,
+        "description": "Retired endpoint. Access checks remain in effect. No file, catalogue or task rules are returned.",
         "parameters": [
           {
             "in": "path",
@@ -21194,57 +19858,17 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "application_id": {
-                      "type": "string"
-                    },
-                    "brand_id": {
-                      "type": "string"
-                    },
-                    "files": {
-                      "additionalProperties": {
-                        "type": "string"
-                      },
-                      "type": "object"
-                    },
-                    "sha256": {
-                      "type": "string"
-                    },
-                    "task_id": {
-                      "type": "string"
-                    },
-                    "version": {
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Task-pinned immutable UTF-8 rule bundle, version and SHA-256 manifest digest"
-          },
           "401": {
             "description": "No trusted identity"
           },
           "403": {
-            "description": "Permission denied"
+            "description": "This operation has been retired or access is denied"
           },
           "404": {
-            "description": "Task workspace not found"
-          },
-          "409": {
-            "description": "No rules published for this task"
-          },
-          "422": {
-            "description": "Invalid input"
+            "description": "The requested scope is unavailable"
           },
           "503": {
-            "description": "Rule store unavailable or integrity check failed"
+            "description": "The base platform does not serve this operation"
           }
         }
       }

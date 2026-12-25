@@ -17,7 +17,7 @@ assert.deepEqual(tabs(user), ['text-search', 'image-search', 'huopan', 'collage'
 assert.equal(user.window.document.getElementById('tab-text-search').hidden, false);
 user.window.document.querySelector('[data-tab="workbench"]').click();
 assert.equal(user.window.document.getElementById('tab-workbench').hidden, true);
-const admin = page('/admin/?brand=GELUNBIYA');
+const admin = page('/admin/?brand=SECOND');
 assert.deepEqual(tabs(admin), ['workbench', 'dam']);
 assert.equal(admin.window.document.getElementById('catalog-panel').nextElementSibling.id, 'admin-huopan-panel');
 assert.equal(admin.window.document.getElementById('admin-huopan-panel').parentElement.id, 'tab-workbench');

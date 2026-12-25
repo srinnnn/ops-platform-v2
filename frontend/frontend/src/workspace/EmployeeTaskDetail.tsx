@@ -1,21 +1,12 @@
-import {Link} from 'react-router-dom';
-import {taskCreationPath} from './TaskLaunch';
-import {isRituals} from './rituals/task';
-import EmployeeThreeBrandTask from './EmployeeThreeBrandTask';
-import ReviewRecovery from './ReviewRecovery';
-import TaskNotificationHistory from './TaskNotificationHistory';
-import {reviewApplication} from '../api/reviewCollections';
-import {registeredReviewTool} from './reviewEnrollment';
 import React, {useEffect, useRef, useState} from 'react';
 import {ApiError, coreRequest} from '../api/core';
 import {validExecutionName} from '../api/executionNames';
 import {dispatchLabel, isDispatchModule, type DispatchRow} from '../api/platformTasks';
 import {brandName, type Application, type Brand} from './catalog';
 import {useAuth} from '../auth/AuthProvider.jsx';
-import {PLATFORM_VALIDATION_APP,readValidationTask,confirmValidationTask,acknowledgeValidationNotApplied,type ValidationTask,type ValidationConfirmRequest} from '../api/platformValidation';
+import {ValidationLookupInterrupted,PLATFORM_VALIDATION_APP,readValidationTask,confirmValidationTask,acknowledgeValidationNotApplied,type ValidationTask,type ValidationConfirmRequest} from '../api/platformValidation';
 import {platformTasksChanged} from '../api/platformTasks';
-import EmployeeReviewTask from './EmployeeReviewTask';
-import {useReviewTaskAccess} from './useReviewTaskAccess';
+import {useTaskAccess} from './useTaskAccess';
 
 interface TaskDetail extends DispatchRow {
   module_id: string;
@@ -35,49 +26,21 @@ const errors: Record<string,string> = {
 };
 
 type DetailProps={row:DispatchRow;brands:Brand[];apps:Application[]};
-const RitualsWorkspace=React.lazy(()=>import('./RitualsWorkspace'));
-function RitualsDetail({row,apps}:DetailProps){
-  const {user}=useAuth();
-  const app=apps.find(a=>a.active&&a.module_id==='P4'&&a.application_id===row.application_id);
-  const [denied,setDenied]=useState(false);
-  const handleDenied=React.useCallback((error:unknown)=>{
-    if(error instanceof ApiError&&[401,403,404].includes(error.status))setDenied(true);
-  },[]);
-  if(!user?.employee_id||!app?.actions.includes('view')||denied||!row.execution_id)
-    return <p role="alert">当前账号无法查看此核价任务，请核对品牌及访问权限。</p>;
-  return <React.Suspense fallback={<p role="status">正在读取核价任务…</p>}>
-    <RitualsWorkspace brandId={row.brand_id} employee={user.employee_id} actions={app.actions}
-      openTask={row.task_id} expectedExecution={row.execution_id} onDenied={handleDenied}/>
-  </React.Suspense>;
+export default function EmployeeTaskDetail(props:DetailProps) {
+  return props.row.application_id===PLATFORM_VALIDATION_APP
+    ? <ValidationTaskDetail {...props}/>
+    : <AuthorizedDetail {...props}/>;
 }
-function ExpiredReview({row,apps}:DetailProps){
-  const {user}=useAuth();
-  const app=apps.find(a=>a.active&&a.module_id==='P4'&&a.application_id===row.application_id);
-  if(!user?.employee_id||!app?.actions.includes('view'))return <p role="alert">当前账号无权查看此任务。</p>;
-  const canWrite=['execute','file.upload'].every(a=>app.actions.includes(a));
-  return <section aria-label="已过期的复查任务">
-    <p>{row.display_name??row.task_id}</p>
-    <p>已过期。执行设备未在截止时间前领取，原任务不会再执行。</p>
-    {canWrite&&<><p>新任务仅沿用品牌和应用，请重新选择文件并确认执行时间。</p>
-      <Link className="dw-button" to={taskCreationPath(row.brand_id,'P4',row.application_id)}>沿用品牌和应用新建任务</Link></>}
-  </section>;
-}
-function RegisteredReviewDetail(props:DetailProps){
-  const {app,checking,failed}=useReviewTaskAccess(props);
+
+function AuthorizedDetail(props:DetailProps) {
+  const {app,checking,failed}=useTaskAccess(props);
   if(checking)return <p role="status">正在核对任务所属品牌的查看权限…</p>;
   if(failed)return <p role="alert">暂时无法核对品牌权限，请稍后重新打开任务详情。</p>;
-  const Detail=props.row.state==='EXPIRED'?ExpiredReview:EmployeeThreeBrandTask;
-  return <Detail {...props} apps={app?[app]:[]}/>;
+  if(!app?.actions.includes('view'))return <p role="alert">当前账号无权查看此任务。</p>;
+  return <CoreTaskDetail key={JSON.stringify([props.row.brand_id,props.row.application_id,props.row.execution_id,app.revision])}
+    row={props.row} brands={props.brands} apps={[app]}/>;
 }
-export default function EmployeeTaskDetail(props:DetailProps){
-  const {brand_id,application_id,state}=props.row;
-  const anfReview=application_id===reviewApplication && ['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(brand_id);
-  if(registeredReviewTool(brand_id,application_id)||(state==='EXPIRED'&&anfReview))
-    return <RegisteredReviewDetail {...props}/>;
-  if(isRituals(props.row.brand_id,props.row.application_id))return <RitualsDetail key={props.row.execution_id} {...props}/>;
-  if(anfReview)return <EmployeeReviewTask {...props}/>;
-  return props.row.application_id===PLATFORM_VALIDATION_APP?<ValidationTaskDetail {...props}/>:<CoreTaskDetail {...props}/>;
-}
+
 function CoreTaskDetail({row, brands, apps}: {
   row: DispatchRow; brands: Brand[]; apps: Application[];
 }) {
@@ -112,8 +75,7 @@ function CoreTaskDetail({row, brands, apps}: {
   },[row,module]);
   if(failure)return <p role="alert">{failure}</p>;
   if(!detail)return <p role="status">正在读取任务详情…</p>;
-  const {execution_device,...recoveryTask}=detail;
-  return <><dl className="dw-dispatch-detail">
+  return <dl className="dw-dispatch-detail">
     {detail.display_name && <><dt>任务名称</dt><dd>{detail.display_name}</dd></>}
     <dt>任务编号</dt><dd>{detail.task_id || '未记录'}</dd>
     <dt>执行编号</dt><dd>{detail.execution_id}</dd>
@@ -127,38 +89,44 @@ function CoreTaskDetail({row, brands, apps}: {
     {detail.error_code && errors[detail.error_code] && <><dt>异常原因</dt><dd>{errors[detail.error_code]}</dd></>}
     {detail.receipt && <><dt>回执编号</dt><dd>{detail.receipt.operation_id}</dd>
       <dt>回执状态</dt><dd>{receiptStates[detail.receipt.state] || '待核实'}</dd></>}
-  </dl>
-  {detail.application_id===reviewApplication && detail.module_id==='P4' &&
-    <>{row.execution_device!=='browser' && execution_device!=='browser' && <ReviewRecovery task={recoveryTask}/>}
-      <ReviewNotifications execution={detail.execution_id}/></>}
-  </>;
-}
-
-function ReviewNotifications({execution}:{execution:string}) {
-  const {user}=useAuth();
-  return <TaskNotificationHistory actor={user?.employee_id||''} execution={execution}/>;
+  </dl>;
 }
 
 function ValidationTaskDetail({row,brands,apps}:DetailProps){
   const {user}=useAuth();const actor=user?.employee_id||'';
   const [detail,setDetail]=useState<ValidationTask>();
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
-  const [pending,setPending]=useState<{request:ValidationConfirmRequest;attempted:boolean}|null>(null);
+  type Confirmation={request:ValidationConfirmRequest;attempted:boolean};
+  const [pending,setPending]=useState<{value:Confirmation;raw:string}|null>(null);
+  const [confirmed,setConfirmed]=useState(false);
   const confirmationRequest=useRef<AbortController|null>(null),running=useRef(false);
   const storageKey='ops-platform-validation:confirmation:'+actor+':'+row.execution_id;
+  const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+  // Core has one confirmation event per lease. Renewing a lease changes revision, not the decision.
+  const decisionKey=(task:ValidationTask)=>storageKey+':confirmed:'+JSON.stringify([row.brand_id,row.task_id,task.lease_id,task.fencing_token]);
+  const terminal=(task:ValidationTask)=>['EXECUTION_COMPLETED','FAILED','CANCELLED','OUTCOME_UNKNOWN','EXPIRED'].includes(task.dispatch_state);
   useEffect(()=>{
-    setDetail(undefined);setError('');setPending(null);let controller:AbortController|undefined,stopped=false,observedState=row.state;
-    try{const raw=localStorage.getItem(storageKey);if(raw){const value=JSON.parse(raw);
-      const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+    setDetail(undefined);setError('');setPending(null);setBusy(false);setConfirmed(false);
+    let controller:AbortController|undefined,stopped=false,observedState=row.state;
+    try{const raw=localStorage.getItem(storageKey);if(raw!==null){const value=JSON.parse(raw);
+      if(typeof value?.request?.operationId!=='string'||typeof value.request.idempotencyKey!=='string')throw Error();
       if(typeof value.attempted!=='boolean'||!uuid.test(value.request?.operationId)||!uuid.test(value.request?.idempotencyKey)||!Number.isSafeInteger(value.request?.body?.expected_revision)||value.request.body.expected_revision<1||
         Object.keys(value).some(key=>!['request','attempted'].includes(key))||Object.keys(value.request).some(key=>!['operationId','idempotencyKey','body'].includes(key))||Object.keys(value.request.body).length!==1)throw Error();
-      setPending(value);
+      setPending({value,raw});
     }}catch{setError('无法读取原确认记录，请先核对我的操作，勿重复确认。');stopped=true;}
     const load=()=>{if(stopped||document.hidden)return;controller?.abort();controller=new AbortController();const {signal}=controller;
       void readValidationTask(actor,row.brand_id,row.execution_id,signal).then(value=>{
         if(signal.aborted)return;if(value.task_id!==row.task_id)throw Error('Task mismatch');setDetail(value);
+        const key=decisionKey(value),marker=localStorage.getItem(key);
+        setConfirmed(marker!==null && value.dispatch_state==='WAITING_FOR_USER');
+        if(marker && uuid.test(marker) && (terminal(value) || value.event_revision>2) && typeof navigator.locks?.request==='function'){
+          void navigator.locks.request(storageKey,{mode:'exclusive',ifAvailable:true},lock=>{
+            if(lock && !signal.aborted && localStorage.getItem(storageKey)===null && localStorage.getItem(key)===marker)
+              localStorage.removeItem(key);
+          }).catch(()=>{if(!signal.aborted)setError('任务状态已更新，暂时无法清理本机确认记录。');});
+        }
         if(value.dispatch_state!==observedState){observedState=value.dispatch_state;window.dispatchEvent(new Event(platformTasksChanged));}
-        if(['EXECUTION_COMPLETED','FAILED','CANCELLED','OUTCOME_UNKNOWN','EXPIRED'].includes(value.dispatch_state))stopped=true;
+        if(terminal(value))stopped=true;
       }).catch(failure=>{if(signal.aborted)return;setDetail(undefined);setError(failure instanceof ApiError&&[401,403,404].includes(failure.status)?'当前账号无法查看此任务。':'任务结果暂时无法核实。');stopped=true;});
     };
     load();const timer=window.setInterval(load,2000);document.addEventListener('visibilitychange',load);
@@ -167,35 +135,86 @@ function ValidationTaskDetail({row,brands,apps}:DetailProps){
   async function confirm(){
     if(!detail||running.current||!actor)return;running.current=true;setBusy(true);setError('');
     const controller=new AbortController();confirmationRequest.current=controller;
-    let stored:NonNullable<typeof pending>|undefined,encoded:string|undefined;
-    try{
-      let original=pending;
-      if(!original){if(detail.dispatch_state!=='WAITING_FOR_USER')return;original={request:{operationId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID(),body:{expected_revision:detail.revision}},attempted:false};}
-      const allowInitialWrite=!original.attempted;stored={...original,attempted:true};encoded=JSON.stringify(stored);
-      localStorage.setItem(storageKey,encoded);if(localStorage.getItem(storageKey)!==encoded)throw Error('无法保存原确认记录，确认未提交。');setPending(stored);
-      const current=await confirmValidationTask(actor,row.brand_id,row.execution_id,stored.request,allowInitialWrite,controller.signal);
-      if(controller.signal.aborted)return;
-      if(localStorage.getItem(storageKey)!==encoded)throw Error('原确认记录发生变化，请先核对我的操作。');
-      localStorage.removeItem(storageKey);if(localStorage.getItem(storageKey)!==null)throw Error('无法保存确认结果，请核对原确认。');
-      setPending(null);setDetail(current);window.dispatchEvent(new Event(platformTasksChanged));
-    }catch(failure){
-      if(controller.signal.aborted)return;
-      try{
-        const receipt=stored&&encoded?await acknowledgeValidationNotApplied(actor,stored.request.operationId,'platform-validation.task.confirm',controller.signal):null;
-        if(controller.signal.aborted)return;
-        if(receipt&&stored&&encoded){
-          if(localStorage.getItem(storageKey)!==encoded)throw Error('原确认记录发生变化，请先核对我的操作。');
-          const historyKey=storageKey+':not-applied:'+stored.request.operationId;
-          const history=JSON.stringify({submission:stored,receipt:{operation_id:receipt.operation_id,operation_type:receipt.operation_type,state:receipt.state,
-            acknowledgement_state:receipt.acknowledgement_state,acknowledgement_mode:receipt.acknowledgement_mode,acknowledged_at:receipt.acknowledged_at}});
-          localStorage.setItem(historyKey,history);if(localStorage.getItem(historyKey)!==history)throw Error('无法保存原确认结果，请核对原确认。');
-          localStorage.removeItem(storageKey);if(localStorage.getItem(storageKey)!==null)throw Error('无法保存原确认结果，请核对原确认。');
-          setPending(null);setError('确认未生效，请核对任务状态后重新确认。');return;
-        }
-        setError(failure instanceof Error?failure.message:'确认结果待核实，请勿重复提交。');
-      }catch(recoveryFailure){if(!controller.signal.aborted)setError(recoveryFailure instanceof Error?recoveryFailure.message:'确认结果待核实，请勿重复提交。');}
+    const {signal}=controller;
+    const changed=()=>Error('原确认记录发生变化，请重新打开任务核对，勿重复确认。');
+    function assertActive(expected:string|null){
+      signal.throwIfAborted();
+      if(localStorage.getItem(storageKey)!==expected)throw changed();
     }
-    finally{running.current=false;if(!controller.signal.aborted)setBusy(false);}
+    function retain(key:string,text:string){
+      const previous=localStorage.getItem(key);
+      if(previous!==null && previous!==text)throw changed();
+      if(previous===null)localStorage.setItem(key,text);
+      if(localStorage.getItem(key)!==text)throw Error('无法保存原确认结果，请核对原确认。');
+    }
+    try{
+      if(!navigator.locks?.request)throw Error('当前浏览器无法防止重复确认，请在支持此功能的浏览器中核对任务。');
+      await navigator.locks.request(storageKey,{mode:'exclusive',ifAvailable:true},async lock=>{
+        if(!lock)throw Error('其他窗口正在核对该任务，请勿重复确认。');
+        const original=pending?.value,previous=pending?.raw??null;
+        const key=decisionKey(detail),marker=localStorage.getItem(key);
+        assertActive(previous);
+        if(marker!==null && (!original?.attempted || marker!==original.request.operationId))throw changed();
+        const allowInitialWrite=!original?.attempted;
+        if(allowInitialWrite){
+          const latest=await readValidationTask(actor,row.brand_id,row.execution_id,signal);
+          assertActive(previous);
+          if(latest.task_id!==row.task_id || latest.dispatch_state!=='WAITING_FOR_USER' || decisionKey(latest)!==key ||
+            latest.event_revision!==detail.event_revision || latest.revision<(original?.request.body.expected_revision??detail.revision))
+            throw Error('任务状态已变化，请重新打开任务核对。');
+        }
+        const request=original?.request??{operationId:crypto.randomUUID(),idempotencyKey:crypto.randomUUID(),body:{expected_revision:detail.revision}};
+        const stored:Confirmation={request,attempted:true};
+        const encoded=allowInitialWrite?JSON.stringify(stored):pending!.raw;
+        const historyKey=storageKey+':not-applied:'+request.operationId;
+        if(localStorage.getItem(key)!==marker || (allowInitialWrite && localStorage.getItem(historyKey)!==null))throw changed();
+        assertActive(previous);
+        if(allowInitialWrite){
+          localStorage.setItem(storageKey,encoded);
+          assertActive(encoded);
+          setPending({value:stored,raw:encoded});
+        }
+        function finish(){
+          assertActive(encoded);
+          localStorage.removeItem(storageKey);
+          if(localStorage.getItem(storageKey)!==null)throw changed();
+          setPending(null);
+        }
+        let current:ValidationTask;
+        try{
+          current=await confirmValidationTask(actor,row.brand_id,row.execution_id,request,allowInitialWrite,signal);
+        }catch(failure){
+          if(allowInitialWrite && signal.aborted && failure instanceof ValidationLookupInterrupted){
+            if(localStorage.getItem(storageKey)===encoded && localStorage.getItem(key)===null && localStorage.getItem(historyKey)===null){
+              const notSent=JSON.stringify({request,attempted:false});
+              localStorage.setItem(storageKey,notSent);
+              if(localStorage.getItem(storageKey)!==notSent)throw changed();
+            }
+            throw failure;
+          }
+          assertActive(encoded);
+          if(localStorage.getItem(key)!==null)throw changed();
+          const receipt=await acknowledgeValidationNotApplied(actor,request.operationId,'platform-validation.task.confirm',signal);
+          assertActive(encoded);
+          if(!receipt)throw failure;
+          if(localStorage.getItem(key)!==null)throw changed();
+          retain(historyKey,JSON.stringify({submission:stored,receipt:{operation_id:receipt.operation_id,operation_type:receipt.operation_type,state:receipt.state,
+            acknowledgement_state:receipt.acknowledgement_state,acknowledgement_mode:receipt.acknowledgement_mode,acknowledged_at:receipt.acknowledged_at}}));
+          finish();setError('确认未生效，请核对任务状态后重新确认。');return;
+        }
+        assertActive(encoded);
+        if(current.task_id!==row.task_id || localStorage.getItem(key)!==marker || localStorage.getItem(historyKey)!==null)throw changed();
+        // Core records a decision before the worker leaves its waiting state.
+        const waiting=current.dispatch_state==='WAITING_FOR_USER' && decisionKey(current)===key;
+        if(waiting)retain(key,request.operationId);
+        finish();
+        if(marker && (terminal(current) || current.event_revision>2) && localStorage.getItem(key)===marker)
+          localStorage.removeItem(key);
+        setConfirmed(waiting);setDetail(current);window.dispatchEvent(new Event(platformTasksChanged));
+      });
+    }catch(failure){
+      if(!signal.aborted)setError(failure instanceof Error?failure.message:'确认结果待核实，请勿重复提交。');
+    }finally{running.current=false;if(!signal.aborted)setBusy(false);}
   }
   const brand=brands.find(value=>value.brand_id===row.brand_id),app=apps.find(value=>value.application_id===row.application_id);
   return <>{error&&<p role="alert">{error}</p>}{!detail?(!error&&<p role="status">正在读取任务详情…</p>):<dl className="dw-dispatch-detail">
@@ -205,6 +224,7 @@ function ValidationTaskDetail({row,brands,apps}:DetailProps){
     <dt>合成验收结果</dt><dd>{detail.dispatch_state==='EXECUTION_COMPLETED'?'已完成':detail.dispatch_state==='OUTCOME_UNKNOWN'?'待核实':'尚未完成'}</dd>
     {detail.result&&<><dt>结果凭据</dt><dd>{detail.result.sha256}</dd></>}
   </dl>}
-  {detail&&(detail.dispatch_state==='WAITING_FOR_USER'||pending)&&<button className="dw-button" type="button" disabled={busy} onClick={()=>void confirm()}>{busy?'正在核对…':pending?'核对原确认结果':'确认继续'}</button>}
+  {detail&&confirmed&&!pending&&<p role="status">本机已有确认记录，正在等待任务继续。</p>}
+  {detail&&((detail.dispatch_state==='WAITING_FOR_USER'&&!confirmed)||pending)&&<button className="dw-button" type="button" disabled={busy} onClick={()=>void confirm()}>{busy?'正在核对…':pending?'核对原确认结果':'确认继续'}</button>}
   </>;
 }

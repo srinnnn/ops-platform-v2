@@ -31,7 +31,7 @@ func (a *App) platformTaskDetail(db *gorm.DB, r *http.Request, p Principal) (any
 	defer cancel()
 	db = db.WithContext(ctx)
 	var ex Execution
-	if err := db.Select("id,employee_id,brand_id,source_application,state,created_at,error_code,envelope,kind,expires_at,resource_id,lease_id,fence").Take(&ex, "id=? AND employee_id=?", id, p.EmployeeID).Error; err != nil {
+	if err := db.Select("id,employee_id,brand_id,source_application,state,created_at,error_code,envelope,kind,expires_at,resource_id,lease_id,fence,account_ref").Take(&ex, "id=? AND employee_id=?", id, p.EmployeeID).Error; err != nil {
 		return nil, authorizationLookup(err, "RESOURCE_NOT_FOUND", 404)
 	}
 	task := platformTask{ID: ex.ID, Brand: ex.BrandID, App: mapString(ex.Envelope, "application_id"), State: platformExecutionState(ex, now()), Created: ex.CreatedAt, moduleID: serviceModules[ex.SourceApplication], Task: mapString(ex.Envelope, "task_id")}
@@ -55,7 +55,7 @@ func (a *App) platformTaskDetail(db *gorm.DB, r *http.Request, p Principal) (any
 	if err := verify(); err != nil {
 		return nil, err
 	}
-	if err := projectBapePickupExpiry(db, &ex); err != nil {
+	if err := projectExportPickupExpiry(db, &ex); err != nil {
 		return nil, err
 	}
 	if ex.State == "EXPIRED" {

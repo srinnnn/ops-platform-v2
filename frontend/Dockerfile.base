@@ -1,6 +1,6 @@
 # Runtime image for the static output produced by Jenkinsfile.
 # Jenkins pins the company ic/nginx runtime by digest.
-# Full company invocation and checks are in tools/bee-build-image.sh.
+# Full company invocation and checks are in tools/bee-build-base-image.sh.
 ARG NGINX_IMAGE
 FROM ${NGINX_IMAGE}
 ARG PORTAL_SOURCE_SHA
@@ -16,7 +16,6 @@ RUN test -n "${PORTAL_SOURCE_REPOSITORY}" \
     && useradd --uid 700 --gid 700 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin vmuser
 COPY deploy/nginx.conf /etc/nginx/nginx.conf
 COPY deploy/core-base.location /etc/nginx/core-sit.location
-COPY deploy/af-hco-proxy.location /etc/nginx/af-hco-proxy.location
 COPY --chown=0:0 --chmod=0755 deploy/ops-portal-base /usr/local/bin/ops-portal
 COPY --chown=0:0 --chmod=0440 deploy/portal-sit-sudoers /etc/sudoers.d/portal-sit
 COPY frontend/dist/ /opt/portal/
@@ -25,6 +24,10 @@ RUN command -v curl \
     && test "$(id -u vmuser)" = 700 \
     && test "$(id -g vmuser)" = 700 \
     && test -s /opt/portal/index.html \
+    && test -s /opt/portal/review-extension.json \
+    && set -- /opt/portal/assets/review-extension/*.zip \
+    && test "$#" = 1 && test -s "$1" \
+    && test "${1##*-}" = "$(sha256sum "$1" | cut -c1-12).zip" \
     && test ! -e /opt/portal/workbench \
     && test -s /opt/portal/THIRD_PARTY_NOTICES.md \
     && chmod -R a+rX /opt/portal \

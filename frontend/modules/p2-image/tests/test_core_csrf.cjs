@@ -15,7 +15,7 @@ const searchPath = '/api/vector/search';
 const csrfHeader = 'X-CSRF-Token';
 const csrfCookie = '__Host-ops-core-csrf';
 
-function workbench({ cookie = '', coreMode = true, account, mounted = false } = {}) {
+function workbench({ query = '?brand=FIXTURE', cookie = '', coreMode = true, account, mounted = false } = {}) {
   const requests = [];
   const elements = new Map();
   const element = () => ({
@@ -23,7 +23,7 @@ function workbench({ cookie = '', coreMode = true, account, mounted = false } = 
   });
   const runtime = {
     URL, Request, Headers,
-    location: new URL((mounted ? fixtureOrigin + prefix : origin) + '/?brand=FIXTURE'),
+    location: new URL((mounted ? fixtureOrigin + prefix : origin) + '/' + query),
     history: { replaceState() {} },
     document: {
       cookie,
@@ -189,4 +189,10 @@ test('mounted DOM paths preserve known query strings, fragments and the Portal C
   assert.equal(client.route('/api/core/v1/me'), '/api/core/v1/me');
   assert.equal(client.route('//other.invalid/file.png'), '//other.invalid/file.png');
   assert.equal(workbench().route(path), path);
+});
+
+test('A missing, repeated or invalid project stops before the first data request', () => {
+  for (const query of ['', '?brand=', '?brand=A1&brand=B2', '?brand=../OTHER']) {
+    assert.throws(() => workbench({ query }), /品牌/);
+  }
 });

@@ -1,8 +1,8 @@
 # V2.0 三仓本地适配与远程访问审核 / Local component delivery and remote access review
 
-代码审核基线为 `913271b2e61e473ad2a5b022165a04005a35e446`。新增的[复审证据目录](review-evidence/pr-3/README.md)提供三份真实差异、提交与文件校验清单、Functions 原始和适配脚本以及 BEE 只读记录。三个补丁均已从公司父树回放并精确还原候选树。P2 工作台产物、P2/P3 正式代理、BEE 有效触发规则及镜像仓标签策略仍待完成或核实。
+代码审核基线为 `913271b2e61e473ad2a5b022165a04005a35e446`。新增的[复审证据目录](https://github.com/srinnnn/ops-platform-v2/blob/60beb188f4c80c54ec33a9f03acc9ace79bdfd01/docs/review-evidence/pr-3/README.md)提供三份真实差异、提交与文件校验清单、Functions 原始和适配脚本以及 BEE 只读记录。三个补丁均已从公司父树回放并精确还原候选树。P2 工作台产物、P2/P3 正式代理、BEE 有效触发规则及镜像仓标签策略仍待完成或核实。
 
-The [review packet](review-evidence/pr-3/README.md) binds all three replayed patches to the fixed candidate trees. It includes full Functions builder snapshots and distinguishes historical BEE evidence from current access and policy gaps. The P2 build output and formal P2/P3 proxy routes remain open.
+The [review packet](https://github.com/srinnnn/ops-platform-v2/blob/60beb188f4c80c54ec33a9f03acc9ace79bdfd01/docs/review-evidence/pr-3/README.md) binds all three replayed patches to the fixed candidate trees. It includes full Functions builder snapshots and distinguishes historical BEE evidence from current access and policy gaps. The P2 build output and formal P2/P3 proxy routes remain open.
 
 `OPS_PLATFORM_V2_REMOTE_ACCESS_AND_DELIVERY_POLICY_V1` · 2026-11-27 北京时间 / Asia/Shanghai
 
@@ -28,7 +28,7 @@ The [review packet](review-evidence/pr-3/README.md) binds all three replayed pat
 
 **Core。** 公司仓根执行路径保持，移除共享节点批量删除 Docker 镜像的命令。SIT 配置及 49 个发布文件均保留。6 个公司流水线定向用例通过；Go、Docker 和 registry 为测试替身。 / Six host-pipeline regression cases passed with test doubles. The local candidate retains the SIT configuration, release files, root build context and existing registry receipt logic.
 
-**Functions。** 固定原脚本 blob `2312672bca5cffda5e8d380c49e0b4ead4d21391`，本地应用[构建适配补丁](../functions/delivery/p4/company-build-adapter.patch)后为 `d7d280f9a5125b27d0ec7e37e82d9599895478a4`。P4 发布路径校验 `master` 且无 MR 标识；沿用原 Jenkinsfile、双 registry 推送条件、digest 回读与 P4 试点。镜像使用批准的基础镜像 digest、`p4_runtime` 命名上下文和只读配置挂载，P1/P4 试点另传 `p1_runtime`、`p1_base_compat`。实际对本地受控包核验 SHA256，P4 29/29、P1 306/306、基础兼容包 2/2。 / The adapter connects offline, verified inputs to the real corporate build driver and keeps registry receipt verification. Both targets were exercised with a recording Docker substitute. The P1/P4 pilot exits before publication.
+**Functions（历史适配，不用于当前验收 / Historical adapter only）** 固定原脚本 blob `2312672bca5cffda5e8d380c49e0b4ead4d21391`，本地应用[历史构建适配补丁](https://github.com/srinnnn/ops-platform-v2/tree/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/functions/delivery/p4)后为 `d7d280f9a5125b27d0ec7e37e82d9599895478a4`。P4 发布路径校验 `master` 且无 MR 标识；沿用原 Jenkinsfile、双 registry 推送条件、digest 回读与 P4 试点。镜像使用批准的基础镜像 digest、`p4_runtime` 命名上下文和只读配置挂载，P1/P4 试点另传 `p1_runtime`、`p1_base_compat`。实际对本地受控包核验 SHA256，P4 29/29、P1 306/306、基础兼容包 2/2。 / The adapter connected offline, verified inputs to the real corporate build driver and retained registry receipt verification. Both targets were exercised with a recording Docker substitute. The P1/P4 pilot exited before publication.
 
 `git apply --check` 和 Bash 语法检查通过。六种错误输入（错误分支、MR、基础镜像无效、缺 P4 或 P1 目录、未知 target）均在替身构建前拒绝。公司候选上的离线输入单测 4/4、共享监听器/P3 定向测试 5/5 通过。P3 默认关闭，启用依赖 Core 员工会话与权限校验。 / The corporate candidate passed four offline verifier tests and five synthetic shared-listener/P3 tests. Source inclusion retains P3's opt-in Core authorization contract.
 

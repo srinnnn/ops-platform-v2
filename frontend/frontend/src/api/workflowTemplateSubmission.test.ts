@@ -10,6 +10,28 @@ beforeEach(()=>{
   vi.stubGlobal('navigator',{locks:{request:async(_name:string,_options:unknown,run:(lock:object)=>unknown)=>run({})}});
 });
 afterEach(()=>{localStorage.clear();vi.unstubAllGlobals();vi.restoreAllMocks();});
+it.each([null,{kind:'custom'}])('不写入带预设的模板，也不把旧提交降为普通模板 %j',async preset=>{
+  const custom={...body,preset};
+  await expect(submitWorkflowTemplate(actor,custom,signal())).rejects.toThrow('原模板');
+  await expect(archiveWorkflowTemplate(actor,{...result(),preset},signal())).rejects.toThrow('原模板');
+  expect(localStorage.length).toBe(0);
+  const key='ops-workflow-template:create:'+actor;
+  const row=JSON.stringify({actor,version:1,key:'existing',attempted:false,body:custom});
+  localStorage.setItem(key,row);
+  await expect(submitWorkflowTemplate(actor,body,signal())).rejects.toThrow('原模板');
+  expect(localStorage.getItem(key)).toBe(row);
+  expect(coreRequest).not.toHaveBeenCalled();
+});
+it('旧归档尚未写入时先读原对象，发现预设后保留原记录且拒绝写入',async()=>{
+  const key='ops-workflow-template:archive:'+actor;
+  const row=JSON.stringify({actor,version:1,key:'existing',attempted:false,template_id:'template-1',
+    brand_id:body.brand_id,application_id:body.application_id,expected_revision:1});
+  localStorage.setItem(key,row);
+  vi.mocked(coreRequest).mockResolvedValue({...result(),preset:{kind:'custom'}});
+  await expect(archiveWorkflowTemplate(actor,undefined,signal())).rejects.toThrow('原模板');
+  expect(coreRequest).toHaveBeenCalledExactlyOnceWith('/me/workflow-templates/template-1',{signal:expect.any(AbortSignal)});
+  expect(localStorage.getItem(key)).toBe(row);
+});
 it('首次写入前保全原键和参数，保存后按原键查询同对象并保存历史',async()=>{
   vi.mocked(coreRequest).mockImplementation(async(path,options)=>{
     const pending=pendingWorkflowTemplate(actor)!;expect(pending.attempted).toBe(true);expect(pending.body).toEqual(body);

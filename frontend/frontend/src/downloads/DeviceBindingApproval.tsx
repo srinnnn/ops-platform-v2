@@ -45,9 +45,9 @@ export default function DeviceBindingApproval({challenge,deviceName,validQuery,c
       <p>设备：{deviceName}</p><p>请确认这是你刚在{chrome?' Chrome 扩展':'原员工机客户端'}中发起的连接。</p>
       {chrome&&!binding&&(!intent||intent.scheduled_reviews)&&<>
         <label><input type="checkbox" checked={intent?.attempted?true:scheduled} disabled={busy||intent?.attempted}
-          onChange={event=>setScheduled(event.target.checked)}/>登记这台电脑 30 天，用于本人确认的 BAPE 预约核价</label>
-        <p>不勾选时仅本次登录有效。勾选后，在登记有效期内，即使中台登录自然过期，您逐单确认的 BAPE 预约核价仍会继续。智慧商城登录失效时，请在原浏览器重新登录。</p>
-        <p>主动退出中台、解除登记或撤销权限后，插件会停止接单。</p>
+          onChange={event=>setScheduled(event.target.checked)}/>登记这台电脑 30 天，允许定时复查</label>
+        <p>不勾选时仅本次登录有效。勾选后，在登记有效期内，即使中台登录自然过期，登记仍然有效。执行任务还需本人另行确认，当前公共插件不接收业务任务。</p>
+        <p>主动退出中台、解除登记或撤销权限后，本次连接将失效。</p>
       </>}
       {error&&<p role="alert">{error}</p>}
       {binding?<p role="status">{binding.revoked||expired?'原连接确认已失效，请从原设备重新发起。':binding.scheduled_reviews?'已确认定时复查登记，请返回扩展核对连接状态。':chrome?'设备连接已确认，请返回扩展核对连接状态。':'设备连接已确认，请返回客户端查看连接状态。'}</p>:<button type="button" className="dw-button" disabled={busy||Boolean(intent?.scheduled_reviews&&!intent.attempted&&!scheduled)} onClick={()=>void confirm()}>{busy?'正在核对…':intent?.attempted?'核对原连接结果':'确认连接此电脑'}</button>}

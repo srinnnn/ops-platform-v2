@@ -51,7 +51,7 @@ class PrototypeCheckTests(unittest.TestCase):
 
     def test_cli_wins_over_environment_and_supports_relative_paths_with_spaces(self):
         code, report = self.check('--source', self.source.name, env_source='missing')
-        self.assertEqual((code, report['status'], report['source_files'], report['motion_files_unchanged']), (0, 'PASS', 104, 12))
+        self.assertEqual((code, report['status'], report['source_files'], report['motion_files_unchanged']), (0, 'PASS', 87, 12))
 
     def test_environment_source(self):
         code, report = self.check(env_source=self.source)
@@ -68,14 +68,14 @@ class PrototypeCheckTests(unittest.TestCase):
         motion = 'src/auth/GradientWaves.jsx'
         (self.source / motion).unlink()
         code, report = self.check(env_source=self.source)
-        self.assertEqual((code, report['source_files'], report['motion_files_unchanged']), (1, 103, 11))
+        self.assertEqual((code, report['source_files'], report['motion_files_unchanged']), (1, 86, 11))
         self.assertTrue(report['errors'][0].startswith(f'SOURCE_UNREADABLE:{motion}'))
 
     def test_changed_motion_fails_even_when_all_source_hashes_match(self):
         motion = 'src/auth/GradientWaves.jsx'
         (self.repo / 'frontend' / motion).write_text('changed', encoding='utf-8')
         code, report = self.check(env_source=self.source)
-        self.assertEqual((code, report['source_files'], report['motion_files_unchanged']), (1, 104, 11))
+        self.assertEqual((code, report['source_files'], report['motion_files_unchanged']), (1, 87, 11))
         self.assertIn(f'MOTION_CHANGED:{motion}', report['errors'])
 
     def test_incomplete_baseline_cannot_pass(self):

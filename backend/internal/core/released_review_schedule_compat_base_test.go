@@ -9,7 +9,7 @@ import (
 )
 
 func TestReleasedReviewScheduleDueStillUsesExactTaskGrant(t *testing.T) {
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		t.Run(brand, func(t *testing.T) {
 			f := newReleasedReviewFixture(t, brand)
 			due := now().Add(time.Second)
@@ -26,7 +26,7 @@ func TestReleasedReviewScheduleDueStillUsesExactTaskGrant(t *testing.T) {
 				t.Fatal("scheduled execution lost its exact released contract")
 			}
 			proof := portableTestProof(t)
-			f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": brand, "application_id": anfHcoToolkitApp, "task_id": "scheduled-task", "code_challenge": reviewProofDigest(proof)}, 200)
+			f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": brand, "application_id": "p4-paired-review", "task_id": "scheduled-task", "code_challenge": reviewProofDigest(proof)}, 200)
 			f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof}, 200)
 		})
 	}

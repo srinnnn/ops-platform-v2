@@ -52,44 +52,9 @@
       "bytes": 6638
     },
     {
-      "path": "src/assets/aestura.png",
-      "sha256": "26812f08c4f9bcee60fcb230143d5e399ee869b2341e4f6d0ec105f0a16c8a2f",
-      "bytes": 3248
-    },
-    {
-      "path": "src/assets/anta.png",
-      "sha256": "e0ab79382ce32986fd0a46190fad4e5f5e0646b68c2bc825ba38ddec83e1bf91",
-      "bytes": 72932
-    },
-    {
       "path": "src/assets/baozun-rsc.png",
       "sha256": "e04c5572ad872f4596a969f9f6c33946dc3a7407466cd6268658fab978999fdb",
       "bytes": 80767
-    },
-    {
-      "path": "src/assets/biore.png",
-      "sha256": "229426193d697eed4e9dc3c948b757bfe8250bffa4b96b2b9426d6dbb2adac68",
-      "bytes": 30491
-    },
-    {
-      "path": "src/assets/ck.png",
-      "sha256": "2702a6f6d5afab1362e6624097383a61db2375c3af0179f5b99ee85648ae7ca7",
-      "bytes": 56925
-    },
-    {
-      "path": "src/assets/coach.png",
-      "sha256": "48b3e19b5f0d6312c435015f81a82173d9725d7e22942ac81111c9cdadebc9b0",
-      "bytes": 1940
-    },
-    {
-      "path": "src/assets/columbia.jpg",
-      "sha256": "a49439f895496dee2708974dfaa7132208b466a1c5c004e5653ad2d62dce570b",
-      "bytes": 21232
-    },
-    {
-      "path": "src/assets/ecco.png",
-      "sha256": "5302b7cfd606faaea85c4e1adb945612d1fbb38c5983db74306ebd8646d916ab",
-      "bytes": 68182
     },
     {
       "path": "src/assets/fonts/OFL-NotoSerifSC.txt",
@@ -105,56 +70,6 @@
       "path": "src/assets/fonts/sources.json",
       "sha256": "51cf9d31f6a571042cb3176adce59c1a2f9537a606a34d59092a42f24bcdb0d3",
       "bytes": 452
-    },
-    {
-      "path": "src/assets/hera.svg",
-      "sha256": "11aba7c71154813cacb726581f4c6c5987893dd9484ac7812f3f27fa21d8ab96",
-      "bytes": 1212
-    },
-    {
-      "path": "src/assets/innisfree.png",
-      "sha256": "509e4ab1f9895a9391c44c1affe50bf5833f44080c374dd06eb451efaa43ad3f",
-      "bytes": 11253
-    },
-    {
-      "path": "src/assets/laneige.svg",
-      "sha256": "2c22f782dfa7928bdcd63a62dd53011bb910ac7b26c08e6801779f5738f21251",
-      "bytes": 1951
-    },
-    {
-      "path": "src/assets/logo-sources.json",
-      "sha256": "002a257701b412278ca3dd1a33d242adb1274b115c4539302eb7fa1970377134",
-      "bytes": 1099
-    },
-    {
-      "path": "src/assets/rapido.jpg",
-      "sha256": "ca0015d84938fb5f987e8a444209773a605fa164b55a21a8ee3a736b4159d69f",
-      "bytes": 2289
-    },
-    {
-      "path": "src/assets/ryo.png",
-      "sha256": "c73ac3b95776b0a21cc5100eacb0222d84f269930aa02f49ec84c2384873ae9c",
-      "bytes": 2258
-    },
-    {
-      "path": "src/assets/siemens.jpg",
-      "sha256": "c55ff098b4a30b2e24885a9537adc52d7d811e48f545c1f6e6931dc3ae805298",
-      "bytes": 26176
-    },
-    {
-      "path": "src/assets/sulwhasoo.png",
-      "sha256": "9a4a29c2e4e7a8ceac50a6fa9e4236e15550702eb6d2229a326db69c6648e6a2",
-      "bytes": 17740
-    },
-    {
-      "path": "src/assets/swisse.svg",
-      "sha256": "60b42f2d2094fe7acf010a0ebb18b30b4dad63c659238a53db594694d64c320c",
-      "bytes": 3308
-    },
-    {
-      "path": "src/assets/vans.svg",
-      "sha256": "9535fe00e85a0eca68b41ae95c47eb75eed19ff8c88412cc3533fd8594e7473f",
-      "bytes": 4693
     },
     {
       "path": "src/auth/AuthProvider.jsx",

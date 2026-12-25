@@ -54,7 +54,7 @@ func sit127Change(tx *gorm.DB, actual, prior, next HAContract, op, freezePin str
 	}
 	from, to, action := prior, next, sit127Action
 	if op == "sit127-restore" {
-		// The pinned predecessor already enforces the identified AF freeze.
+		// The pinned predecessor already enforces the identified PRIMARY freeze.
 		// Never restore over a new freeze, even from another scope.
 		if !sit135KnownFreeze(tx, freezePin, false) {
 			return "", errSIT127
@@ -182,7 +182,7 @@ func sit135KnownFreeze(tx *gorm.DB, pin string, required bool) bool {
 	}
 	e := events[0]
 	id := mapString(e.Details, "execution_id")
-	if e.Status != "success" || e.ApplicationID != anfHcoToolkitApp ||
+	if e.Status != "success" || e.ApplicationID != reviewProfiles["primary"].ApplicationID ||
 		digest([]string{e.ID, e.EventID, e.BrandID, id}) != pin || e.Details["revision"] != float64(101) {
 		return false
 	}
@@ -211,7 +211,7 @@ func sit135History(tx *gorm.DB, pin string, at time.Time) bool {
 	x := unknown[0]
 	task := mapString(x.Envelope, "task_id")
 	if digest([]string{x.ID, task, x.BrandID, x.ResourceID}) != pin || x.Revision != 5 || x.ClosureState != "REVIEW_REQUIRED" ||
-		x.Kind != "EMPLOYEE_AGENT" || x.SourceApplication != "ops-p4-review" || mapString(x.Envelope, "application_id") != anfHcoToolkitApp ||
+		x.Kind != "EMPLOYEE_AGENT" || x.SourceApplication != "ops-p4-review" || mapString(x.Envelope, "application_id") != reviewProfiles["primary"].ApplicationID ||
 		mapString(x.Envelope, "task_type") != "review" || x.ResultRef != "" || x.RecoveryRef != "" ||
 		x.LeaseExpiresAt == nil || x.LeaseExpiresAt.IsZero() || !x.LeaseExpiresAt.Before(at) || x.ExpiresAt.IsZero() || !x.ExpiresAt.Before(at) {
 		return false
@@ -227,7 +227,7 @@ func sit135History(tx *gorm.DB, pin string, at time.Time) bool {
 		return false
 	}
 	for _, g := range grants {
-		if g.ExecutionID != x.ID || g.ResourceID != x.ResourceID || g.EmployeeID != x.EmployeeID || g.TaskID != task || g.BrandID != x.BrandID || g.ApplicationID != anfHcoToolkitApp ||
+		if g.ExecutionID != x.ID || g.ResourceID != x.ResourceID || g.EmployeeID != x.EmployeeID || g.TaskID != task || g.BrandID != x.BrandID || g.ApplicationID != reviewProfiles["primary"].ApplicationID ||
 			g.ExpiresAt.IsZero() || !g.ExpiresAt.Before(at) || g.RedeemBy.IsZero() || !g.RedeemBy.Before(at) {
 			return false
 		}
@@ -237,7 +237,7 @@ func sit135History(tx *gorm.DB, pin string, at time.Time) bool {
 		return false
 	}
 	b := binds[0]
-	return b.TaskID == task && b.BrandID == x.BrandID && b.EmployeeID == x.EmployeeID && b.ModuleID == "P4" && b.ApplicationID == anfHcoToolkitApp &&
+	return b.TaskID == task && b.BrandID == x.BrandID && b.EmployeeID == x.EmployeeID && b.ModuleID == "P4" && b.ApplicationID == reviewProfiles["primary"].ApplicationID &&
 		(b.Revoked || b.ExpiresAt != nil && !b.ExpiresAt.IsZero() && b.ExpiresAt.Before(at))
 }
 

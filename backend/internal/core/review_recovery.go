@@ -51,7 +51,7 @@ func (a *App) recoveryTarget(db *gorm.DB, r *http.Request, p Principal) (Executi
 		return ex, err
 	}
 	app := mapString(ex.Envelope, "application_id")
-	if !anfActivityScope(ex.BrandID, app) || !a.releasedReviewScope(ex.BrandID, app) || !a.portableReviewScope(ex.BrandID, app) || !a.reviewScopeEnabled(ex.BrandID, app) ||
+	if !primaryActivityScope(ex.BrandID, app) || !a.releasedReviewScope(ex.BrandID, app) || !a.portableReviewScope(ex.BrandID, app) || !a.reviewScopeEnabled(ex.BrandID, app) ||
 		ex.Kind != "EMPLOYEE_AGENT" || ex.SourceApplication != "ops-p4-review" || mapString(ex.Envelope, "task_type") != "review" || !reviewDispatchEnvelope(ex.Envelope) ||
 		mapString(ex.Envelope, "brand_id") != ex.BrandID || mapString(ex.Envelope, "source_application") != ex.SourceApplication ||
 		!validID(ex.EmployeeID) || !validID(mapString(ex.Envelope, "task_id")) || ex.AccountRef != mapString(ex.Envelope, "target_account_ref") || ex.AccountRef != digest([]string{ex.BrandID, releasedReviewShop(ex.BrandID)}) {
@@ -71,7 +71,7 @@ func (a *App) getReviewRecovery(db *gorm.DB, r *http.Request, p Principal) (any,
 		return nil, err
 	}
 	if r.URL.Query().Get("witness") == "stop" {
-		return a.afStopChallenge(db, p, ex, res, blocker)
+		return a.stopChallenge(db, p, ex, res, blocker)
 	}
 	return reviewCollectionResponse(map[string]any{"execution_id": ex.ID, "brand_id": ex.BrandID, "task_id": mapString(ex.Envelope, "task_id"), "revision": ex.Revision, "state": ex.State, "eligible": blocker == "", "blocker": blocker, "closure_state": ex.ClosureState, "released": (ex.State == "FAILED" || ex.State == "CANCELLED") && ex.ClosureState == "RECEIVED" && ex.ErrorCode == recoveryIncomplete && validSHA256(ex.RecoveryRef)}), nil
 }
@@ -87,7 +87,7 @@ func (a *App) postReviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any
 		return nil, err
 	}
 	if in.Action != "" {
-		return a.afIncidentRecovery(tx, p, ex, in)
+		return a.incidentRecovery(tx, p, ex, in)
 	}
 	if in.Revision < 1 || !validID(in.Stop) || !validID(in.Cleanup) || in.Stop == in.Cleanup {
 		return nil, fail("VALIDATION_ERROR", 422)
@@ -147,7 +147,7 @@ func finishReviewRecovery(tx *gorm.DB, p Principal, ex Execution, res Resource, 
 	if q.Error != nil {
 		return nil, q.Error
 	}
-	if err := audit(tx, p, "automation.review_recovery.release", ex.BrandID, anfHcoToolkitApp, "success", map[string]any{"execution_id": ex.ID, "proof_sha256": proof, "suppressed": q.RowsAffected, "revision": ex.Revision}); err != nil {
+	if err := audit(tx, p, "automation.review_recovery.release", ex.BrandID, reviewProfiles["primary"].ApplicationID, "success", map[string]any{"execution_id": ex.ID, "proof_sha256": proof, "suppressed": q.RowsAffected, "revision": ex.Revision}); err != nil {
 		return nil, err
 	}
 	return map[string]any{"execution_id": ex.ID, "revision": ex.Revision, "state": ex.State, "closure_state": ex.ClosureState, "released": true}, nil
@@ -189,7 +189,7 @@ func (a *App) recoveryFacts(tx *gorm.DB, ex *Execution, res *Resource, cutoff *t
 	}
 	g := grants[0]
 	task := mapString(ex.Envelope, "task_id")
-	if g.ExecutionID != ex.ID || g.ResourceID != ex.ResourceID || g.TaskID != task || g.BrandID != ex.BrandID || g.ApplicationID != anfHcoToolkitApp || g.EmployeeID != ex.EmployeeID || g.CredentialHash == nil || !validSHA256(*g.CredentialHash) {
+	if g.ExecutionID != ex.ID || g.ResourceID != ex.ResourceID || g.TaskID != task || g.BrandID != ex.BrandID || g.ApplicationID != reviewProfiles["primary"].ApplicationID || g.EmployeeID != ex.EmployeeID || g.CredentialHash == nil || !validSHA256(*g.CredentialHash) {
 		return recoveryScope, nil
 	}
 	source, found, err := readReviewSourceReceipt(db(), g.ResourceID)

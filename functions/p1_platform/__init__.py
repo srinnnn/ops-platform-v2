@@ -1,4 +1,4 @@
-"""Shared Core integration for the three P1 backends."""
+"""Shared Core integration for P1 backends."""
 
 from .boundary import Actor, CoreBoundary, ObjectStore
 

@@ -46,7 +46,7 @@ class CatalogApiTests(unittest.TestCase):
             conn.close()
 
     def test_upload_confirm_run_poll_and_persist(self):
-        file = self.fixture.workbook([['安踏儿童', 'A1', '大表更新标题', '', 199, 99, '黑色']])
+        file = self.fixture.workbook([['DEMO', 'A1', '大表更新标题', '', 199, 99, '黑色']])
         status, result = self.request('PUT', '/api/catalog/file?name=' + quote('最新版.xlsx'), file.read_bytes())
         self.assertEqual(status, 200, result)
         version = result['version']['id']

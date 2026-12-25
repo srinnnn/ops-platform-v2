@@ -30,13 +30,14 @@ function LogoLane({brands,onSelect,compact,stationary}) {
   </div>;
 }
 
-export default function BrandDiscovery({catalog,onSelect,compact=false}) {
+export default function BrandDiscovery({catalog=[],onSelect,compact=false}) {
   const reduced=useReducedMotion();
   const [paused,setPaused]=React.useState(false);
   const brands=[...new Map(catalog.map(brand=>[brand.code,brand])).values()];
   const split=Math.ceil(brands.length/2);
   const stationary=compact && brands.length < 8;
   const {root,handlers}=useLinkedLogoLoop(reduced || paused || stationary,brands.map(brand=>brand.code).join('|'));
+  if (!brands.length) return <p role="status">暂无可展示的品牌。</p>;
   return <section className={compact ? 'download-discovery space-brand-wall' : 'download-discovery'} aria-labelledby="discovery-title">
     {!compact && <div className="discovery-copy"><span className="discovery-kicker"><i/> BRAND TOOL COLLECTION</span>
       <h3 id="discovery-title">好工具，<br/><span>从品牌开始。</span></h3>
@@ -49,7 +50,7 @@ export default function BrandDiscovery({catalog,onSelect,compact=false}) {
         <LogoLane brands={brands.slice(0,split)} onSelect={onSelect} compact={compact} stationary={stationary}/>
         <LogoLane brands={brands.slice(split)} onSelect={onSelect} compact={compact} stationary={stationary}/>
       </div>
-      {!compact && <div className="discovery-stage-footer"><span><i/> 点击 Logo 查看工具包</span><span>BRANDS / {String(catalog.length).padStart(2,'0')}</span></div>}
+      {!compact && <div className="discovery-stage-footer"><span><i/> 点击品牌查看工具包</span><span>BRANDS / {String(catalog.length).padStart(2,'0')}</span></div>}
     </div>
   </section>;
 }

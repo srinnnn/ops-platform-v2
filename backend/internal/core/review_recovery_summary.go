@@ -50,7 +50,7 @@ func (a *App) reviewRecoveryPage(db *gorm.DB, brand, app string, tasks map[strin
 	for _, row := range records {
 		index[row.KeyHash] = row
 	}
-	expired, err := expiredBapePickups(db, executions, now())
+	expired, err := expiredExportPickups(db, executions, now())
 	if err != nil {
 		return nil, err
 	}

@@ -40,7 +40,6 @@ ALIASES = {
     'actual_price': ['实际售价', '实际价格', '当前售价', '销售价', '活动价'],
     'image_sources': ['商品主图', '图片网址', '图片地址', '图片路径', '商家主图'],
 }
-BRAND_CODES = {'安踏儿童': 'ANTA', '安踏': 'ANTA'}
 PRODUCT_FIELDS = ['category', 'subcategory', 'color', 'season', 'audience', 'technology',
                   'year', 'series', 'theme', 'occasion', 'style', 'material', 'list_price']
 _READY = set()
@@ -127,7 +126,7 @@ def read_snapshot(path: Path, brand=None):
                 continue
             item = {key: row.get(column, '') for key, column in columns.items() if column}
             item['brand'] = re.sub(r'^\d+[:：]\s*', '', item.get('brand', '') or item.get('brand_code', ''))
-            item['brand_code'] = item.get('brand_code') or BRAND_CODES.get(item['brand']) or optional_name_value(item['brand'], 'brand_code')
+            item['brand_code'] = item.get('brand_code') or optional_name_value(item['brand'], 'brand_code')
             if brand:
                 from brand_registry import normalize_product
                 try:

@@ -20,13 +20,119 @@ const sharedCredentialTTL = 5 * time.Minute
 const sharedCredentialAudience = "ops-core/shared-task/v1"
 
 type SharedWorkloadConfig struct {
-	ServiceID            string               `json:"service_id"`
-	VerifierRef          string               `json:"verifier_ref,omitempty"`
-	SigningKeyRef        string               `json:"signing_key_ref"`
-	WorkspaceVerifierRef string               `json:"workspace_verifier_ref,omitempty"`
-	ReviewPilots         []ReviewPilotScope   `json:"review_pilots,omitempty"`
-	WorkspaceScopes      []TaskWorkspaceScope `json:"workspace_scopes,omitempty"`
-	RapidoCollection     *ReviewPilotScope    `json:"rapido_collection,omitempty"`
+	ServiceID            string                    `json:"service_id"`
+	VerifierRef          string                    `json:"verifier_ref,omitempty"`
+	SigningKeyRef        string                    `json:"signing_key_ref"`
+	WorkspaceVerifierRef string                    `json:"workspace_verifier_ref,omitempty"`
+	ReviewPilots         []ReviewPilotScope        `json:"review_pilots,omitempty"`
+	ReviewRegistrations  []ReviewPilotRegistration `json:"review_registrations,omitempty"`
+	WorkspaceScopes      []TaskWorkspaceScope      `json:"workspace_scopes,omitempty"`
+	CouponCollection     *ReviewPilotScope         `json:"coupon_collection,omitempty"`
+}
+
+// ReviewPilotRegistration restricts an existing P4 grant. It cannot enroll
+// a workspace, select a credential or authorize an employee.
+type ReviewPilotRegistration struct {
+	ReviewPilotScope
+	ShopID     string   `json:"shop_id"`
+	Tool       string   `json:"tool"`
+	Operations []string `json:"operations"`
+}
+
+func (r *ReviewPilotRegistration) matches(shop, tool, operation string) bool {
+	return r != nil && r.ShopID == shop && r.Tool == tool && slices.Contains(r.Operations, operation)
+}
+
+// A caller may reuse one deployment profile to construct several replicas.
+// Revoking a scope on one instance must not mutate another instance's grants.
+func (c Config) withReviewSnapshot() Config {
+	if c.SharedWorkload == nil || len(c.SharedWorkload.ReviewRegistrations) == 0 {
+		return c
+	}
+	w := *c.SharedWorkload
+	w.ReviewPilots = slices.Clone(w.ReviewPilots)
+	w.WorkspaceScopes = slices.Clone(w.WorkspaceScopes)
+	w.ReviewRegistrations = slices.Clone(w.ReviewRegistrations)
+	for i := range w.ReviewRegistrations {
+		w.ReviewRegistrations[i].Operations = slices.Clone(w.ReviewRegistrations[i].Operations)
+	}
+	c.PortableReviewClosureScopes = slices.Clone(c.PortableReviewClosureScopes)
+	c.SharedWorkload = &w
+	return c
+}
+
+type reviewPilotGrant struct {
+	ReviewPilotRegistration
+	workspace                           TaskWorkspaceScope
+	service, verifierRef, signingKeyRef string
+}
+
+func (c *SharedWorkloadConfig) reviewWorkspace(pair ReviewPilotScope) (TaskWorkspaceScope, bool) {
+	key := taskWorkspaceScopeKey{"P4", pair.ApplicationID, pair.BrandID}
+	var match TaskWorkspaceScope
+	for _, scope := range c.WorkspaceScopes {
+		if scope.scopeKey() != key {
+			continue
+		}
+		if match.VerifierRef != "" || scope.Report != "" || scope.VerifierRef == "" {
+			return TaskWorkspaceScope{}, false
+		}
+		match = scope
+	}
+	return match, match.VerifierRef != ""
+}
+
+func (c *SharedWorkloadConfig) retainsRegistration(entry *reviewPilotGrant) bool {
+	workspace, valid := c.reviewWorkspace(entry.ReviewPilotScope)
+	if !valid || workspace != entry.workspace || c.ServiceID != entry.service ||
+		c.VerifierRef != entry.verifierRef || c.SigningKeyRef != entry.signingKeyRef {
+		return false
+	}
+	found := false
+	for _, current := range c.ReviewRegistrations {
+		if current.ReviewPilotScope != entry.ReviewPilotScope {
+			continue
+		}
+		if found || current.ShopID != entry.ShopID || current.Tool != entry.Tool || !slices.Equal(current.Operations, entry.Operations) {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+// Protocol classification must not depend on whether a grant is still active.
+func registeredPilotPair(brand, app string) bool {
+	if brand == "" || app == "" {
+		return false
+	}
+	return exportScope(brand, app) || couponScope(brand, app) ||
+		brand == reviewProfiles["document"].BrandID && app == reviewProfiles["document"].ApplicationID ||
+		brand == reviewProfiles["workbook"].BrandID && app == reviewProfiles["workbook"].ApplicationID
+}
+
+func (c *SharedWorkloadConfig) validateReviewRegistrations(closures map[ReviewPilotScope]bool) error {
+	invalid := errors.New("INVALID_REVIEW_REGISTRATION")
+	seen := make(map[ReviewPilotScope]bool)
+	for _, entry := range c.ReviewRegistrations {
+		pair := entry.ReviewPilotScope
+		if !registeredPilotPair(pair.BrandID, pair.ApplicationID) || !closures[pair] || seen[pair] ||
+			!validID(entry.ShopID) || !validID(entry.Tool) || len(entry.Operations) == 0 {
+			return invalid
+		}
+		seen[pair] = true
+		if _, ok := c.reviewWorkspace(pair); !ok {
+			return invalid
+		}
+		operations := make(map[string]bool)
+		for _, operation := range entry.Operations {
+			if !validID(operation) || operations[operation] {
+				return invalid
+			}
+			operations[operation] = true
+		}
+	}
+	return nil
 }
 
 func (c Config) validateSharedWorkload() error {
@@ -62,10 +168,10 @@ func (c Config) validateSharedWorkload() error {
 		closureScopes[scope] = true
 	}
 	for pilot := range seenPilots {
-		if pilot.ApplicationID != ritualsPriceAuditApp {
+		if pilot.ApplicationID != reviewProfiles["document"].ApplicationID {
 			continue
 		}
-		if pilot.BrandID != ritualsPriceAuditBrand || !closureScopes[pilot] {
+		if pilot.BrandID != reviewProfiles["document"].BrandID || !closureScopes[pilot] {
 			return errors.New("INVALID_SHARED_REVIEW_PILOT")
 		}
 		if !slices.ContainsFunc(workload.WorkspaceScopes, func(scope TaskWorkspaceScope) bool {
@@ -75,6 +181,9 @@ func (c Config) validateSharedWorkload() error {
 		}
 	}
 	if err := workload.validateWorkspaceScopes(seenPilots); err != nil {
+		return err
+	}
+	if err := workload.validateReviewRegistrations(closureScopes); err != nil {
 		return err
 	}
 	ref := workload.SigningKeyRef
@@ -119,7 +228,7 @@ type SharedTaskScope struct {
 }
 
 func (s SharedTaskScope) valid() bool {
-	if !validID(s.BrandID) || !validID(s.ApplicationID) || !validID(s.TaskID) {
+	if !validID(s.BrandID) || !validID(s.ApplicationID) || retiredReportApplication(s.ApplicationID) || !validID(s.TaskID) {
 		return false
 	}
 	switch s.ModuleID {
@@ -322,10 +431,10 @@ func (a *App) readSharedCredential(r *http.Request) (sharedCredential, error) {
 }
 
 func (a *App) authorizeSharedTask(db *gorm.DB, claim sharedCredential) error {
-	// Rituals supports an existing workspace-only PDF archive, independently
+	// Document supports an existing workspace-only PDF archive, independently
 	// of device enrollment. It still requires the exact workspace and binding.
-	if claim.Scope.ModuleID == "P4" && claim.Scope.ApplicationID == ritualsPriceAuditApp {
-		if _, ok := a.taskWorkspaceGrants[taskWorkspaceScopeKey{"P4", ritualsPriceAuditApp, claim.Scope.BrandID}]; !ok {
+	if claim.Scope.ModuleID == "P4" && claim.Scope.ApplicationID == reviewProfiles["document"].ApplicationID {
+		if _, ok := a.taskWorkspaceGrants[taskWorkspaceScopeKey{"P4", reviewProfiles["document"].ApplicationID, claim.Scope.BrandID}]; !ok {
 			return fail("PERMISSION_DENIED", 403)
 		}
 	} else if claim.Scope.ModuleID == "P4" && additionalReviewApplication(claim.Scope.ApplicationID) && !a.reviewScopeEnabled(claim.Scope.BrandID, claim.Scope.ApplicationID) {
@@ -350,6 +459,9 @@ func (a *App) authorizeSharedTask(db *gorm.DB, claim sharedCredential) error {
 	}
 	if claim.ServiceID != c.ServiceID || employee != claim.EmployeeID || revision != claim.BindingRevision {
 		return fail("PERMISSION_DENIED", 403)
+	}
+	if err := a.checkRegisteredTask(db, claim.Scope, employee); err != nil {
+		return err
 	}
 	return authorize(db, Principal{Kind: "employee", EmployeeID: employee},
 		claim.Scope.BrandID, claim.Scope.ModuleID, claim.Scope.ApplicationID, claim.Scope.action())

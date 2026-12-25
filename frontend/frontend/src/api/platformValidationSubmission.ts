@@ -1,6 +1,9 @@
-import {acknowledgeValidationNotApplied,createValidationTask,isValidationCreateRequest,type ValidationCreateBody,type ValidationCreateRequest,type ValidationTask} from './platformValidation';
+import {ValidationLookupInterrupted,acknowledgeValidationNotApplied,createValidationTask,isValidationCreateRequest,type ValidationCreateBody,type ValidationCreateRequest,type ValidationTask} from './platformValidation';
 import {isNotificationPreference,type NotificationPreference} from './taskNotifications';
 
+export class ValidationNotApplied extends Error {
+  constructor(){super('任务未创建，请调整后重新提交。');}
+}
 export type ValidationSubmission={actor:string;brand:string;task:ValidationCreateRequest;taskAttempted:boolean};
 const validID=(s:string)=>/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(s);
 const storageError=()=>new Error('无法安全读取或保存原任务，请保留当前页面并核对，勿重新创建。');
@@ -49,8 +52,15 @@ export async function resumeValidationSubmission(actor:string,brand:string,submi
   let task:ValidationTask;
   try{task=await createValidationTask(actor,brand,stored.task,first,signal);}
   catch(error){
+    if(first && signal.aborted && error instanceof ValidationLookupInterrupted){
+      const current=getPendingValidation(actor,brand);
+      if(!current || JSON.stringify(current)!==JSON.stringify(stored))throw storageError();
+      save({...stored,taskAttempted:false});
+      submission.taskAttempted=false;
+      throw error;
+    }
     signal.throwIfAborted();
-    if(await releaseNotApplied(stored,signal))throw new Error('任务未创建，请调整后重新提交。');
+    if(await releaseNotApplied(stored,signal))throw new ValidationNotApplied();
     throw error;
   }
   removeActive(stored);return task;

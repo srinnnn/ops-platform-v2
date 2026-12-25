@@ -10,7 +10,7 @@ import (
 
 func (c startClient) pilotPoll(t *testing.T, proof string, want bool) map[string]any {
 	t.Helper()
-	out := c.send(t, "POST", c.path, "", c.token, map[string]any{"code_challenge": reviewProofDigest(proof), "pilot_auto": true, "bape_ready": true}, 200)
+	out := c.send(t, "POST", c.path, "", c.token, map[string]any{"code_challenge": reviewProofDigest(proof), "pilot_auto": true, "export_ready": true}, 200)
 	if out["available"] != want {
 		t.Fatalf("pilot poll %v", out)
 	}
@@ -33,7 +33,7 @@ func pilotStartFixture(t *testing.T, tool string) (p4RegisteredFixture, startCli
 }
 
 func TestReviewStartRegisteredPilot(t *testing.T) {
-	for _, tool := range []string{"bape", "rapido", "columbia"} {
+	for _, tool := range []string{"export", "coupon", "workbook"} {
 		for _, mode := range []string{"immediate", "scheduled"} {
 			t.Run(tool+"/"+mode, func(t *testing.T) {
 				f, c := pilotStartFixture(t, tool)
@@ -56,7 +56,7 @@ func TestReviewStartRegisteredPilot(t *testing.T) {
 				bad.Generation++
 				f.send(t, "POST", startPath, f.login, "", bad, 403)
 				bad = in
-				bad.BrandID = anfToolkitBrand
+				bad.BrandID = "11111111111111111111111111111111"
 				f.send(t, "POST", startPath, f.login, "", bad, 403)
 				for range 2 {
 					out := f.send(t, "POST", startPath, f.login, "", in, 200)
@@ -105,7 +105,7 @@ func TestReviewStartRegisteredPilot(t *testing.T) {
 }
 
 func TestReviewStartPilotAuthorizationAfterApproval(t *testing.T) {
-	for _, tool := range []string{"bape", "rapido", "columbia"} {
+	for _, tool := range []string{"export", "coupon", "workbook"} {
 		for _, change := range []string{"grant", "configuration", "shop", "binding"} {
 			t.Run(tool+"/"+change, func(t *testing.T) {
 				f, c := pilotStartFixture(t, tool)
@@ -152,8 +152,8 @@ func TestReviewStartPilotAuthorizationAfterApproval(t *testing.T) {
 	}
 }
 
-func TestReviewStartColumbiaServerTaskRemainsServerOnly(t *testing.T) {
-	f, c := pilotStartFixture(t, "columbia")
+func TestReviewStartWorkbookServerTaskRemainsServerOnly(t *testing.T) {
+	f, c := pilotStartFixture(t, "workbook")
 	const task = "server"
 	f.send(t, "POST", f.workspacePath(), "", f.workspace, f.source(task), 201)
 	f.prepareOriginal(t, task)
@@ -172,7 +172,7 @@ func TestReviewStartColumbiaServerTaskRemainsServerOnly(t *testing.T) {
 }
 
 func TestReviewStartPilotRequiresCurrentCapability(t *testing.T) {
-	for _, tool := range []string{"bape", "rapido", "columbia"} {
+	for _, tool := range []string{"export", "coupon", "workbook"} {
 		t.Run(tool, func(t *testing.T) {
 			f, c := pilotStartFixture(t, tool)
 			check := func(want bool) {
@@ -214,7 +214,7 @@ func TestReviewStartPilotRequiresCurrentCapability(t *testing.T) {
 }
 
 func TestReviewStartCapableDeviceKeepsActivityReview(t *testing.T) {
-	c := startFixture(t, anfToolkitBrand)
+	c := startFixture(t, "11111111111111111111111111111111")
 	c.pilotPoll(t, portableTestProof(t), false)
 	id := c.enqueueReview(t, "activity")
 	if c.pilotPoll(t, portableTestProof(t), true)["execution_id"] != id {

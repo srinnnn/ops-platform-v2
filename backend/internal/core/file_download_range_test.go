@@ -9,15 +9,15 @@ import (
 	"testing"
 )
 
-func TestFilesAnfOriginalRange(t *testing.T) {
+func TestFilesPrimaryOriginalRange(t *testing.T) {
 	a := reviewCollectionFixture(t)
 	a.Config.MaxFileBytes = 20 << 20
 	var app Application
 	var grant Grant
-	if err := a.DB.First(&app, "id = ?", anfHcoToolkitApp).Error; err != nil {
+	if err := a.DB.First(&app, "id = ?", "p4-paired-review").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := a.DB.First(&grant, "brand_id = ? AND employee_id = ?", anfToolkitBrand, "user").Error; err != nil {
+	if err := a.DB.First(&grant, "brand_id = ? AND employee_id = ?", "11111111111111111111111111111111", "user").Error; err != nil {
 		t.Fatal(err)
 	}
 	app.Actions = append(app.Actions, "file.download")
@@ -33,7 +33,7 @@ func TestFilesAnfOriginalRange(t *testing.T) {
 	for i := range content {
 		content[i] = byte(i % 251)
 	}
-	row := FileRecord{ID: newID(), BrandID: anfToolkitBrand, ModuleID: "P4", ApplicationID: anfHcoToolkitApp,
+	row := FileRecord{ID: newID(), BrandID: "11111111111111111111111111111111", ModuleID: "P4", ApplicationID: "p4-paired-review",
 		TaskID: newID(), OriginalName: "plan.XLSX", MimeType: "application/octet-stream", Size: size, SHA256: textHash(string(content)),
 		StorageKey: newID(), LineageID: newID(), Version: 1, CreatedBy: "user", CreatedAt: now()}
 	path, err := a.storagePath(row.StorageKey)
@@ -126,10 +126,10 @@ func TestFilesAnfOriginalRange(t *testing.T) {
 	get("user", 403, "bytes=0-1")
 }
 
-func TestFilesAnfOriginalScope(t *testing.T) {
-	row := FileRecord{ModuleID: "P4", BrandID: hcoToolkitBrand, ApplicationID: anfHcoToolkitApp, TaskID: "task", OriginalName: "source.xlsx", MimeType: "application/octet-stream"}
-	if !anfOriginalWorkbook(row) {
-		t.Fatal("HCO workbook not recognized")
+func TestFilesPrimaryOriginalScope(t *testing.T) {
+	row := FileRecord{ModuleID: "P4", BrandID: "22222222222222222222222222222222", ApplicationID: "p4-paired-review", TaskID: "task", OriginalName: "source.xlsx", MimeType: "application/octet-stream"}
+	if !primaryOriginalWorkbook(row) {
+		t.Fatal("PARTNER workbook not recognized")
 	}
 	for _, change := range []func(*FileRecord){
 		func(r *FileRecord) { r.BrandID = "other" }, func(r *FileRecord) { r.ApplicationID = "other" }, func(r *FileRecord) { r.ModuleID = "P1" },
@@ -137,7 +137,7 @@ func TestFilesAnfOriginalScope(t *testing.T) {
 	} {
 		other := row
 		change(&other)
-		if anfOriginalWorkbook(other) {
+		if primaryOriginalWorkbook(other) {
 			t.Fatal("unexpected workbook scope")
 		}
 	}

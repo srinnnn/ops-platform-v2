@@ -19,14 +19,14 @@ import (
 // Every compatibility read below uses a new SQL pool and App after Close.
 // This is not an old executable, PostgreSQL, a live-task drain, or SIT proof.
 func TestReviewRollbackFileSQLiteColdReopenPreservesHistory(t *testing.T) {
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		t.Run(brand, func(t *testing.T) {
 			f := newReleasedReviewFixture(t, brand)
 			if err := MigrateWorkflowTemplates(f.a.DB); err != nil {
 				t.Fatal(err)
 			}
 			legacy := workflowTemplate{ID: "cold-legacy", Owner: "user", Visibility: "personal", BrandID: brand,
-				ModuleID: "P4", ApplicationID: anfHcoToolkitApp, Name: "合成历史模板", Revision: 3, CreatedAt: now()}
+				ModuleID: "P4", ApplicationID: "p4-paired-review", Name: "合成历史模板", Revision: 3, CreatedAt: now()}
 			if err := f.a.DB.Create(&legacy).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -134,7 +134,7 @@ func TestReviewRollbackFileSQLiteColdReopenPreservesHistory(t *testing.T) {
 				eid, outcome, executionState, closure := unknownID, "UNKNOWN", "UNKNOWN", "PENDING"
 				if task == "cold-completed" {
 					eid, outcome, executionState, closure = completedID, "PASS", "EXECUTION_COMPLETED", "RECEIVED"
-					summary["review_result"] = resultFixtureFile(t, "af_hco_review_result_pass_v1.json")
+					summary["review_result"] = resultFixtureFile(t, "public_review_result_pass_v1.json")
 				}
 				summary["state"], summary["review_outcome"], summary["execution_id"] = state, outcome, eid
 				if err := f.a.DB.Model(&row).Updates(map[string]any{"summary": string(mustJSON(summary)), "payload": string(mustJSON(map[string]any{"task": summary, "archive": map[string]any{}}))}).Error; err != nil {
@@ -156,7 +156,7 @@ func TestReviewRollbackFileSQLiteColdReopenPreservesHistory(t *testing.T) {
 			}
 			runningID := f.queue(t, "cold-inflight")
 			proof := portableTestProof(t)
-			f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": brand, "application_id": anfHcoToolkitApp, "task_id": "cold-inflight", "code_challenge": reviewProofDigest(proof)}, 200)
+			f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": brand, "application_id": "p4-paired-review", "task_id": "cold-inflight", "code_challenge": reviewProofDigest(proof)}, 200)
 			grant := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof}, 200)
 			resourcePath, device := "/automation/resources/"+grant["resource_id"].(string), grant["device_bearer"].(string)
 			resource := f.send(t, "GET", resourcePath, "", device, nil, 200)
@@ -168,7 +168,7 @@ func TestReviewRollbackFileSQLiteColdReopenPreservesHistory(t *testing.T) {
 			pending := receiptReadSeed(t, f.a, 801, "user", receiptPending, now())
 			unknown := receiptReadSeed(t, f.a, 802, "user", receiptUnknown, now())
 			receiptReadInsert(t, f.a.DB, &pending, &unknown)
-			if err := audit(f.a.DB, Principal{Kind: "employee", EmployeeID: "user"}, "execution.display-name.update", brand, anfHcoToolkitApp, "success", map[string]any{"execution_id": completedID}); err != nil {
+			if err := audit(f.a.DB, Principal{Kind: "employee", EmployeeID: "user"}, "execution.display-name.update", brand, "p4-paired-review", "success", map[string]any{"execution_id": completedID}); err != nil {
 				t.Fatal(err)
 			}
 			adminLogin := portableTestProof(t)
@@ -266,7 +266,7 @@ func TestReviewRollbackFileSQLiteColdReopenPreservesHistory(t *testing.T) {
 						t.Fatal("file became public")
 					}
 				}
-				events := f.send(t, "GET", "/audit-events?brand_id="+brand+"&actor_id=user&application_id="+anfHcoToolkitApp, adminLogin, "", nil, 200)
+				events := f.send(t, "GET", "/audit-events?brand_id="+brand+"&actor_id=user&application_id="+"p4-paired-review", adminLogin, "", nil, 200)
 				if len(events["items"].([]any)) == 0 {
 					t.Fatal("authorized audit read lost")
 				}
@@ -280,7 +280,7 @@ func TestReviewRollbackFileSQLiteColdReopenPreservesHistory(t *testing.T) {
 				}
 				renew := map[string]any{"resource_id": grant["resource_id"], "resource_generation": 1, "lease_id": assignment["lease_id"], "fencing_token": assignment["fencing_token"], "expected_revision": liveRevision, "idempotency_key": newID()}
 				expected := 404
-				if brand == hcoToolkitBrand {
+				if brand == "22222222222222222222222222222222" {
 					expected = 503
 				}
 				receiptTestDecode[map[string]any](t, request("POST", "/automation/executions/"+runningID+"/lease-renewals", "", device, "", renew), expected)

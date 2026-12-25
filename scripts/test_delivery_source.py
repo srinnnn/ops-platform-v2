@@ -3,13 +3,13 @@ from copy import deepcopy
 import json
 import unittest
 
-from check_delivery_source import ROOT, tree, validate, documentation_updates
+from check_delivery_source import ROOT, tree, validate, documentation_updates, historical_record
 
 
 class DeliverySourceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.manifest = json.loads((ROOT / "governance/v2-base-delivery.json").read_text(encoding="utf-8"))
+        cls.manifest = historical_record("governance/v2-base-delivery.json")
         # This suite protects the accepted historical delivery. Product candidates
         # are checked separately against their own committed three-component tree.
         cls.current = tree(cls.manifest['components']['core']['local_sha'])

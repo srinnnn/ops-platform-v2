@@ -22,7 +22,7 @@ M6 仍是两个 App/独立连接池的本地组件，不是两个 OS 进程文�
 
 ## 初始 M6 记录（历史）
 
-INITIAL_M6_BASE_SHA=c7b66613a6e4f736c87604bcbadbf480c7bff0c7；BRANCH=feature/ops-core-shared-file-storage-v1。中心main36c12d5067af2f6288642bb99a25ab9dc4f5daf9实读，DEVELOPMENT/GRANTED，RELEASE NOT_GRANTED。用户后续明确NAS可暂不测试；本批只做临时共享目录+SQLite组件验证，不接NAS，不批准协议/挂载/账号，不放宽production本地适配器禁令。
+INITIAL_M6_BASE_SHA= `c7b66613a6e4f736c87604bcbadbf480c7bff0c7` ；BRANCH=feature/ops-core-shared-file-storage-v1。中心main `36c12d5067af2f6288642bb99a25ab9dc4f5daf9` 实读，DEVELOPMENT/GRANTED，RELEASE NOT_GRANTED。用户后续明确NAS可暂不测试；本批只做临时共享目录+SQLite组件验证，不接NAS，不批准协议/挂载/账号，不放宽production本地适配器禁令。
 
 Skill1.6.3本批固定MANIFEST f70b17c209046cd9adce02cc3fccccc59bdd7eec83ff5c8aa1f9505a4bef6b59、原validator及必需reference哈希PASS；当前完整suite162项159PASS/3主机symlink SKIP。总控并行分工root统筹，本agent独占M6/M7独立工作树，最终Git与固定SHA验证由root统一执行。
 

@@ -1,7 +1,9 @@
-# The base image only consumes the dedicated Core build outputs.
+# Public Core build outputs only. Re-exclude children of each reopened parent.
 **
 !dist/
+dist/**
 !dist/bee/
+dist/bee/**
 !dist/bee/ops-core
 !dist/bee/ops-core.sha256
 !dist/bee/build-info.txt

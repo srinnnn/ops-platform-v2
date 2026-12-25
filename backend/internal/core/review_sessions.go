@@ -51,7 +51,6 @@ func (a *App) registerReviewSessions() {
 	a.Auth("GET /api/core/v1/automation/review-recovery/{execution_id}", a.reviewRecovery)
 	a.Auth("POST /api/core/v1/automation/review-recovery/{execution_id}", a.reviewRecovery)
 	a.Auth("GET /api/core/v1/automation/my-review-starts/{execution_id}", a.readReviewStart)
-	a.Auth("GET /api/core/v1/me/device-bindings", a.listReviewDevices)
 	a.Auth("POST /api/core/v1/automation/my-review-starts", a.approveReviewStart)
 	a.Auth("POST /api/core/v1/automation/resources/{resource_id}/review-starts", a.pollReviewStart)
 	a.Auth("POST /api/core/v1/automation/my-review-session-grants", a.approveReviewSession)
@@ -92,7 +91,7 @@ func (a *App) approveReviewSession(tx *gorm.DB, r *http.Request, p Principal) (a
 	if err := a.checkCSRF(r, login); err != nil {
 		return nil, err
 	}
-	if gate := a.hcoGateFor(b.BrandID, b.ApplicationID); gate != nil {
+	if gate := a.partnerGateFor(b.BrandID, b.ApplicationID); gate != nil {
 		if err := gate.allow(tx); err != nil {
 			return nil, err
 		}
@@ -106,7 +105,7 @@ func (a *App) approveReviewSession(tx *gorm.DB, r *http.Request, p Principal) (a
 	if err != nil {
 		return nil, err
 	}
-	if err := a.denyLegacyBapePickup(tx, b.BrandID, b.ApplicationID, b.TaskID, p.EmployeeID); err != nil {
+	if err := a.denyLegacyExportPickup(tx, b.BrandID, b.ApplicationID, b.TaskID, p.EmployeeID); err != nil {
 		return nil, err
 	}
 	if ex.State != "QUEUED" || ex.ResourceID != "" {
@@ -204,14 +203,18 @@ func (a *App) reviewSessionExecution(tx *gorm.DB, grant reviewSessionGrant) (Exe
 	if basePlatformDelivery && !a.admittedReviewExecution(tx, ex) {
 		return ex, fail("RESOURCE_NOT_FOUND", 404)
 	}
-	return ex, a.checkHCOReviewShop(tx, ex)
+	if registeredPilotPair(grant.BrandID, grant.ApplicationID) && (!a.registeredExecutionAccount(ex) ||
+		a.checkRegisteredTask(tx, scope, grant.EmployeeID) != nil) {
+		return ex, fail("RESOURCE_NOT_FOUND", 404)
+	}
+	return ex, a.checkPartnerReviewShop(tx, ex)
 }
 
 func checkReviewSessionLogin(tx *gorm.DB, g reviewSessionGrant) error {
 	if !g.ExpiresAt.After(now()) {
 		return fail("UNAUTHENTICATED", 401)
 	}
-	if bapeScope(g.BrandID, g.ApplicationID) && strings.HasPrefix(g.ResourceID, reviewStartPrefix) {
+	if exportScope(g.BrandID, g.ApplicationID) && strings.HasPrefix(g.ResourceID, reviewStartPrefix) {
 		in, err := reviewAssignment(tx, g)
 		if err != nil {
 			return err
@@ -283,10 +286,10 @@ func (a *App) redeemReviewSession(w http.ResponseWriter, r *http.Request) {
 				}
 			} else {
 				q := tx.Where("key_hash = ? AND owner = ? AND response = ?", presenceKey(device.ResourceID), device.ResourceID, "true")
-				if g.ApplicationID == bapeToolkitApp {
-					q = q.Where("request_hash = ?", bapePresenceHash())
-				} else if g.ApplicationID != anfHcoToolkitApp {
-					q = q.Where("request_hash IN ?", []string{pilotPresenceHash(), bapePresenceHash()})
+				if g.ApplicationID == reviewProfiles["export"].ApplicationID {
+					q = q.Where("request_hash = ?", exportPresenceHash())
+				} else if g.ApplicationID != reviewProfiles["primary"].ApplicationID {
+					q = q.Where("request_hash IN ?", []string{pilotPresenceHash(), exportPresenceHash()})
 				}
 				if err := authorizationLookup(q.Take(&IdempotencyRecord{}).Error, "REVIEW_DEVICE_OFFLINE", 409); err != nil {
 					return err

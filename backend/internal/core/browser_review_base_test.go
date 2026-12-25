@@ -11,7 +11,7 @@ import (
 )
 
 func TestBrowserReviewFormalDispatch(t *testing.T) {
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		t.Run(brand, func(t *testing.T) {
 			f := newReleasedReviewFixture(t, brand)
 			const id = "browser-test"
@@ -62,7 +62,7 @@ func TestBrowserReviewFormalDispatch(t *testing.T) {
 			f.send(t, "POST", submit, f.login, "", env, 503)
 			task["dispatch_issued_at"] = env["issued_at"]
 			write(200)
-			scheduled := brand == hcoToolkitBrand
+			scheduled := brand == "22222222222222222222222222222222"
 			var receipt map[string]any
 			var due time.Time
 			if scheduled {
@@ -100,7 +100,7 @@ func TestBrowserReviewFormalDispatch(t *testing.T) {
 			}
 			view["execution_id"] = eid
 			write(200)
-			grant := map[string]any{"brand_id": brand, "application_id": anfHcoToolkitApp, "task_id": id, "code_challenge": reviewProofDigest(portableTestProof(t))}
+			grant := map[string]any{"brand_id": brand, "application_id": "p4-paired-review", "task_id": id, "code_challenge": reviewProofDigest(portableTestProof(t))}
 			f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", grant, 404)
 			job := map[string]any{"preparation_id": id, "execution_id": "foreign", "brand": view["brand"], "activity_id": "P1", "preview_sha256": hash, "status": "QUEUED"}
 			view["browser_job"] = job

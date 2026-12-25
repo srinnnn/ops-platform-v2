@@ -12,13 +12,13 @@ import (
 )
 
 func TestReviewFreezeWrites(t *testing.T) {
-	f := newReleasedReviewFixture(t, anfToolkitBrand)
+	f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 	db := f.a.DB
 	const task = "freeze-test"
 	id := f.queue(t, task)
 	var b serviceTaskBinding
 	recoveryOK(t, db.Take(&b, "execution_id = ?", id).Error)
-	fields := map[string]string{"module_id": "P4", "brand_id": f.brand, "application_id": anfHcoToolkitApp, "task_id": task}
+	fields := map[string]string{"module_id": "P4", "brand_id": f.brand, "application_id": "p4-paired-review", "task_id": task}
 	check := func(tx *gorm.DB) error { return f.a.checkReviewUpload(tx, fields) }
 	recoveryOK(t, coreTransaction(db, check))
 	marker := IdempotencyRecord{KeyHash: reviewSourceKeyFor("core.review-freeze.v1", id), Owner: newID(), Response: "null", CreatedAt: now()}
@@ -34,7 +34,7 @@ func TestReviewFreezeWrites(t *testing.T) {
 	recoveryOK(t, db.Model(&marker).Update("owner", id).Error)
 	assertFrozen(b, true)
 	other := b
-	other.BrandID = hcoToolkitBrand
+	other.BrandID = "22222222222222222222222222222222"
 	assertFrozen(other, false)
 	other = b
 	other.ExecutionID = ""
@@ -71,7 +71,7 @@ func TestReviewFreezeWrites(t *testing.T) {
 }
 
 func TestReviewFreezeBetweenArchivePreflightAndReservation(t *testing.T) {
-	f := newReleasedReviewFixture(t, anfToolkitBrand)
+	f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 	const task = "archive-freeze"
 	id := f.queue(t, task)
 	token := f.send(t, "POST", "/service-credentials", "", f.workload, f.scope(task), 200)["access_token"].(string)
@@ -112,17 +112,17 @@ func TestReviewFreezeEmployeeUpload(t *testing.T) {
 	a := reviewCollectionFixture(t)
 	a.Config.OperationReceipts, a.Config.OperationReceiptUploads = true, true
 	var app Application
-	recoveryOK(t, a.DB.Take(&app, "id = ?", anfHcoToolkitApp).Error)
+	recoveryOK(t, a.DB.Take(&app, "id = ?", "p4-paired-review").Error)
 	app.Actions = append(app.Actions, "file.upload", "file.metadata.read")
 	recoveryOK(t, a.DB.Save(&app).Error)
 	service, task, execution := a.Config.SharedWorkload.ServiceID, "frozen", newID()
-	scope := SharedTaskScope{ModuleID: "P4", BrandID: anfToolkitBrand, ApplicationID: anfHcoToolkitApp, TaskID: task}
+	scope := SharedTaskScope{ModuleID: "P4", BrandID: "11111111111111111111111111111111", ApplicationID: "p4-paired-review", TaskID: task}
 	recoveryOK(t, a.DB.Create(&serviceTaskBinding{ID: bindingID(service, task), ServiceID: service, SharedTaskScope: scope, EmployeeID: "user", ExecutionID: execution}).Error)
 	recoveryOK(t, a.DB.Create(&IdempotencyRecord{KeyHash: reviewSourceKeyFor(reviewFreezeWriteScope, execution), Owner: execution, Response: "null", CreatedAt: now()}).Error)
 	send := func(brand string, want int) {
 		t.Helper()
 		var body strings.Builder
-		for _, field := range [][2]string{{"brand_id", brand}, {"module_id", "P4"}, {"application_id", anfHcoToolkitApp}, {"task_id", task}} {
+		for _, field := range [][2]string{{"brand_id", brand}, {"module_id", "P4"}, {"application_id", "p4-paired-review"}, {"task_id", task}} {
 			body.WriteString(uploadFilePart(`Content-Disposition: form-data; name="`+field[0]+`"`) + field[1] + "\r\n")
 		}
 		body.WriteString(uploadFilePart(`Content-Disposition: form-data; name="file"; filename="late.zip"`) + "late" + uploadFileEnd())
@@ -132,8 +132,8 @@ func TestReviewFreezeEmployeeUpload(t *testing.T) {
 			t.Fatalf("upload returned %d, want %d: %s", w.Code, want, w.Body)
 		}
 	}
-	send(anfToolkitBrand, 409)
+	send("11111111111111111111111111111111", 409)
 	assertUploadCounts(t, a, 0, 0, 0)
-	send(hcoToolkitBrand, 201)
+	send("22222222222222222222222222222222", 201)
 	assertUploadCounts(t, a, 1, 1, 0)
 }

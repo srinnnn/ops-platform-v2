@@ -43,9 +43,9 @@ func sitHistoryFixture(t *testing.T, db *gorm.DB, at time.Time, id, brand string
 	x := Execution{ID: id, Revision: 8, ResourceID: "last-" + id, LeaseID: "lease-" + id, Fence: 4, AccountRef: "shop-" + id,
 		EmployeeID: "operator", BrandID: brand, SourceApplication: "ops-p4-review", Kind: "EMPLOYEE_AGENT", State: "OUTCOME_UNKNOWN",
 		ClosureState: "REVIEW_REQUIRED", LeaseExpiresAt: &expired, ExpiresAt: expired,
-		Envelope: map[string]any{"task_id": task, "application_id": anfHcoToolkitApp, "task_type": "review"}}
+		Envelope: map[string]any{"task_id": task, "application_id": "p4-paired-review", "task_type": "review"}}
 	b := serviceTaskBinding{ID: bindingID("service", task), ServiceID: "service", EmployeeID: x.EmployeeID, ExecutionID: id, ExpiresAt: &expired,
-		SharedTaskScope: SharedTaskScope{ModuleID: "P4", ApplicationID: anfHcoToolkitApp, TaskID: task, BrandID: brand}}
+		SharedTaskScope: SharedTaskScope{ModuleID: "P4", ApplicationID: "p4-paired-review", TaskID: task, BrandID: brand}}
 	if frozen {
 		x.State, x.ClosureState, x.ErrorCode, x.RecoveryRef = "FAILED", "RECEIVED", recoveryIncomplete, digest(id)
 		m := IdempotencyRecord{KeyHash: reviewSourceKeyFor(reviewFreezeWriteScope, id), Owner: id, Response: "true", CreatedAt: expired}
@@ -73,10 +73,10 @@ func TestSITHistoryIdleReadOnly(t *testing.T) {
 	if err := sitHistoryIdle(db, at); err != nil {
 		t.Fatal(err)
 	}
-	sitHistoryFixture(t, db, at, "one", hcoToolkitBrand, false)
+	sitHistoryFixture(t, db, at, "one", "22222222222222222222222222222222", false)
 	sitHistoryFixture(t, db, at, "two", "other-brand", false)
-	sitHistoryFixture(t, db, at, "closed", anfToolkitBrand, true)
-	sitHistoryFixture(t, db, at, "another", anfToolkitBrand, true)
+	sitHistoryFixture(t, db, at, "closed", "11111111111111111111111111111111", true)
+	sitHistoryFixture(t, db, at, "another", "11111111111111111111111111111111", true)
 	key := digest("committed")
 	sitHistoryInsert(t, db, &Execution{ID: "queued", State: "QUEUED"}, &Execution{ID: "scheduled", State: "SCHEDULED"},
 		&OperationEmployeeGate{EmployeeID: "owner", Generation: 2, OperationIDHash: &key},
@@ -92,8 +92,8 @@ func TestSITHistoryIdleReadOnly(t *testing.T) {
 
 func TestSITHistoryIdleRejectsUnsafe(t *testing.T) {
 	db, at := sitHistoryDB(t), now()
-	sitHistoryFixture(t, db, at, "one", hcoToolkitBrand, false)
-	sitHistoryFixture(t, db, at, "closed", anfToolkitBrand, true)
+	sitHistoryFixture(t, db, at, "one", "22222222222222222222222222222222", false)
+	sitHistoryFixture(t, db, at, "closed", "11111111111111111111111111111111", true)
 	if err := sitHistoryIdle(db, at); err != nil {
 		t.Fatal(err)
 	}

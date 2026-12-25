@@ -24,9 +24,9 @@ class BrandWorkbenchTests(unittest.TestCase):
         Image.new("RGB", (8, 8), color=(255, 0, 0)).save(self.images / "shared.jpg")
         self.original = (self.images / "shared.jpg").read_bytes()
         self.products = self.root / "products.csv"
-        self.profile = self.root / "anta.json"
+        self.profile = self.root / "sample.json"
         self.profile.write_text(json.dumps({
-            "brand_code": "ANTA", "match_mode": "url_basename",
+            "brand_code": "SAMPLE", "match_mode": "url_basename",
             "columns": {"sku": "货号", "name": "商品名称", "image_urls": ["图片网址"]},
         }, ensure_ascii=False), encoding="utf-8")
         self.reviews = self.root / "reviews"

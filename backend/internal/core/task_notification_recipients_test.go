@@ -91,11 +91,11 @@ func TestTaskNotificationDirectoryGroupNamesAndLimitsPG(t *testing.T) {
 	exec("CREATE TABLE synthetic_group(recipients JSONB)")
 	exec("CREATE VIEW public.ops_task_notification_directories AS SELECT 'user'::text AS employee_id,'b'::text AS brand_id,'P1'::text AS module_id,'app'::text AS application_id,'group'::text AS kind,true AS complete,recipients FROM synthetic_group")
 	id := "552e8400-e29b-41d4-a716-446655440000"
-	group := "【ANF & HCO】运营组－上海"
+	group := "【NORTH & SOUTH】运营组－上海"
 	explicit, _ := json.Marshal([]notificationRecipient{{id, group}})
 	exec("INSERT INTO synthetic_group VALUES (CAST(? AS jsonb))", string(explicit))
 	a.Config.TaskNotificationDirectoryView = true
-	path := "/me/task-notification-recipients?brand_id=b&application_id=app&kind=group&q=" + url.QueryEscape("【anf & hco】")
+	path := "/me/task-notification-recipients?brand_id=b&application_id=app&kind=group&q=" + url.QueryEscape("【north & south】")
 	read := func() map[string]any { return mgRequest(t, a, "GET", path, "user", "", nil, 200) }
 	t.Run("brand punctuation", func(t *testing.T) {
 		v := read()

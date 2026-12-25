@@ -38,7 +38,7 @@ func (a *App) workspaceExecutionCall(w http.ResponseWriter, r *http.Request, op 
 	if !ok {
 		return
 	}
-	if s.module != "P4" || s.app != columbiaSITApplication || !a.registeredPilotScope(s.brand, s.app) || !a.ReviewSchedulesAvailable() {
+	if s.module != "P4" || s.app != reviewProfiles["workbook"].ApplicationID || !a.registeredPilotScope(s.brand, s.app) || !a.ReviewSchedulesAvailable() {
 		a.error(w, fail("BUSINESS_FUNCTION_NOT_RELEASED", 503))
 		return
 	}
@@ -67,7 +67,7 @@ func (a *App) serviceExecutionWorkspace(db *gorm.DB, s workspaceScope, task stri
 	if err != nil {
 		return row, binding, err
 	}
-	if !a.registeredPilotScope(s.brand, s.app) || row.TaskID != task || row.EmployeeScope != s.key("employee", row.EmployeeID) || row.OwnerKey != s.key("request", row.EmployeeID, row.IdempotencyKey) || !registeredPilotMatches(row.Summary, row.Payload, s, task, row.EmployeeID) || !registeredPilotOriginal(db, s, row) {
+	if !a.registeredPilotScope(s.brand, s.app) || row.TaskID != task || row.EmployeeScope != s.key("employee", row.EmployeeID) || row.OwnerKey != s.key("request", row.EmployeeID, row.IdempotencyKey) || !a.registeredPilotMatches(row.Summary, row.Payload, s, task, row.EmployeeID) || !registeredPilotOriginal(db, s, row) {
 		return row, binding, fail("PERMISSION_DENIED", 403)
 	}
 	var facts reviewCollectionPublic
@@ -102,23 +102,23 @@ func workspaceExecutionView(ex Execution, row serviceTaskWorkspace) map[string]a
 }
 
 func workspaceServerExecution(ex Execution) bool {
-	_, tool := registeredPilotShop(ex.BrandID, mapString(ex.Envelope, "application_id"))
-	return tool == "columbia" && ex.SourceApplication == "ops-p4-review" && ex.Kind == "SERVER_WORKER" && ex.ResourceID == "" && ex.ClosureState == ""
+	// Keep in-flight service executions classified even after a grant is revoked.
+	return ex.BrandID == reviewProfiles["workbook"].BrandID && mapString(ex.Envelope, "application_id") == reviewProfiles["workbook"].ApplicationID && ex.SourceApplication == "ops-p4-review" && ex.Kind == "SERVER_WORKER" && ex.ResourceID == "" && ex.ClosureState == ""
 }
 
-func readWorkspaceServerExecution(db *gorm.DB, binding serviceTaskBinding) (Execution, error) {
+func (a *App) readWorkspaceServerExecution(db *gorm.DB, binding serviceTaskBinding) (Execution, error) {
 	var ex Execution
 	if err := authorizationLookup(db.Take(&ex, "id = ?", binding.ExecutionID).Error, "RESOURCE_NOT_FOUND", 404); err != nil {
 		return ex, err
 	}
-	if !workspaceServerExecution(ex) || !binding.matchesExecution(ex) {
+	if !workspaceServerExecution(ex) || !a.registeredExecutionAccount(ex) || !binding.matchesExecution(ex) {
 		return ex, fail("PERMISSION_DENIED", 403)
 	}
 	return ex, nil
 }
 
-func verifyWorkspaceServiceResult(db *gorm.DB, s workspaceScope, row serviceTaskWorkspace, binding serviceTaskBinding, resultRef string) error {
-	item := projectReviewCollection(row, s, &binding)
+func (a *App) verifyWorkspaceServiceResult(db *gorm.DB, s workspaceScope, row serviceTaskWorkspace, binding serviceTaskBinding, resultRef string) error {
+	item := a.projectReviewCollection(row, s, &binding)
 	if err := verifyReviewArchive(db, s, &item); err != nil {
 		return err
 	}
@@ -250,7 +250,7 @@ func (a *App) readWorkspaceExecution(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		ex, err := readWorkspaceServerExecution(tx, binding)
+		ex, err := a.readWorkspaceServerExecution(tx, binding)
 		if err != nil {
 			return nil, err
 		}
@@ -295,7 +295,7 @@ func (a *App) claimWorkspaceExecution(w http.ResponseWriter, r *http.Request) {
 					}
 					return nil, e
 				}
-				if binding.ExecutionID == ex.ID && binding.matchesExecution(ex) && workspaceServerExecution(ex) {
+				if binding.ExecutionID == ex.ID && binding.matchesExecution(ex) && workspaceServerExecution(ex) && a.registeredExecutionAccount(ex) {
 					candidate = ex
 					break
 				}
@@ -315,7 +315,7 @@ func (a *App) claimWorkspaceExecution(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return nil, err
 			}
-			if ex.State != "QUEUED" || !ex.ExpiresAt.After(now()) || binding.ExecutionID != ex.ID || !binding.matchesExecution(ex) || !workspaceServerExecution(ex) {
+			if ex.State != "QUEUED" || !ex.ExpiresAt.After(now()) || binding.ExecutionID != ex.ID || !binding.matchesExecution(ex) || !workspaceServerExecution(ex) || !a.registeredExecutionAccount(ex) {
 				return nil, fail("EXECUTION_CLAIM_CONFLICT", 409)
 			}
 			until := earliestReviewSessionTime(now().Add(time.Duration(a.Config.LeaseSeconds)*time.Second), ex.ExpiresAt)
@@ -368,7 +368,7 @@ func (a *App) reportWorkspaceExecution(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		ex, err := readWorkspaceServerExecution(tx, binding)
+		ex, err := a.readWorkspaceServerExecution(tx, binding)
 		if err != nil {
 			return nil, err
 		}
@@ -382,7 +382,7 @@ func (a *App) reportWorkspaceExecution(w http.ResponseWriter, r *http.Request) {
 				return nil, fail("LEASE_EXPIRED_OR_CONFLICT", 409)
 			}
 			if b.Status == "EXECUTION_COMPLETED" {
-				if err := verifyWorkspaceServiceResult(tx, s, row, binding, b.ResultRef); err != nil {
+				if err := a.verifyWorkspaceServiceResult(tx, s, row, binding, b.ResultRef); err != nil {
 					return nil, err
 				}
 			}
@@ -409,7 +409,7 @@ func (a *App) reportWorkspaceExecution(w http.ResponseWriter, r *http.Request) {
 // real computation becomes UNKNOWN; it is never automatically run a second time.
 func (a *App) expireWorkspaceExecutions(db *gorm.DB) error {
 	var rows []Execution
-	if err := db.Where("source_application = ? AND resource_id = ? AND ((kind = ? AND brand_id = ?) OR (kind = ? AND brand_id IN ?))", "ops-p4-review", "", "SERVER_WORKER", columbiaSITBrand, browserReviewKind, []string{anfToolkitBrand, hcoToolkitBrand}).Where("(state = ? AND lease_expires_at <= ?) OR (state = ? AND expires_at <= ?)", "RUNNING", now(), "QUEUED", now()).Order("id").Limit(100).Find(&rows).Error; err != nil {
+	if err := db.Where("source_application = ? AND resource_id = ? AND ((kind = ? AND brand_id = ?) OR (kind = ? AND brand_id IN ?))", "ops-p4-review", "", "SERVER_WORKER", reviewProfiles["workbook"].BrandID, browserReviewKind, []string{reviewProfiles["primary"].BrandID, reviewProfiles["partner"].BrandID}).Where("(state = ? AND lease_expires_at <= ?) OR (state = ? AND expires_at <= ?)", "RUNNING", now(), "QUEUED", now()).Order("id").Limit(100).Find(&rows).Error; err != nil {
 		return err
 	}
 	for _, ex := range rows {

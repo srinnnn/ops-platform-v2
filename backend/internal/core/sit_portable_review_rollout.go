@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"reflect"
+	"strings"
 
 	"gorm.io/gorm"
 )
@@ -22,7 +23,7 @@ func SITPortableReviewProfiles(bundled Config) (Config, Config, error) {
 	next := active
 	next.PortableReviewSessions = true
 	for _, scope := range active.SharedWorkload.WorkspaceScopes {
-		if scope.VerifierRef == "bee-pilot-anf" || scope.VerifierRef == "bee-pilot-bape" {
+		if scope.VerifierRef == reviewProfiles["primary"].VerifierRef || scope.VerifierRef == "bee-pilot-"+strings.ToLower(reviewProfiles["export"].Code) {
 			next.PortableReviewClosureScopes = append(next.PortableReviewClosureScopes,
 				ReviewPilotScope{BrandID: scope.BrandID, ApplicationID: scope.ApplicationID})
 		}
@@ -102,44 +103,6 @@ func NewSITPortableReviewBridge(bundled, next Config, db *gorm.DB, activeVault, 
 	return newApp(rollout.active, db, activeVault, identity, &haBridge{
 		predecessor: &rollout.prior, successor: rollout.successor, requiredSuccessorSchema: reviewSessionSchema,
 	})
-}
-
-// StageSITPortableReviewToolkits publishes the two installer catalogues while
-// the previous authorization policy still serves traffic. It performs no DDL
-// or HA registry write and serializes with activation and other staging pods.
-func StageSITPortableReviewToolkits(bundled, next Config, db *gorm.DB, activeVault, nextVault SecretStore, publish func() error) (string, error) {
-	if db == nil || db.Dialector.Name() != "postgres" {
-		return "WORKSPACE_ROLLOUT_TARGET_MISMATCH", errors.New("unexpected database engine")
-	}
-	rollout, err := sitPortableReviewContracts(bundled, next, activeVault, nextVault)
-	if err != nil {
-		return "WORKSPACE_ROLLOUT_CONFIG_INVALID", err
-	}
-	code, err := runSITWorkspaceActivation(db, func(tx *gorm.DB) (string, error) {
-		return stageSITPortableReviewToolkits(tx, rollout, publish)
-	})
-	if err != nil && code == "PORTABLE_REVIEW_TOOLKITS_STAGED" {
-		code = "WORKSPACE_ROLLOUT_TOOLKIT_STAGE_UNCONFIRMED"
-	}
-	return code, err
-}
-
-func stageSITPortableReviewToolkits(tx *gorm.DB, rollout sitPortableReviewTransition, publish func() error) (string, error) {
-	var current HAContract
-	if err := lock(tx).Take(&current, "id = ?", "core").Error; err != nil || current != rollout.prior {
-		return "WORKSPACE_ROLLOUT_CONTRACT_MISMATCH", errors.New("unexpected portable review predecessor")
-	}
-	installed, err := taskWorkspaceMigrationStatus(tx, &reviewSessionGrant{}, reviewSessionSchema, validateReviewSessionSchema)
-	if err != nil || installed {
-		return "WORKSPACE_ROLLOUT_SCHEMA_REQUIRES_REVIEW", errors.New("unexpected portable review schema before toolkit staging")
-	}
-	if publish == nil {
-		return "WORKSPACE_ROLLOUT_TOOLKIT_FAILED", errors.New("portable toolkit publisher is required")
-	}
-	if err := publish(); err != nil {
-		return "WORKSPACE_ROLLOUT_TOOLKIT_FAILED", err
-	}
-	return "PORTABLE_REVIEW_TOOLKITS_STAGED", nil
 }
 
 // ActivateSITPortableReview is run by the marker-bound Bee startup after all

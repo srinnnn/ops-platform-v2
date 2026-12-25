@@ -1,17 +1,19 @@
 import {ApiError,coreRequest} from './core';
-import {anfCanonical} from './anfReview';
-import {isAnfReviewPreset,type AnfReviewPreset,type TemplateScope,type WorkflowTemplate} from '../workspace/workflowTemplate';
+import {isPlainTemplate,type TemplateScope,type WorkflowTemplate} from '../workspace/workflowTemplate';
 
-export type WorkflowTemplateBody={brand_id:string;application_id:string;name:string;description:string;scope:TemplateScope;preset?:AnfReviewPreset};
+export type WorkflowTemplateBody={brand_id:string;application_id:string;name:string;description:string;scope:TemplateScope};
 type Submission={version:1;actor:string;key:string;body:WorkflowTemplateBody;attempted:boolean};
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const failure=()=>new Error('无法核实原模板保存记录，请保留原操作，不要重复保存。');
 const storageKey=(actor:string)=>{if(!id(actor))throw failure();return 'ops-workflow-template:create:'+actor;};
 function validBody(body:WorkflowTemplateBody){
-  return body&&Object.keys(body).every(k=>['brand_id','application_id','name','description','scope','preset'].includes(k))&&id(body.brand_id)&&id(body.application_id)&&
+  return body&&Object.keys(body).sort().join(',')==='application_id,brand_id,description,name,scope'&&id(body.brand_id)&&id(body.application_id)&&
     typeof body.name==='string'&&body.name.trim()===body.name&&body.name.length>0&&[...body.name].length<=60&&typeof body.description==='string'&&[...body.description].length<=500&&
-    !/[\u0000]/.test(body.name+body.description)&&['personal','company'].includes(body.scope)&&(body.preset===undefined||
-      body.application_id==='p4-anf-hco-review'&&['e4df136a99874a164cf5910e8f8921c9','ac21743329a6a4f80f7be4438c19c5ef'].includes(body.brand_id)&&isAnfReviewPreset(body.preset));
+    !/[\u0000]/.test(body.name+body.description)&&['personal','company'].includes(body.scope);
+}
+function sameBody(left:WorkflowTemplateBody,right:WorkflowTemplateBody) {
+  return left.brand_id===right.brand_id && left.application_id===right.application_id && left.name===right.name &&
+    left.description===right.description && left.scope===right.scope;
 }
 export function pendingWorkflowTemplate(actor:string):Submission|null {
   try{
@@ -22,7 +24,7 @@ export function pendingWorkflowTemplate(actor:string):Submission|null {
   }catch{throw failure();}
 }
 function persist(row:Submission,previous:Submission|null){
-  if(anfCanonical(pendingWorkflowTemplate(row.actor))!==anfCanonical(previous))throw failure();
+  if(JSON.stringify(pendingWorkflowTemplate(row.actor))!==JSON.stringify(previous))throw failure();
   const key=storageKey(row.actor),encoded=JSON.stringify(row);localStorage.setItem(key,encoded);
   if(localStorage.getItem(key)!==encoded)throw failure();
 }
@@ -30,15 +32,17 @@ function complete(row:Submission,template:WorkflowTemplate|undefined,state:'SAVE
   const key=storageKey(row.actor),encoded=JSON.stringify({submission:row,template_id:template?.template_id??null,state});
   const history=key+':'+state.toLowerCase()+':'+row.key;
   const previous=localStorage.getItem(history);if(previous!==null&&previous!==encoded)throw failure();
-  localStorage.setItem(history,encoded);if(localStorage.getItem(history)!==encoded||anfCanonical(pendingWorkflowTemplate(row.actor))!==anfCanonical(row))throw failure();
+  localStorage.setItem(history,encoded);if(localStorage.getItem(history)!==encoded||JSON.stringify(pendingWorkflowTemplate(row.actor))!==JSON.stringify(row))throw failure();
   localStorage.removeItem(key);if(localStorage.getItem(key)!==null)throw failure();
 }
 export async function submitWorkflowTemplate(actor:string,body:WorkflowTemplateBody,signal:AbortSignal):Promise<WorkflowTemplate>{
   if(!validBody(body)||!navigator.locks)throw failure();
   return navigator.locks.request(storageKey(actor),{mode:'exclusive',ifAvailable:true},async lock=>{
     if(!lock)throw new Error('原模板正在另一个页面保存，请回原页面核对。');
-    signal.throwIfAborted();let row=pendingWorkflowTemplate(actor);
-    if(row&&anfCanonical(row.body)!==anfCanonical(body))throw new Error('还有一项模板保存结果待核实，请先核对原操作。');
+    signal.throwIfAborted();
+    if(!validBody(body))throw failure();
+    let row=pendingWorkflowTemplate(actor);
+    if(row&&!sameBody(row.body,body))throw new Error('还有一项模板保存结果待核实，请先核对原操作。');
     if(!row){row={version:1,actor,key:crypto.randomUUID(),body:structuredClone(body),attempted:false};persist(row,null);}
     if(!row.attempted){
       const next={...row,attempted:true};persist(next,row);row=next;
@@ -55,7 +59,7 @@ export async function submitWorkflowTemplate(actor:string,body:WorkflowTemplateB
     if(result.status!=='FOUND'||!template||!id(template.template_id)||template.brand_id!==body.brand_id||template.application_id!==body.application_id||
       template.name!==body.name||template.description!==body.description||template.scope!==body.scope||typeof template.archived!=='boolean'||
       typeof template.can_use!=='boolean'||!Number.isSafeInteger(template.revision)||template.revision<1||
-      anfCanonical(template.preset)!==anfCanonical(body.preset))throw failure();
+      template.preset!==undefined)throw failure();
     signal.throwIfAborted();complete(row,template,'SAVED');return template;
   });
 }
@@ -72,21 +76,30 @@ export function pendingTemplateArchive(actor:string):ArchiveSubmission|null {
   }catch{throw failure();}
 }
 function storeArchive(value:ArchiveSubmission,previous:ArchiveSubmission|null){
-  if(anfCanonical(pendingTemplateArchive(value.actor))!==anfCanonical(previous))throw failure();
+  if(JSON.stringify(pendingTemplateArchive(value.actor))!==JSON.stringify(previous))throw failure();
   const key=archiveKey(value.actor),encoded=JSON.stringify(value);localStorage.setItem(key,encoded);if(localStorage.getItem(key)!==encoded)throw failure();
 }
 function finishArchive(value:ArchiveSubmission,state:'ARCHIVED'|'NOT_APPLIED'){
   const key=archiveKey(value.actor),history=key+':'+state.toLowerCase()+':'+value.key,encoded=JSON.stringify({submission:value,state});
   if(localStorage.getItem(history)!==null&&localStorage.getItem(history)!==encoded)throw failure();
-  localStorage.setItem(history,encoded);if(localStorage.getItem(history)!==encoded||anfCanonical(pendingTemplateArchive(value.actor))!==anfCanonical(value))throw failure();
+  localStorage.setItem(history,encoded);if(localStorage.getItem(history)!==encoded||JSON.stringify(pendingTemplateArchive(value.actor))!==JSON.stringify(value))throw failure();
   localStorage.removeItem(key);if(localStorage.getItem(key)!==null)throw failure();
 }
 export async function archiveWorkflowTemplate(actor:string,template:WorkflowTemplate|undefined,signal:AbortSignal):Promise<void>{
   if(!navigator.locks)throw failure();
   return navigator.locks.request(archiveKey(actor),{mode:'exclusive',ifAvailable:true},async lock=>{
     if(!lock)throw new Error('原模板正在另一个页面归档，请回原页面核对。');
-    signal.throwIfAborted();let row=pendingTemplateArchive(actor);
+    signal.throwIfAborted();
+    if(template && !isPlainTemplate(template))throw failure();
+    let row=pendingTemplateArchive(actor);
     if(row&&template&&(template.template_id!==row.template_id||template.brand_id!==row.brand_id||template.application_id!==row.application_id||template.revision!==row.expected_revision))throw failure();
+    // A pending archive stores the version but not the template settings. Check them again before a first write.
+    if(row && !row.attempted){
+      const original=await coreRequest<WorkflowTemplate>('/me/workflow-templates/'+encodeURIComponent(row.template_id),{signal});
+      if(!isPlainTemplate(original) || original.template_id!==row.template_id || original.brand_id!==row.brand_id ||
+        original.application_id!==row.application_id || original.revision!==row.expected_revision)throw failure();
+      signal.throwIfAborted();
+    }
     if(!row){
       if(!template||![template.template_id,template.brand_id,template.application_id].every(id)||template.archived!==false||!Number.isSafeInteger(template.revision)||template.revision<1)throw failure();
       row={version:1,actor,key:crypto.randomUUID(),template_id:template.template_id,brand_id:template.brand_id,application_id:template.application_id,expected_revision:template.revision,attempted:false};storeArchive(row,null);
@@ -97,7 +110,7 @@ export async function archiveWorkflowTemplate(actor:string,template:WorkflowTemp
       catch(error){if(error instanceof ApiError&&error.outcome==='NOT_APPLIED')finishArchive(row,'NOT_APPLIED');throw error;}
     }
     const current=await coreRequest<WorkflowTemplate>('/me/workflow-templates/'+encodeURIComponent(row.template_id),{signal});
-    if(current.template_id!==row.template_id||current.brand_id!==row.brand_id||current.application_id!==row.application_id||typeof current.archived!=='boolean'||!Number.isSafeInteger(current.revision)||current.revision<row.expected_revision)throw failure();
+    if(current.preset!==undefined||current.template_id!==row.template_id||current.brand_id!==row.brand_id||current.application_id!==row.application_id||typeof current.archived!=='boolean'||!Number.isSafeInteger(current.revision)||current.revision<row.expected_revision)throw failure();
     if(!current.archived||current.revision===row.expected_revision)throw new ApiError(0,'NETWORK_UNAVAILABLE','','UNKNOWN');
     signal.throwIfAborted();finishArchive(row,'ARCHIVED');
   });

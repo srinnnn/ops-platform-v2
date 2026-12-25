@@ -67,8 +67,6 @@ type Config struct {
 	ReleasedReviewScopes   []ReviewPilotScope        `json:"released_review_scopes,omitempty"`
 	ReviewAcceptanceTasks  []ReviewAcceptanceTask    `json:"review_acceptance_tasks,omitempty"`
 
-	AntaImageBrandID              string                 `json:"anta_image_brand_id,omitempty"`
-	BioreRuleOperators            map[string]string      `json:"biore_rule_operators,omitempty"`
 	FieldDictionaryOperators      map[string]string      `json:"field_dictionary_operators,omitempty"`
 	HumanEffortView               bool                   `json:"human_effort_view,omitempty"`
 	RuntimeMetricsViews           bool                   `json:"runtime_metrics_views,omitempty"`
@@ -121,15 +119,10 @@ type Config struct {
 	HistoricalReviewAccess *HistoricalReviewAccessConfig `json:"historical_review_access,omitempty"`
 }
 type App struct {
-	runtimeObservation *runtimeObservation
-	rapidoRecovery     *rapidoRecoveryGate
-	hcoAdmission       *hcoAdmission
-	antaImages         *antaImageStore
-	// The BAPE employee collector is pinned to the release image.
-	bapeCollectorDir       string
-	anfToolkits            *anfToolkitRelease
-	anfOnlyActivity        bool
-	legacyBAPEToolkit      bool
+	runtimeObservation     *runtimeObservation
+	couponRecovery         *couponRecoveryGate
+	partnerAdmission       *partnerAdmission
+	primaryOnlyActivity    bool
 	SharedTaskTrust        SharedTaskTrust
 	fieldDictionary        *fieldDictionary
 	taskWorkspaceGrants    map[taskWorkspaceScopeKey]taskWorkspaceGrant
@@ -299,7 +292,7 @@ func authorizeAccess(tx *gorm.DB, p Principal, bid, module, aid, action string, 
 	if err := authorizationLookup(tx.First(&a, "id = ?", aid).Error, "BRAND_NOT_ENABLED", 403); err != nil {
 		return err
 	}
-	if a.ModuleID != module || !a.Active {
+	if a.ModuleID != module || !a.Active || retiredReportApplication(a.ID) {
 		return fail("BRAND_NOT_ENABLED", 403)
 	}
 	if err := authorizationLookup(tx.First(&opening, "brand_id = ? AND application_id = ?", bid, aid).Error, "BRAND_NOT_ENABLED", 403); err != nil {

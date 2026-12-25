@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -32,6 +33,15 @@ func stderrCode(err error) string {
 		return string(code)
 	}
 	return "OPERATION_FAILED"
+}
+
+// Only the fixed missing-roster result is safe to expose at this command boundary.
+func brandInitializationResult(err error) error {
+	const unavailable = "BRAND_INITIALIZATION_CANDIDATES_UNAVAILABLE"
+	if failure, ok := err.(*core.APIError); ok && failure != nil && failure.Code == unavailable && failure.Status == 503 && failure.Outcome == "NOT_APPLIED" {
+		return startupFailure(unavailable)
+	}
+	return err
 }
 
 var sitSourceRestoreComplete = errors.New("SIT_SOURCE_RESTORED")
@@ -59,7 +69,7 @@ func run(args []string) error {
 	flags.SetOutput(io.Discard)
 	approvedSource := flags.String("sit127-source", "", "Approved full Shanghai SIT build revision")
 	config := flags.String("config", "", "Nonsecret configuration JSON path")
-	command := flags.String("command", "serve", "serve, bee-start, migrate, migrate-review-sessions, cleanup-auth, bootstrap-admin, register-uac-domain-account, uac-domain-account-registration, revoke-uac-domain-account, uac-operator-identity, database-fingerprint, register-ha-contract, renew-ha-contract, inspect-local-files, recover-local-uploads, initialize-brand-master, import-field-dictionary, publish-field-dictionary, migrate-biore-report-rules, publish-biore-report-rules, version")
+	command := flags.String("command", "serve", "serve, bee-start, migrate, migrate-review-sessions, cleanup-auth, bootstrap-admin, register-uac-domain-account, uac-domain-account-registration, revoke-uac-domain-account, uac-operator-identity, database-fingerprint, register-ha-contract, renew-ha-contract, inspect-local-files, recover-local-uploads, initialize-brand-master, import-field-dictionary, publish-field-dictionary, version")
 	listen := flags.String("listen", "127.0.0.1:8000", "HTTP bind IP and port (default loopback)")
 	allowNonLoopback := flags.Bool("allow-non-loopback", false, "Allow an explicitly configured non-loopback listener")
 	employee := flags.String("employee-id", "", "Verified employee identifier")
@@ -72,8 +82,6 @@ func run(args []string) error {
 	dictionaryVersion := flags.String("dictionary-version", "", "Immutable dictionary version")
 	dictionarySource := flags.String("dictionary-source", "", "Local import descriptor JSON")
 	dictionaryActive := flags.String("expected-active-version", "", "Expected active version before the publication")
-	rulesDirectory := flags.String("rules-directory", "", "Local directory with the three approved Bioré report rule files")
-	rulesVersion := flags.String("rules-version", "", "Immutable Bioré report rule version")
 	dryRun := flags.Bool("dry-run", false, "Preview the brand master initialization")
 	execute := flags.Bool("execute", false, "Apply the brand master initialization")
 	expectedDatabase := flags.String("expected-database-fingerprint", "", "Approved target database fingerprint")
@@ -85,25 +93,25 @@ func run(args []string) error {
 		*command = "serve"
 	}
 	dictionaryCommand := *command == "import-field-dictionary" || *command == "publish-field-dictionary"
-	ruleCommand := *command == "migrate-biore-report-rules" || *command == "publish-biore-report-rules"
+	retiredCommand := strings.HasSuffix(*command, "-report-rules") && (strings.HasPrefix(*command, "migrate-") || strings.HasPrefix(*command, "publish-"))
 	reviewSessionMigration := *command == "migrate-review-sessions"
 	if reviewSessionMigration && *expectedDatabase == "" {
 		return errors.New("REVIEW_SESSION_DATABASE_CONFIRMATION_REQUIRED")
 	}
-	if core.BasePlatformDelivery() && (ruleCommand || dictionaryCommand) {
+	if core.BasePlatformDelivery() && (retiredCommand || dictionaryCommand) {
 		return errors.New("BASE_PLATFORM_BUSINESS_COMMAND_FORBIDDEN")
 	}
-	if !ruleCommand && (*rulesDirectory != "" || *rulesVersion != "") {
+	if retiredCommand {
 		return errors.New("COMMAND_INVALID")
 	}
 	if *command == "initialize-brand-master" {
 		if *dryRun == *execute || (*execute && *expectedDatabase == "") {
 			return errors.New("BRAND_INITIALIZATION_MODE_REQUIRED")
 		}
-	} else if *dryRun || *execute || (!dictionaryCommand && !ruleCommand && !reviewSessionMigration && *expectedDatabase != "") {
+	} else if *dryRun || *execute || (!dictionaryCommand && !reviewSessionMigration && *expectedDatabase != "") {
 		return errors.New("COMMAND_INVALID")
 	}
-	if !dictionaryCommand && (*dictionaryVersion != "" || *dictionarySource != "" || (!ruleCommand && *dictionaryActive != "")) {
+	if !dictionaryCommand && (*dictionaryVersion != "" || *dictionarySource != "" || *dictionaryActive != "") {
 		return errors.New("COMMAND_INVALID")
 	}
 	if *command == "version" {
@@ -139,21 +147,6 @@ func run(args []string) error {
 			}
 		}
 		return errors.New("CONFIGURATION_INVALID")
-	}
-	if ruleCommand {
-		if *employee != "" || *name != "" || *issuer != "" || *subject != "" || *registrationID != "" || *domainAccount != "" {
-			return errors.New("COMMAND_INVALID")
-		}
-		var change *core.BioreRuleChange
-		if *command == "publish-biore-report-rules" {
-			if *rulesDirectory == "" || *rulesVersion == "" || *reason == "" {
-				return errors.New("COMMAND_INVALID")
-			}
-			change = &core.BioreRuleChange{Version: *rulesVersion, Directory: *rulesDirectory, ExpectedActive: *dictionaryActive, Reason: *reason}
-		} else if *rulesDirectory != "" || *rulesVersion != "" || *dictionaryActive != "" || *reason != "" {
-			return errors.New("COMMAND_INVALID")
-		}
-		return maintainBioreRules(c, *expectedDatabase, change)
 	}
 	var sourceJobMarker string
 	switch *command {
@@ -340,11 +333,6 @@ func run(args []string) error {
 		if e = core.Migrate(db); e != nil {
 			return errors.New("MIGRATION_FAILED")
 		}
-		if c.AntaImageBrandID != "" {
-			if err := core.MigrateAntaImages(db, c.AntaImageBrandID); err != nil {
-				return errors.New("ANTA_IMAGE_MIGRATION_FAILED")
-			}
-		}
 		if err := core.MigrateEmployeeFeedback(db); err != nil {
 			return errors.New("FEEDBACK_MIGRATION_FAILED")
 		}
@@ -429,7 +417,7 @@ func run(args []string) error {
 				return err
 			}
 		}
-		return err
+		return brandInitializationResult(err)
 	case "cleanup-auth":
 		e = a.CleanupAuth()
 	}
@@ -458,6 +446,9 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 	var workspaceMode string
 	var successor core.Config
 	if bee != nil {
+		if err := bee.validateWorkspaceRequest(false); err != nil {
+			return err
+		}
 		workspaceMode = bee.workspaceMode
 	}
 	if workspaceMode != "" {
@@ -466,17 +457,18 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 			c, successor, err = core.SITPilotWorkspaceProfiles(base)
 		case workspacePortableBridge, workspacePortableActive:
 			c, successor, err = core.SITPortableReviewProfiles(base)
-		case core.FiveScopeBridge, core.FiveScopeActive, core.FiveScopeRestore, core.FiveReleaseBridge, core.FiveReleaseActive, core.FiveReleaseRestore, core.FiveReleaseCompatibleRestore, core.FiveReleasePreviousRestore, core.ANFReviewBridge, core.ANFReviewActive:
-			c, successor, err = core.SITFiveWorkspaceProfiles(base)
-		case core.HCOClosureBridge, core.HCOClosureActive, core.HCOClosureRestore, core.HCOClosureCompatibleRestore:
-			c, successor, err = core.SITHCOClosureProfiles(base)
-		default:
+		case workspaceBridge, workspaceActive:
 			successor, err = core.SITWorkspaceProfile(base)
+		default:
+			return startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID")
 		}
 		if err != nil {
 			return startupFailure("WORKSPACE_ROLLOUT_CONFIG_INVALID")
 		}
-		if workspaceMode == workspaceActive || workspaceMode == workspacePilotActive || workspaceMode == workspacePortableActive || workspaceMode == core.FiveScopeActive || workspaceMode == core.HCOClosureActive || core.IsFiveReleaseMode(workspaceMode) {
+		if err := bee.rejectRetiredToolkitActivation(successor); err != nil {
+			return err
+		}
+		if workspaceMode == workspaceActive || workspaceMode == workspacePilotActive || workspaceMode == workspacePortableActive {
 			c = successor
 		}
 	}
@@ -515,8 +507,7 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 		return startupFailure("SECRET_PROVIDER_UNAVAILABLE")
 	}
 	var successorVault core.SecretStore
-	fiveScopes := workspaceMode == core.FiveScopeBridge || workspaceMode == core.FiveScopeActive || workspaceMode == core.FiveScopeRestore
-	if workspaceMode == workspaceBridge || workspaceMode == workspacePilotBridge || workspaceMode == workspacePortableBridge || fiveScopes {
+	if workspaceMode == workspaceBridge || workspaceMode == workspacePilotBridge || workspaceMode == workspacePortableBridge {
 		successorVault, err = core.NewSecretStore(successor)
 		if err != nil {
 			return startupFailure("WORKSPACE_ROLLOUT_SECRET_PROVIDER_UNAVAILABLE")
@@ -549,11 +540,6 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 			// below must verify the exact approved legacy or successor contract.
 		}
 	}
-	if workspaceMode == workspaceActive || workspaceMode == workspacePilotActive || workspaceMode == workspacePortableActive {
-		if err := bee.activateWorkspace(ctx, base, successor, db, vault); err != nil {
-			return err
-		}
-	}
 	if bee != nil {
 		if err := bee.applyWorkstationSchema(ctx, c, db); err != nil {
 			return err
@@ -567,51 +553,12 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 		a, err = core.NewSITPilotWorkspaceBridge(base, successor, db.WithContext(ctx), vault, successorVault, nil)
 	case workspacePortableBridge:
 		a, err = core.NewSITPortableReviewBridge(base, successor, db.WithContext(ctx), vault, successorVault, nil)
-	case core.FiveScopeBridge, core.FiveScopeActive, core.FiveScopeRestore:
-		if workspaceMode != core.FiveScopeBridge {
-			if err := bee.switchFiveScopes(ctx, base, successor, db, successorVault); err != nil {
-				return err
-			}
-		}
-		if workspaceMode == core.FiveScopeActive && bee.workspaceActivation == "" {
-			a, workspaceMode, err = core.NewSITFiveActiveOrReleaseBridge(base, successor, db.WithContext(ctx), successorVault, nil)
-		} else if workspaceMode == core.FiveScopeActive {
-			a, err = core.NewSITFiveReleaseApp(base, successor, db.WithContext(ctx), successorVault, core.FiveReleaseActive, nil)
-		} else {
-			a, err = core.NewSITFiveWorkspaceApp(base, successor, db.WithContext(ctx), successorVault, workspaceMode, nil)
-		}
-	case core.FiveReleaseBridge, core.FiveReleaseActive, core.FiveReleaseRestore, core.FiveReleaseCompatibleRestore, core.FiveReleasePreviousRestore, core.ANFReviewBridge, core.ANFReviewActive:
-		if workspaceMode != core.FiveReleaseBridge && workspaceMode != core.ANFReviewBridge {
-			if err := bee.switchFiveScopes(ctx, base, successor, db, vault); err != nil {
-				return err
-			}
-		}
-		if workspaceMode == core.FiveReleaseActive && bee.workspaceActivation == "" {
-			a, workspaceMode, err = core.NewSITFiveReleaseActiveOrBridge(base, successor, db.WithContext(ctx), vault, nil)
-		} else {
-			a, err = core.NewSITFiveReleaseApp(base, successor, db.WithContext(ctx), vault, workspaceMode, nil)
-		}
-	case core.HCOClosureBridge, core.HCOClosureActive, core.HCOClosureRestore, core.HCOClosureCompatibleRestore:
-		if workspaceMode != core.HCOClosureBridge {
-			if err := bee.switchFiveScopes(ctx, base, successor, db, vault); err != nil {
-				return err
-			}
-		}
-		a, err = core.NewSITHCOClosureApp(base, db.WithContext(ctx), vault, workspaceMode, nil)
-		if err != nil {
-			return startupFailure(core.HCOClosureStartupCode(err))
-		}
 	default:
 		a, err = core.NewApp(c, db.WithContext(ctx), vault, nil)
 	}
 	if err != nil {
 		logs.emit(logging.Error, logging.StartupFailed, "")
 		return startupFailure("APPLICATION_CONFIGURATION_INVALID")
-	}
-	if workspaceMode == workspacePortableBridge {
-		if err := bee.stagePortableToolkits(ctx, base, successor, db, vault, successorVault); err != nil {
-			return err
-		}
 	}
 	a.OnCredentialCleanupFailure = func(requestID string) {
 		logs.emit(logging.Error, logging.OperationFailed, requestID)
@@ -627,25 +574,6 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 		})
 	}
 	localUploads := c.EnableLocal && c.Mode != "production"
-	if a.HasAntaImageMaintenance() {
-		go func() {
-			ticker := time.NewTicker(time.Minute)
-			defer ticker.Stop()
-			for {
-				sweep, cancel := context.WithTimeout(ctx, 30*time.Second)
-				err := a.MaintainAntaImages(sweep)
-				cancel()
-				if err != nil && ctx.Err() == nil {
-					a.OnMaintenanceFailure(core.MaintenanceFailure{Operation: "anta.image.expire", Failures: 1, Cause: err})
-				}
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-				}
-			}
-		}()
-	}
 	if localUploads {
 		if err := core.ProbeLocalUploadStorage(a.Config); err != nil {
 			logs.emit(logging.Error, logging.DependencyFailed, "")
@@ -773,11 +701,11 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 		return startupFailure("LISTEN_FAILED")
 	}
 	defer listener.Close()
-	closeBAPETLS, err := serveBAPEShopsTLS(a, logs, bee, stop)
+	closeShopsTLS, err := serveShopsTLS(a, logs, bee, stop)
 	if err != nil {
-		return startupFailure("BAPE_SHOPS_TLS_STARTUP_FAILED")
+		return startupFailure("SHOPS_TLS_STARTUP_FAILED")
 	}
-	defer closeBAPETLS()
+	defer closeShopsTLS()
 	done := make(chan struct{})
 	shutdownDone := make(chan struct{})
 	defer func() { close(done); <-shutdownDone }()
@@ -811,32 +739,6 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 			fmt.Fprintln(os.Stdout, "PORTABLE_REVIEW_BRIDGE_READY")
 		case workspacePortableActive:
 			fmt.Fprintln(os.Stdout, "PORTABLE_REVIEW_ACTIVE_READY")
-		case core.FiveScopeBridge:
-			fmt.Fprintln(os.Stdout, "FIVE_SCOPE_BRIDGE_READY")
-		case core.FiveScopeActive:
-			fmt.Fprintln(os.Stdout, "FIVE_SCOPE_ACTIVE_READY")
-		case core.FiveScopeRestore:
-			fmt.Fprintln(os.Stdout, "FIVE_SCOPE_RESTORED_READY")
-		case core.ANFReviewBridge, core.ANFReviewActive:
-			fmt.Fprintln(os.Stdout, "ANF_REVIEW_WORKSPACE_READY", workspaceMode)
-		case core.FiveReleaseBridge:
-			fmt.Fprintln(os.Stdout, "FIVE_RELEASE_BRIDGE_READY")
-		case core.FiveReleaseActive:
-			fmt.Fprintln(os.Stdout, "FIVE_RELEASE_ACTIVE_READY")
-		case core.FiveReleaseRestore:
-			fmt.Fprintln(os.Stdout, "FIVE_RELEASE_RESTORED_READY")
-		case core.FiveReleaseCompatibleRestore:
-			fmt.Fprintln(os.Stdout, "FIVE_RELEASE_COMPATIBLE_RESTORED_READY")
-		case core.FiveReleasePreviousRestore:
-			fmt.Fprintln(os.Stdout, "FIVE_RELEASE_PREVIOUS_RESTORED_READY")
-		case core.HCOClosureBridge:
-			fmt.Fprintln(os.Stdout, "HCO_REVIEW_BRIDGE_READY")
-		case core.HCOClosureActive:
-			fmt.Fprintln(os.Stdout, "HCO_REVIEW_ACTIVE_READY")
-		case core.HCOClosureRestore:
-			fmt.Fprintln(os.Stdout, "HCO_REVIEW_RESTORED_READY")
-		case core.HCOClosureCompatibleRestore:
-			fmt.Fprintln(os.Stdout, "HCO_REVIEW_COMPATIBLE_RESTORED_READY")
 		}
 	}
 	err = s.Serve(listener)

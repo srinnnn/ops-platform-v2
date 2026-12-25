@@ -41,7 +41,7 @@ func workspaceExecutionHTTP(t *testing.T, f p4RegisteredFixture, method, path, k
 
 func servicePrepared(t *testing.T, task string) p4RegisteredFixture {
 	t.Helper()
-	f := newP4RegisteredFixture(t, "columbia")
+	f := newP4RegisteredFixture(t, "workbook")
 	f.send(t, "POST", f.workspacePath(), "", f.workspace, f.source(task), 201)
 	f.prepareOriginal(t, task)
 	return f
@@ -157,7 +157,7 @@ func TestWorkspaceServiceExecutionLifecycleAndScopedArchive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(messages.cards) != 1 || messages.cards[0].title != "Columbia 复查完成" {
+	if len(messages.cards) != 1 || messages.cards[0].title != "Workbook 复查完成" {
 		t.Fatal(messages.cards)
 	}
 	if current["revision"] != completed["revision"] {
@@ -193,7 +193,7 @@ func TestWorkspaceServiceScheduleNameReminderAndExpiry(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(cards.cards) != 1 || cards.cards[0].to != "ou_fixture" || cards.cards[0].title != "Columbia 定时复查即将开始" {
+	if len(cards.cards) != 1 || cards.cards[0].to != "ou_fixture" || cards.cards[0].title != "Workbook 定时复查即将开始" {
 		t.Fatal(cards.cards)
 	}
 	eid := created["execution_id"].(string)
@@ -234,7 +234,7 @@ func TestWorkspaceServiceScheduleNameReminderAndExpiry(t *testing.T) {
 }
 
 func TestRegisteredCaptureSchedulesDispatchExactThreeScopes(t *testing.T) {
-	for _, tool := range []string{"bape", "rapido", "columbia"} {
+	for _, tool := range []string{"export", "coupon", "workbook"} {
 		t.Run(tool, func(t *testing.T) {
 			f := newP4RegisteredFixture(t, tool)
 			task := "scheduled-capture"
@@ -303,7 +303,7 @@ func TestWorkspaceServiceExecutionRejectsCrossScopeAndCapture(t *testing.T) {
 	workspaceExecutionHTTP(t, f, "POST", serviceExecutionPath(f, "wrong-verifier"), "wrong", map[string]any{"expected_revision": 2}, 401, false)
 	f.workspace = original
 	wrong := serviceExecutionPath(f, "wrong-verifier")
-	wrong = "/service-task-workspaces/P4/p4-rapido-review/842552234f8c9496f6c55ba2359ae221/tasks/wrong-verifier/execution"
+	wrong = "/service-task-workspaces/P4/p4-coupon-review/44444444444444444444444444444444/tasks/wrong-verifier/execution"
 	workspaceExecutionHTTP(t, f, "POST", wrong, "scope", map[string]any{"expected_revision": 2}, 403, false)
 }
 

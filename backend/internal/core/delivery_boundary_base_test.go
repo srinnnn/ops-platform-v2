@@ -50,7 +50,7 @@ func TestBaseDeliveryReadinessRequiresFeedbackAndWorkflowTemplateMigrations(t *t
 }
 
 func TestBaseDeliveryRejectsCompanyBusinessRelays(t *testing.T) {
-	for _, path := range []string{"/p1/brand/application/", "/api/core/v1/bape/pilot-shops", "/api/core/v1/bape/price-workspaces/shop/batches", "/api/core/v1/anf-hco-daily/combined-reports"} {
+	for _, path := range []string{"/p1/brand/application/", "/api/core/v1/export/pilot-shops", "/api/core/v1/export/price-workspaces/shop/batches", "/api/core/v1/paired-daily/combined-reports"} {
 		for _, method := range []string{"GET", "POST", "PUT", "PATCH"} {
 			if !blocksHistoricalExecution(httptest.NewRequest(method, path, nil)) {
 				t.Fatalf("allowed %s %s", method, path)
@@ -61,7 +61,31 @@ func TestBaseDeliveryRejectsCompanyBusinessRelays(t *testing.T) {
 
 func TestBaseDeliveryRejectsAuthorizedCompanyBusinessWrites(t *testing.T) {
 	a := testApp(t)
-	for _, path := range []string{"/p3-sort-collections/brand/ticket/request", "/p3-sort-collections/brand/ticket/capture", "/p3-sort-collections/brand/ticket/execution/claim", "/anta/workbench-images/image"} {
+	t.Run("public resource ID overlapping a retired route", func(t *testing.T) {
+		const id = "workbench-images"
+		if err := a.DB.Create(&Employee{ID: id, Name: "fixture", Status: "ACTIVE", Superadmin: true, Revision: 1}).Error; err != nil {
+			t.Fatal(err)
+		}
+		path := "/employees/" + id + "/superadmin"
+		body := map[string]any{"enabled": false, "expected_revision": 1, "reason": "fixture"}
+		mgRequest(t, a, "PUT", path, "user", newID(), body, 403)
+		mgWrite(t, a, "PUT", path, body, 200)
+		var saved Employee
+		if err := a.DB.First(&saved, "id = ?", id).Error; err != nil || saved.Superadmin || saved.Revision != 2 {
+			t.Fatal("administrator could not revoke privilege", err)
+		}
+		for _, route := range []struct{ method, path string }{
+			{"POST", "/employees/workbench-images/grants/grant/revoke"},
+			{"POST", "/files/workbench-images/access-authorizations"},
+			{"PUT", "/brands/workbench-images/applications/fixture"},
+		} {
+			req := httptest.NewRequest(route.method, "/api/core/v1"+route.path, nil)
+			if _, pattern := a.Mux.Handler(req); pattern == "" || blocksHistoricalExecution(req) {
+				t.Errorf("public route incorrectly closed: %s %s", route.method, route.path)
+			}
+		}
+	})
+	for _, path := range []string{"/p3-sort-collections/brand/ticket/request", "/p3-sort-collections/brand/ticket/capture", "/p3-sort-collections/brand/ticket/execution/claim", "/fixture/workbench-images/image"} {
 		for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
 			mgRequest(t, a, method, path, "admin", "fixture", map[string]any{}, 503)
 		}
@@ -72,7 +96,7 @@ func TestBaseDeliveryRejectsAuthorizedCompanyBusinessWrites(t *testing.T) {
 	for _, path := range []string{"/api/core/v1/brand-toolkits/brand", "/api/core/v1/application-toolkits/brand/app", "/api/core/v1/service-task-workspaces/P1/app/brand/tasks/task/report-rules"} {
 		mgRequest(t, a, "GET", strings.TrimPrefix(path, "/api/core/v1"), "admin", "", nil, 503)
 	}
-	for _, path := range []string{"/api/core/v1/p3-sort-collections/brand/ticket", "/api/core/v1/anta/workbench-images/image/content"} {
+	for _, path := range []string{"/api/core/v1/p3-sort-collections/brand/ticket", "/api/core/v1/fixture/workbench-images/image/content"} {
 		if blocksHistoricalExecution(httptest.NewRequest("GET", path, nil)) {
 			t.Fatalf("historical read blocked: %s", path)
 		}

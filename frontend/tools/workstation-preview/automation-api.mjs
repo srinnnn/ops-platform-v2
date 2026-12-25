@@ -4,8 +4,8 @@ import {createAutomationEngine} from './automation-engine.mjs';
 import {createPlanReminders} from './plan-reminders.mjs';
 import {searchPreviewAssets} from './asset-preview.mjs';
 
-const target={brand:'demo-anta',application:'demo-anta-assets',action:'asset.search'};
-const publicTemplate={id:'anta-search',name:'按货号查询安踏素材',shared:true,skus:['DEMO-01']};
+const target={brand:'demo-assets',application:'demo-assets-search',action:'asset.search'};
+const publicTemplate={id:'sample-search',name:'按货号查询示例素材',shared:true,skus:['DEMO-01']};
 const invalid=(status,message)=>Object.assign(new Error(message),{status});
 function skuList(values){
   if(!Array.isArray(values)||!values.length||values.length>50||!values.every(x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(x)))throw invalid(422,'请填写一至五十个有效货号。');

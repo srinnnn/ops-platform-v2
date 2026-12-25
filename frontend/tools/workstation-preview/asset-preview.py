@@ -25,14 +25,14 @@ def find(sku):
                 ("schema_version", "2"), ("metric", "cosine_normalized"), ("dimension", "2"),
             ])
             for index, (product, view) in enumerate([("DEMO-01", "FRONT"), ("DEMO-01", "SIDE"), ("DEMO-02", "FRONT")]):
-                filename = f"ANTA_{product}_{view}.jpg"
-                metadata = {"brand_code": "ANTA", "product_id": product, "view": view}
+                filename = f"SAMPLE_{product}_{view}.jpg"
+                metadata = {"brand_code": "SAMPLE", "product_id": product, "view": view}
                 vector = np.array([1, 0] if view == "FRONT" else [0, 1], dtype=np.float32)
                 conn.execute("INSERT INTO images VALUES (?, ?, ?, ?, ?)", (
                     filename, str(index), hashlib.sha256(filename.encode()).hexdigest(),
                     json.dumps(metadata), vector.tobytes(),
                 ))
-        rows = search(database, np.array([1, 0]), {"brand_code": "ANTA", "product_id": sku}, 20)
+        rows = search(database, np.array([1, 0]), {"brand_code": "SAMPLE", "product_id": sku}, 20)
         return {"query": sku, "results": rows}
 
 

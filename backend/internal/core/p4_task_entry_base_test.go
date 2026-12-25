@@ -5,12 +5,12 @@ package core
 import "testing"
 
 func TestRegisteredP4TaskEntryRequiresCurrentEnrollmentAndActions(t *testing.T) {
-	for _, tool := range []string{"bape", "rapido", "columbia", "rituals"} {
+	for _, tool := range []string{"export", "coupon", "workbook", "document"} {
 		t.Run(tool, func(t *testing.T) {
 			f := newP4RegisteredFixture(t, tool)
 			entry := "P4_COLLECTOR_REVIEW"
-			if tool == "rituals" {
-				entry = "RITUALS_REVIEW"
+			if tool == "document" {
+				entry = "DOCUMENT_REVIEW"
 			}
 			path := "/me/workbench-task-entry?brand_id=" + f.brand + "&application_id=" + f.app
 			check := func(entry, reason string) {

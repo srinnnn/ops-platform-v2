@@ -141,7 +141,7 @@ func (a *App) refreshEmployeeDevice(w http.ResponseWriter, r *http.Request) {
 		if !enabled {
 			return deny
 		}
-		if _, err := a.activeReviewDevice(tx, b, false); err != nil {
+		if _, err := a.boundDeviceResource(tx, b); err != nil {
 			return err
 		}
 		expires = earliestReviewSessionTime(now().Add(deviceAccessTTL), b.ExpiresAt).UTC().Truncate(time.Second)

@@ -126,8 +126,8 @@ func (r lifecycleRun) assertOwnership(t *testing.T, owner, state string) {
 }
 
 func TestDispatchLifecycle(t *testing.T) {
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
-		t.Run(map[string]string{anfToolkitBrand: "AF", hcoToolkitBrand: "HCO"}[brand], func(t *testing.T) {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
+		t.Run(map[string]string{"11111111111111111111111111111111": "PRIMARY", "22222222222222222222222222222222": "PARTNER"}[brand], func(t *testing.T) {
 			t.Run("RestartQueued", func(t *testing.T) {
 				c, id := dispatchQueued(t, brand)
 				before := dispatchRead(t, c, id)
@@ -188,7 +188,7 @@ func TestDispatchLifecycle(t *testing.T) {
 				output := archiveTestRequest(t, c.a, "PUT", "/service-file-uploads/"+newID(), token, strings.NewReader("out"), map[string]string{"Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=fixture.zip", "X-File-Role": "result", "X-File-SHA256": textHash("out"), "X-File-Size": "3"}, 201)
 				ex := dispatchRead(t, c, id)
 				proof := reviewClosureProof{
-					BrandID: brand, ApplicationID: anfHcoToolkitApp, ExecutionID: id,
+					BrandID: brand, ApplicationID: "p4-paired-review", ExecutionID: id,
 					ResourceID: ex.ResourceID, Generation: 1, LeaseID: ex.LeaseID, Fence: ex.Fence,
 					ResultID: "dispatch-result", ResultSHA256: textHash("result"),
 					OutputFileID: output["file_id"].(string), OutputSHA256: output["sha256"].(string),

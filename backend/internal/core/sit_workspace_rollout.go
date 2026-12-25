@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"reflect"
+	"strings"
 
 	"gorm.io/gorm"
 )
@@ -42,10 +43,15 @@ func SITWorkspaceProfile(base Config) (Config, error) {
 	next.HA = &ha
 	provider := *base.SecretProvider
 	provider.Bindings = maps.Clone(provider.Bindings)
+	legacy, ok := reviewProfiles["legacy"]
+	if !ok {
+		return Config{}, errors.New("WORKSPACE_ROLLOUT_PROFILE_INVALID")
+	}
+	prefix := "bee-" + strings.ToLower(legacy.Code) + "-"
 	for ref, name := range map[string]string{
-		"bee-biore-task-v1":               "OPS_CORE_SHARED_TASK_KEY_V1",
-		"bee-biore-verifier-v1":           string(beeWorkloadVerifierRole),
-		"bee-biore-workspace-verifier-v1": string(beeWorkspaceVerifierRole),
+		prefix + "task-v1":               "OPS_CORE_SHARED_TASK_KEY_V1",
+		prefix + "verifier-v1":           string(beeWorkloadVerifierRole),
+		prefix + "workspace-verifier-v1": "OPS_CORE_P4_" + legacy.Code + "_WORKSPACE_SECRET_SHA256",
 	} {
 		if _, exists := provider.Bindings[ref]; exists {
 			return Config{}, errors.New("WORKSPACE_ROLLOUT_PROFILE_INVALID")
@@ -54,8 +60,8 @@ func SITWorkspaceProfile(base Config) (Config, error) {
 	}
 	next.SecretProvider = &provider
 	next.SharedWorkload = &SharedWorkloadConfig{
-		ServiceID: "ops-business-shared-sit", SigningKeyRef: "bee-biore-task-v1",
-		VerifierRef: "bee-biore-verifier-v1", WorkspaceVerifierRef: "bee-biore-workspace-verifier-v1",
+		ServiceID: "ops-business-shared-sit", SigningKeyRef: prefix + "task-v1",
+		VerifierRef: prefix + "verifier-v1", WorkspaceVerifierRef: prefix + "workspace-verifier-v1",
 	}
 	if err := next.Validate(); err != nil {
 		return Config{}, err

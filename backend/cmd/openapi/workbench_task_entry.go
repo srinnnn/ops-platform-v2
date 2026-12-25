@@ -14,7 +14,7 @@ func workbenchTaskEntryOperation(op, responses map[string]any, params []any) {
 		"properties": map[string]any{
 			"brand_id": id, "application_id": id,
 			"module_id": map[string]any{"type": "string", "enum": []string{"P1", "P2", "P3", "P4"}},
-			"entry":     map[string]any{"type": "string", "enum": []string{"", "BIORE_REVIEW", "PLATFORM_VALIDATION", "ANF_HCO_REVIEW", "P4_COLLECTOR_REVIEW", "RITUALS_REVIEW"}},
+			"entry":     map[string]any{"type": "string", "enum": []string{"", "PLATFORM_VALIDATION", "P4_COLLECTOR_REVIEW"}},
 			"reason":    map[string]any{"type": "string", "enum": []string{"AVAILABLE", "NOT_RELEASED", "NO_EXECUTE_PERMISSION", "DEPENDENCY_UNAVAILABLE"}},
 		},
 	}

@@ -24,14 +24,14 @@ func reviewNotifyFixture(t *testing.T, brand string) *App {
 	t.Helper()
 	a := seedNotificationFixture(t, reviewCollectionFixture(t))
 	a.Config.PublicOrigin = "https://" + shanghaiPortalHost
-	a.Config.SharedWorkload.ReviewPilots = []ReviewPilotScope{{BrandID: brand, ApplicationID: anfHcoToolkitApp}}
+	a.Config.SharedWorkload.ReviewPilots = []ReviewPilotScope{{BrandID: brand, ApplicationID: "p4-paired-review"}}
 	addSelfTarget(t, a, peerBinding)
 	for _, v := range []any{
 		&BrandMembership{EmployeeID: "target", BrandID: brand, Active: true, Confirmed: true, Epoch: 1, Revision: 1},
 		&ModuleMembership{EmployeeID: "target", BrandID: brand, ModuleID: "P4", Active: true, Confirmed: true, Epoch: 1, Revision: 1},
-		&Grant{ID: "target-access", EmployeeID: "target", BrandID: brand, Epoch: 1, ModuleID: "P4", ApplicationID: anfHcoToolkitApp, Actions: []string{"view"}, StartsAt: syntheticGrantStart(), Status: "ACTIVE", Revision: 1},
-		&Grant{ID: "owner-exec", EmployeeID: "user", BrandID: brand, Epoch: 1, ModuleID: "P4", ApplicationID: anfHcoToolkitApp, Actions: []string{"execute"}, StartsAt: syntheticGrantStart(), Status: "ACTIVE", Revision: 1},
-		&Execution{ID: "review-ex", EmployeeID: "user", BrandID: brand, Envelope: map[string]any{"application_id": anfHcoToolkitApp, "task_id": "review-task"}, SourceApplication: "ops-p4-review", State: "RUNNING", ExpiresAt: now().Add(time.Hour)},
+		&Grant{ID: "target-access", EmployeeID: "target", BrandID: brand, Epoch: 1, ModuleID: "P4", ApplicationID: "p4-paired-review", Actions: []string{"view"}, StartsAt: syntheticGrantStart(), Status: "ACTIVE", Revision: 1},
+		&Grant{ID: "owner-exec", EmployeeID: "user", BrandID: brand, Epoch: 1, ModuleID: "P4", ApplicationID: "p4-paired-review", Actions: []string{"execute"}, StartsAt: syntheticGrantStart(), Status: "ACTIVE", Revision: 1},
+		&Execution{ID: "review-ex", EmployeeID: "user", BrandID: brand, Envelope: map[string]any{"application_id": "p4-paired-review", "task_id": "review-task"}, SourceApplication: "ops-p4-review", State: "RUNNING", ExpiresAt: now().Add(time.Hour)},
 	} {
 		if err := a.DB.Create(v).Error; err != nil {
 			t.Fatal(err)
@@ -45,14 +45,14 @@ func reviewNotifyFixture(t *testing.T, brand string) *App {
 }
 func finishReviewNotify(t *testing.T, a *App, brand string) {
 	t.Helper()
-	if err := a.DB.Create(&FileRecord{ID: "sensitive-id", BrandID: brand, ModuleID: "P4", ApplicationID: anfHcoToolkitApp, TaskID: "review-task", CreatedBy: "user", StorageKey: "synthetic", LineageID: "synthetic", Version: 1}).Error; err != nil {
+	if err := a.DB.Create(&FileRecord{ID: "sensitive-id", BrandID: brand, ModuleID: "P4", ApplicationID: "p4-paired-review", TaskID: "review-task", CreatedBy: "user", StorageKey: "synthetic", LineageID: "synthetic", Version: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile("testdata/af_hco_review_result_pass_v1.json")
+	raw, err := os.ReadFile("testdata/public_review_result_pass_v1.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	summary, err := json.Marshal(map[string]any{"task_id": "review-task", "brand_id": brand, "application_id": anfHcoToolkitApp, "employee_id": "user", "execution_id": "review-ex", "state": "COMPLETED", "review_outcome": "PASS", "review_result": json.RawMessage(raw), "file_archive": map[string]any{"state": "VERIFIED", "inputs": map[string]any{"state": "VERIFIED"}, "output": map[string]any{"state": "VERIFIED", "files": []any{map[string]any{"file_id": "sensitive-id"}}}}})
+	summary, err := json.Marshal(map[string]any{"task_id": "review-task", "brand_id": brand, "application_id": "p4-paired-review", "employee_id": "user", "execution_id": "review-ex", "state": "COMPLETED", "review_outcome": "PASS", "review_result": json.RawMessage(raw), "file_archive": map[string]any{"state": "VERIFIED", "inputs": map[string]any{"state": "VERIFIED"}, "output": map[string]any{"state": "VERIFIED", "files": []any{map[string]any{"file_id": "sensitive-id"}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,9 +64,9 @@ func finishReviewNotify(t *testing.T, a *App, brand string) {
 	}
 }
 func TestTaskNotificationReviewFanout(t *testing.T) {
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		a := reviewNotifyFixture(t, brand)
-		path := "/me/task-notification-employees?brand_id=" + brand + "&application_id=" + anfHcoToolkitApp + "&q=目标"
+		path := "/me/task-notification-employees?brand_id=" + brand + "&application_id=" + "p4-paired-review" + "&q=目标"
 		_, res := requestIDCall(t, a, "GET", path, "user", "", nil, 200)
 		if len(res["items"].([]any)) != 1 {
 			t.Fatal(res)
@@ -100,7 +100,7 @@ func TestTaskNotificationReviewFanout(t *testing.T) {
 	}
 }
 func TestTaskNotificationReviewRevocation(t *testing.T) {
-	a := reviewNotifyFixture(t, anfToolkitBrand)
+	a := reviewNotifyFixture(t, "11111111111111111111111111111111")
 	input := taskNotificationInput{RecipientID: immediateNotificationRecipient, AdditionalRecipientIDs: []string{immediateNotificationRecipient}, IncludeResult: true}
 	requestIDCall(t, a, "POST", reviewNotifyPath, "user", "", input, 422)
 	input.AdditionalRecipientIDs = []string{peerBinding}
@@ -108,7 +108,7 @@ func TestTaskNotificationReviewRevocation(t *testing.T) {
 	if err := a.DB.Model(&Grant{}).Where("id = ?", "target-access").Update("status", "REVOKED").Error; err != nil {
 		t.Fatal(err)
 	}
-	_, res := requestIDCall(t, a, "GET", "/me/task-notification-employees?brand_id="+anfToolkitBrand+"&application_id="+anfHcoToolkitApp+"&q=目标", "user", "", nil, 200)
+	_, res := requestIDCall(t, a, "GET", "/me/task-notification-employees?brand_id="+"11111111111111111111111111111111"+"&application_id="+"p4-paired-review"+"&q=目标", "user", "", nil, 200)
 	if len(res["items"].([]any)) != 0 {
 		t.Fatal(res)
 	}
@@ -116,7 +116,7 @@ func TestTaskNotificationReviewRevocation(t *testing.T) {
 	if err := a.RunTaskNotificationPass(context.Background(), messages); err != nil {
 		t.Fatal(err)
 	}
-	finishReviewNotify(t, a, anfToolkitBrand)
+	finishReviewNotify(t, a, "11111111111111111111111111111111")
 	if err := a.RunTaskNotificationPass(context.Background(), messages); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestTaskNotificationReviewRevocation(t *testing.T) {
 func TestTaskNotificationReviewResultGuards(t *testing.T) {
 	for _, tc := range []string{"no-opt-in", "cancel", "late-closure", "mismatch", "untrusted-origin", "unknown", "failed-execution", "expired-unconfirmed", "failed-check", "missing-file", "too-many", "not-allowed", "scheduled"} {
 		t.Run(tc, func(t *testing.T) {
-			a := reviewNotifyFixture(t, hcoToolkitBrand)
+			a := reviewNotifyFixture(t, "22222222222222222222222222222222")
 			input := taskNotificationInput{RecipientID: immediateNotificationRecipient, IncludeResult: tc != "no-opt-in"}
 			if tc == "too-many" {
 				input.AdditionalRecipientIDs = make([]string, 20)
@@ -151,7 +151,7 @@ func TestTaskNotificationReviewResultGuards(t *testing.T) {
 			if tc == "cancel" {
 				requestIDCall(t, a, "POST", reviewNotifyPath+"/cancellations", "user", "", map[string]any{}, 200)
 			}
-			finishReviewNotify(t, a, hcoToolkitBrand)
+			finishReviewNotify(t, a, "22222222222222222222222222222222")
 			must := func(err error) {
 				if err != nil {
 					t.Fatal(err)
@@ -178,7 +178,7 @@ func TestTaskNotificationReviewResultGuards(t *testing.T) {
 				must(a.DB.Take(&row, "task_id = ?", "review-task").Error)
 				var summary map[string]any
 				must(json.Unmarshal([]byte(row.Summary), &summary))
-				raw, err := os.ReadFile("testdata/af_hco_review_result_v1.json")
+				raw, err := os.ReadFile("testdata/public_review_result_v1.json")
 				must(err)
 				summary["review_result"] = json.RawMessage(raw)
 				summary["review_outcome"] = "FAIL"
@@ -225,11 +225,11 @@ func TestTaskNotificationReviewResultGuards(t *testing.T) {
 	}
 }
 func TestTaskNotificationReviewReadRetry(t *testing.T) {
-	a := reviewNotifyFixture(t, anfToolkitBrand)
+	a := reviewNotifyFixture(t, "11111111111111111111111111111111")
 	requestIDCall(t, a, "POST", reviewNotifyPath, "user", "", taskNotificationInput{RecipientID: immediateNotificationRecipient, IncludeResult: true}, 200)
-	finishReviewNotify(t, a, anfToolkitBrand)
+	finishReviewNotify(t, a, "11111111111111111111111111111111")
 	requestIDCall(t, a, "POST", "/me/executions/ne/notifications", "user", "", taskNotificationInput{RecipientID: immediateNotificationRecipient}, 200)
-	key := taskWorkspaceScopeKey{"P4", anfHcoToolkitApp, anfToolkitBrand}
+	key := taskWorkspaceScopeKey{"P4", "p4-paired-review", "11111111111111111111111111111111"}
 	grant := a.taskWorkspaceGrants[key]
 	delete(a.taskWorkspaceGrants, key)
 	m := reviewMessages{}
@@ -255,9 +255,9 @@ func TestTaskNotificationReviewReadRetry(t *testing.T) {
 	}
 }
 func TestTaskNotificationReviewUnknownNeverReplays(t *testing.T) {
-	a := reviewNotifyFixture(t, anfToolkitBrand)
+	a := reviewNotifyFixture(t, "11111111111111111111111111111111")
 	requestIDCall(t, a, "POST", reviewNotifyPath, "user", "", taskNotificationInput{RecipientID: immediateNotificationRecipient, IncludeResult: true}, 200)
-	finishReviewNotify(t, a, anfToolkitBrand)
+	finishReviewNotify(t, a, "11111111111111111111111111111111")
 	sender := &notificationTestSender{result: feishu.Result{Status: feishu.Unknown}}
 	for i := 0; i < 2; i++ {
 		if err := a.RunTaskNotificationPass(context.Background(), sender); err != nil {

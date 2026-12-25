@@ -4,8 +4,6 @@ import os
 
 from starlette.responses import JSONResponse
 
-from p3.api import configured_authorizer
-from p3.asgi import create_asgi_application
 from p4.cli import main as run_p1_p4
 
 
@@ -18,6 +16,9 @@ def compose_listener(p1_p4):
         raise ValueError("OPS_FUNCTIONS_P3_PREVIEW must be 0 or 1")
     preview = None
     if enabled == "1":
+        from p3.api import configured_authorizer
+        from p3.asgi import create_asgi_application
+
         authorizer = configured_authorizer()
         if authorizer is None:
             raise ValueError("Enable the P3 preview with both OPS_P3_CORE_ORIGIN and OPS_P3_PUBLIC_ORIGIN")

@@ -4,6 +4,7 @@
 !Dockerfile.base
 !.dockerignore
 !deploy/
+deploy/**
 !deploy/nginx.conf
 !deploy/core-sit.location
 !deploy/core-base.location
@@ -11,5 +12,13 @@
 !deploy/ops-portal-base
 !deploy/portal-sit-sudoers
 !frontend/
+frontend/**
 !frontend/dist/
 !frontend/dist/**
+frontend/dist/assets/employee-client/
+frontend/dist/**/*.exe
+frontend/dist/**/*.msi
+frontend/dist/**/*.xlsx
+frontend/dist/**/*.xlsm
+frontend/dist/**/*.zip
+!frontend/dist/assets/review-extension/Review-SIT-*.zip

@@ -9,10 +9,13 @@ import (
 	"gorm.io/gorm"
 )
 
-const chromeCouponScope = "chrome_rapido_coupon"
+const chromeCouponScope = "chrome_coupon"
 
 func couponScope(brand, app string) bool {
-	return brand == rapidoSITBrand && app == rapidoSITApplication
+	if brand == "" || app == "" {
+		return false
+	}
+	return brand == reviewProfiles["coupon"].BrandID && app == reviewProfiles["coupon"].ApplicationID
 }
 
 type chromeCouponDocument struct {
@@ -57,7 +60,7 @@ type chromeCouponDocument struct {
 
 // Only a fresh immediate coupon submission is eligible. The original employee,
 // shop, one-use resource and lease must still match after collection.
-func validateCouponDispatch(payload workspaceJSON, ex Execution, in *reviewStart) error {
+func (a *App) validateCouponDispatch(payload workspaceJSON, ex Execution, in *reviewStart) error {
 	var doc chromeCouponDocument
 	denied := fail("PERMISSION_DENIED", 403)
 	if json.Unmarshal([]byte(payload), &doc) != nil {
@@ -65,10 +68,10 @@ func validateCouponDispatch(payload workspaceJSON, ex Execution, in *reviewStart
 	}
 	t := doc.Task
 	issued, err := time.Parse(time.RFC3339Nano, t.IssuedAt)
-	shop, tool := registeredPilotShop(ex.BrandID, rapidoSITApplication)
-	if t.ExportConfirmed || !ritualsTaskID.MatchString(t.TaskID) || t.Brand != "RAPIDO" || t.BrandID != ex.BrandID ||
-		t.ApplicationID != rapidoSITApplication || t.Operation != "coupon" || t.Tool != tool || t.ShopID != shop ||
-		t.Identity.Shop.Scope != shop || t.Identity.Subject == "" || t.Identity.Shop.Code == "" || t.Identity.Shop.ID == "" || t.Identity.Shop.Name == "" ||
+	entry := a.registeredPilot(ex.BrandID, reviewProfiles["coupon"].ApplicationID)
+	if t.ExportConfirmed || !documentTaskID.MatchString(t.TaskID) || t.Brand != reviewProfiles["coupon"].Code || t.BrandID != ex.BrandID ||
+		t.ApplicationID != reviewProfiles["coupon"].ApplicationID || t.Operation != "coupon" || !entry.matches(t.ShopID, t.Tool, t.Operation) || ex.AccountRef != digest([]string{ex.BrandID, entry.ShopID}) ||
+		t.Identity.Shop.Scope != entry.ShopID || t.Identity.Subject == "" || t.Identity.Shop.Code == "" || t.Identity.Shop.ID == "" || t.Identity.Shop.Name == "" ||
 		len(t.Parameters.IDs) == 0 || t.Version != reviewCollectionVersion || t.EmployeeID != ex.EmployeeID ||
 		t.TaskID != mapString(ex.Envelope, "task_id") || !t.Submission.Attempted || t.Submission.Key != t.TaskID ||
 		t.Submission.Due != nil || err != nil || issued.After(now()) || t.IssuedAt != mapString(ex.Envelope, "issued_at") ||
@@ -101,11 +104,11 @@ func guardCouponTransition(previous, next workspaceJSON) error {
 
 // The initial capture archive and earlier human revisions cannot close this
 // assignment. The reverse file receipt is independently checked by Core.
-func verifyCouponStopWorkspace(tx *gorm.DB, ex Execution, proof reviewClosureProof, in reviewStart, scope workspaceScope, row serviceTaskWorkspace) error {
+func (a *App) verifyCouponStopWorkspace(tx *gorm.DB, ex Execution, proof reviewClosureProof, in reviewStart, scope workspaceScope, row serviceTaskWorkspace) error {
 	var doc chromeCouponDocument
 	var summary reviewCollectionPublic
 	mismatch := fail("REVIEW_CLOSURE_RESULT_MISMATCH", 409)
-	if row.EmployeeID != ex.EmployeeID || validateChromeDispatch(row.Payload, ex, &in) != nil ||
+	if row.EmployeeID != ex.EmployeeID || a.validateChromeDispatch(row.Payload, ex, &in) != nil ||
 		json.Unmarshal([]byte(row.Payload), &doc) != nil || json.Unmarshal([]byte(row.Summary), &summary) != nil ||
 		!registeredPilotOriginal(tx, scope, row) {
 		return mismatch

@@ -28,7 +28,7 @@ task、execution、workspace、schedule 等名称不构成业务代码判定依�
 <a id="functions"></a>
 ## 3. 历史业务隔离
 
-历史 P1–P4、ANF/HCO、BAPE、碧柔、Rituals、Columbia、Rapido 等执行服务默认 OFFLINE / NOT_RELEASED；源码、配置、测试、迁移和历史数据保留。`functions/`、`frontend/modules/` 中的代码需逐项看依赖，不能按目录整体删除，也不能因源码存在自动打包或开放。
+历史 P1–P4 和[原专项执行服务](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/governance/zh-CN/foundation-boundary.md)默认 OFFLINE / NOT_RELEASED。保留源码、配置、测试、迁移和历史数据。逐项核实 `functions/` 与 `frontend/modules/` 内的依赖，禁止按目录整体删除或自动打包开放。
 
 每次发布分别验证工作站入口、深链、直接 API、服务身份、队列领取、自动派发和定时触发器。基础平台必须在业务 Functions 不启动时正常工作。旧接口的拒绝状态按当前契约验证，不强求统一成某个 HTTP 状态码。物理实例、定时任务是否停止需要独立环境证据，不能从 Portal 隐藏入口推断。
 

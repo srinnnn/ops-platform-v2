@@ -256,14 +256,14 @@ SIT 首管预登记复用现有的 `bootstrap_gates`、`employees`、`uac_domain
 
 P4 文件、持久化上传意图、操作回执和审计复用 `file_records`、`file_upload_intents`、`idempotency_records` 和 `audit_events`。回执的作用域为服务身份与操作 ID，并携带任务、品牌、应用、文件角色和摘要。重复操作使用同一回执；数据库提交结果未知时保留上传意图供同根恢复。任务汇总通过业务接口实时读快照。
 
-## BIORE_WEB_REVIEW_V1
+## 0010 服务任务绑定
 
 可选迁移 `0010_service_task_bindings` 在显式 migrate 命令下创建 service_task_bindings。工作负载与任务 ID 生成稳定主键，行中保存 P4 登记的员工、完整授权范围、绑定修订、到期时间、撤销状态与可选 execution_id。首次确认、续授权、撤销及配套审计使用一个事务。自动创建服务端组件时不会运行 DDL。
 
 基础版启用历史复查读取时，启动检查复用 `0010_service_task_bindings` 登记及表结构。员工请求只查询既有记录，适用原任务绑定的到期和撤销状态。
 ## 品牌工具集的审计
 
-碧柔安装包清单和 ZIP 保存于 Core 共享 NAS。下载在既有 `audit_events` 表记录 `file.download`，详情包含组件 ID、版本及 SHA-256。工具下载沿用现有表结构。
+工具集安装包清单和 ZIP 保存于 Core 共享 NAS。下载在既有 `audit_events` 表记录 `file.download`，详情包含组件 ID、版本及 SHA-256。工具下载沿用现有表结构。
 
 ## 0011 任务工作区
 
@@ -273,18 +273,11 @@ P4 文件、持久化上传意图、操作回执和审计复用 `file_records`�
 
 首批新增工作区范围复用同一张表和现有索引。范围授权与凭据摘要由部署配置和 HA 契约管理。启用试点范围时沿用已登记的 0011。
 
-<a id="rapido-platform"></a>
-### RAPIDO 中台候选
-
-常规促销沿用 0011 工作区和现有审计表。按服务范围、店铺、P3 应用及员工隔离，目录再按模块区分。每场一份可替换草稿，确认版按场次和版本追加，保留摘要、规范化标准、确认人和时间。读取任务另按任务编号保存，完成时记录活动列表或复查报告。原始网页、商家登录凭据及 Excel 原件不写入促销工作区。
-
-优惠券沿用原任务与文件归档。浏览器接单后固定原券集合、设备和采集摘要。保留初始采集及每次人工复核文件，核实最新修订后才可确认停止。回退须保留这些绑定和历史，不能清表或覆盖旧版。无新增表或迁移。
-
 ### 上海 SIT 工作区滚动迁移
 
-Core 的受控 Bee 工作区切换在 PostgreSQL 事务内创建 0010 和 0011 的增量表、登记账本并更新同一 HA 契约。先用同一镜像发布过渡副本。过渡副本根据配置和受控凭据计算本次唯一后继登记，启用后继续服务原有功能。普通启动沿用确切的配置和登记校验。实际发布顺序见 [Bee 滚动启用上海 SIT 工作区](DEVELOPMENT.md#bee-滚动启用上海-sit-工作区)。
+下述滚动迁移仅用于核查旧部署。Core 的受控 Bee 工作区切换在 PostgreSQL 事务内创建 0010 和 0011 的增量表、登记账本并更新同一 HA 契约。先用同一镜像发布过渡副本。过渡副本根据配置和受控凭据计算本次唯一后继登记，启用后继续服务原有功能。普通启动沿用确切的配置和登记校验。实际发布顺序见 [Bee 滚动启用上海 SIT 工作区](DEVELOPMENT.md#bee-滚动启用上海-sit-工作区)。
 
-ADR-023 首批试点的续登记要求任务绑定和工作区两项迁移均已登记且结构完整。启用事务持有同一个 PostgreSQL 迁移锁，对照完整旧契约后发布 BAPE 工具包，原子更新 `ha_contracts.source_version`、`config_digest`，并记录新旧源码版本。再次启用核对已登记的后继契约和工作区结构。恢复流程见 [Bee 滚动启用 ADR-023 首批试点](DEVELOPMENT.md#bee-滚动启用-adr-023-首批试点)。
+旧版续登记要求任务绑定和工作区两项迁移均已登记且结构完整。启用事务使用同一 PostgreSQL 迁移锁，核对旧契约后原子更新 `ha_contracts.source_version`、`config_digest`，记录新旧源码版本。重复请求须核对后继契约和表结构。[原工作区与迁移记录](https://github.com/srinnnn/ops-platform-v2/blob/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/backend/docs/DATABASE.md#L276-L287)不授予新的部署权限。
 
 ## 0012_p4_review_sessions
 
@@ -294,14 +287,11 @@ P4 试点结果归档使用现有 `idempotency_records` 增加按服务身份与
 
 `audit_events` 在会话创建的同一事务记录 `identity.login.success`；员工标识写入 `actor_id`，详情保存 `employee_id`、`request_id`、`match_method`。复用现有列和索引，无需迁移。分类 `AUTHENTICATION` 独立于审计汇总的 BUSINESS / MANAGEMENT 计数。
 
-## 碧柔日报业务规则
+## 已退役的业务表
 
-PostgreSQL 迁移 `0013_biore_report_rules` 依赖 `0011_service_task_workspaces`。版本表 `biore_rule_versions` 保存三份原文及摘要，`biore_rule_pointers` 保存当前活动版本和各任务固定的版本、摘要。先让全部 Core 实例使用识别 0013 的镜像，回退也使用兼容提交 `a19427c13b7b36ac4f6e3bb3373fc17300378747` 或经验证的后续版本。
+旧报表规则不再提供发布或读取功能。旧版临时图片只允许在既有表已安装时清理满 48 小时的内容，公共版本不提供该业务的上传接口。[旧报表迁移记录](https://github.com/srinnnn/ops-platform-v2/blob/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/backend/docs/DATABASE.md#L297-L303)仅供追溯。
 
-显式维护命令 `migrate-biore-report-rules` 安装空表。`publish-biore-report-rules` 从 `-rules-directory` 读取三份文件，以 `-rules-version`、`-expected-active-version` 和 `-reason` 在同一事务内发布并记录审计。首次发布预期版本为空。两条命令都需要 `-config` 和 `-expected-database-fingerprint`，使用可信部署配置中的 `biore_rule_operators` 映射本机操作身份，并核对其对应的中台在职超级管理员。正式上海 SIT 选择与当前服务一致的 `pilot-active` 或 `portable-active`，还须匹配数据库已登记的运行配置。迁移与发布均返回可核对的回执。
-
-常规启动和通用迁移保持原行为。测试可在本机专用的 `ops_core_test_*` PostgreSQL 库运行 `TestBioreReportRulesPostgres`，设置 `BIORE_RULES_TEST_CORE_EXE` 可直接执行编译出的管理命令。
-## 碧柔复查定时派发
+## 0013 复查定时派发
 
 显式运行 Core 的 migrate 命令并启用任务绑定校验时，安装 0013_review_schedules。每个已确认任务至多一条计划。保存执行时间、员工、品牌、应用、原绑定版本及执行编号；员工会话凭据不入库。计划和 SCHEDULED 执行记录在同一个事务持久化。只有到点核对原绑定、当前权限和有效期成功后，执行记录才进入 QUEUED 队列。取消或权限变更使执行停止。多个服务实例对同一计划加行锁并检查原执行状态。旧环境未迁移时继续提供原有即时派发。
 
@@ -326,7 +316,7 @@ TaskNotificationRecipientBinding 保存由受信管理配置的员工、品牌�
 
 先持久认领再发送，成功后记录 ACCEPTED 和 message_id，同时记录发送审计。认领后进程中断或提交结果不确定时保留 CLAIMED，超期归 UNKNOWN。取消、撤权、员工停用等资格变化在最终发送前重检。外部消息不具有数据库回滚能力，UNKNOWN 需核对原投递，不能盲目重放。
 
-AF/HCO 订阅在同一事务保留主 REMINDER，并按收件人位置生成 REMINDER:01 至 REMINDER:19、RESULT:00 至 RESULT:19。位置只存在 trigger 中，event_revision 保留真实执行事件版本。结果行先处于 AWAITING，终态经核验后沿用原投递认领及审计。发送前读取结果暂时失败时，事务回滚后按本次认领版本恢复 AWAITING，延迟一分钟再检查。已尝试发送但回执不明时保留 UNKNOWN，不重发。执行已过期且仍无法核实结论时记为 SUPPRESSED。未订阅的历史记录不会生成结果行，无需结构迁移。
+支持多接收人的已授权订阅在同一事务保留主 REMINDER，并按收件人位置生成 REMINDER:01 至 REMINDER:19、RESULT:00 至 RESULT:19。位置只存在 trigger 中，event_revision 保留真实执行事件版本。结果行先处于 AWAITING，终态经核验后沿用原投递认领及审计。发送前读取结果暂时失败时，事务回滚后按本次认领版本恢复 AWAITING，延迟一分钟再检查。已尝试发送但回执不明时保留 UNKNOWN，不重发。执行已过期且仍无法核实结论时记为 SUPPRESSED。未订阅的历史记录不会生成结果行，无需结构迁移。
 
 ## 0023_task_notification_requests
 

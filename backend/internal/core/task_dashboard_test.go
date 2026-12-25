@@ -12,7 +12,7 @@ import (
 
 func taskDashboardSnapshot(pilot taskDashboardPilot, asOf time.Time) map[string]any {
 	window := taskMetricWindow(asOf)
-	coverage := unavailableTaskMetricCoverage(pilot.upstreamSource, pilot.config.BrandID, pilot.config.ApplicationID)
+	coverage := unavailableTaskMetricCoverage(pilot.module, pilot.config.BrandID, pilot.config.ApplicationID)
 	out := map[string]any{
 		"as_of": asOf, "date": window.Date, "timezone": window.Timezone,
 		"window_start": window.WindowStart, "window_end": window.WindowEnd,
@@ -149,6 +149,22 @@ func TestTaskDashboardSnapshotBoundsAndUnknown(t *testing.T) {
 	settings := &TaskDashboardConfig{P1: &TaskMetricsSourceConfig{BrandID: "brand", ApplicationID: "daily"}}
 	pilot := settings.pilots()[0]
 	midnight := time.Date(2026, 11, 23, 0, 0, 0, 0, auditShanghai)
+	for _, tc := range []struct{ source, want string }{
+		{pilot.module, taskMetricAvailable}, {pilot.source, taskMetricAvailable},
+		{"other-daily-report", taskMetricUnavailable}, {"P4", taskMetricUnavailable}, {"", taskMetricUnavailable},
+	} {
+		input := taskDashboardSnapshot(pilot, midnight)
+		coverage := input["coverage"].(taskMetricCoverage)
+		coverage.Source = tc.source
+		input["coverage"] = coverage
+		raw, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := parseTaskMetricSource(raw, pilot).Status; got != tc.want {
+			t.Fatalf("metrics source %q returned %s, want %s", tc.source, got, tc.want)
+		}
+	}
 	previousDay := taskDashboardSnapshot(pilot, midnight.Add(-time.Second))
 	previousDay["created_task_count"] = 9
 	raw, err := json.Marshal(previousDay)

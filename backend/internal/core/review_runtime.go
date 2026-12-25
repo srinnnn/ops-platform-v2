@@ -15,15 +15,24 @@ type ReviewPilotScope struct {
 }
 
 func additionalReviewApplication(app string) bool {
-	return app == "p4-anf-hco-review" || app == "p4-bape-price-verification" ||
-		app == "p4-rapido-review" || app == "p4-columbia-review" || app == ritualsPriceAuditApp
+	if app == "" {
+		return false
+	}
+	return app == reviewProfiles["primary"].ApplicationID || app == reviewProfiles["export"].ApplicationID ||
+		app == reviewProfiles["coupon"].ApplicationID || app == reviewProfiles["workbook"].ApplicationID || app == reviewProfiles["document"].ApplicationID
 }
 
 func (a *App) reviewScopeEnabled(brand, app string) bool {
-	if app == ritualsPriceAuditApp {
+	if !validID(brand) || !validID(app) {
+		return false
+	}
+	if app == reviewProfiles["document"].ApplicationID {
 		return a.registeredPilotScope(brand, app)
 	}
-	if app == "p4-biore-review" {
+	if a.needsPilotRegistration(brand, app) {
+		return a.registeredPilot(brand, app) != nil
+	}
+	if app == reviewProfiles["legacy"].ApplicationID {
 		return true
 	}
 	if c := a.Config.SharedWorkload; c != nil && c.VerifierRef != "" {
@@ -39,15 +48,15 @@ func (a *App) reviewScopeEnabled(brand, app string) bool {
 // Resource enrollment must attest both the review capability and its scope.
 func reviewResourceEligible(res Resource, brand, app string) bool {
 	capability := "p4-review." + textHash(brand+"\x00"+app)
-	if app == "p4-biore-review" {
-		capability = "biore." + textHash(brand)
+	if app == reviewProfiles["legacy"].ApplicationID {
+		capability = "legacy." + textHash(brand)
 	}
 	return contains(res.Capabilities, "review") && contains(res.Capabilities, capability) && versionAtLeast(res.RuntimeVersion, "1.0.0")
 }
 
 func reviewCapability(brand, app string) string {
-	if app == "p4-biore-review" {
-		return "biore." + textHash(brand)
+	if app == reviewProfiles["legacy"].ApplicationID {
+		return "legacy." + textHash(brand)
 	}
 	return "p4-review." + textHash(brand+"\x00"+app)
 }
@@ -71,7 +80,7 @@ func readActiveReviewBinding(db *gorm.DB, service string, scope SharedTaskScope)
 func (a *App) reviewExecutionAuthorized(tx *gorm.DB, ex Execution) error {
 	c := a.Config.SharedWorkload
 	app := mapString(ex.Envelope, "application_id")
-	if ex.SourceApplication != "ops-p4-review" || (app != "p4-biore-review" && !additionalReviewApplication(app)) {
+	if ex.SourceApplication != "ops-p4-review" || (app != reviewProfiles["legacy"].ApplicationID && !additionalReviewApplication(app)) {
 		return nil
 	}
 	if c == nil || c.VerifierRef == "" {
@@ -80,7 +89,7 @@ func (a *App) reviewExecutionAuthorized(tx *gorm.DB, ex Execution) error {
 		}
 		return nil
 	}
-	if !a.reviewScopeEnabled(ex.BrandID, app) {
+	if !a.reviewScopeEnabled(ex.BrandID, app) || a.needsPilotRegistration(ex.BrandID, app) && !a.registeredExecutionAccount(ex) {
 		return fail("PERMISSION_DENIED", 403)
 	}
 	row, err := a.activeReviewBinding(tx, SharedTaskScope{ModuleID: "P4", BrandID: ex.BrandID, ApplicationID: app, TaskID: mapString(ex.Envelope, "task_id")})
@@ -90,7 +99,7 @@ func (a *App) reviewExecutionAuthorized(tx *gorm.DB, ex Execution) error {
 	if row.ExecutionID != ex.ID || !row.matchesExecution(ex) {
 		return fail("PERMISSION_DENIED", 403)
 	}
-	return nil
+	return a.checkRegisteredTask(tx, row.SharedTaskScope, ex.EmployeeID)
 }
 
 func (a *App) submitMyReview(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
@@ -104,7 +113,7 @@ func (a *App) submitMyReview(tx *gorm.DB, r *http.Request, p Principal) (any, er
 func (a *App) myReviewResources(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	brand, app := r.URL.Query().Get("brand_id"), r.URL.Query().Get("application_id")
 	taskType := r.URL.Query().Get("task_type")
-	if taskType != "" && taskType != "review" && (taskType != anfActivityList || !anfActivityScope(brand, app)) {
+	if taskType != "" && taskType != "review" && (taskType != primaryActivityList || !primaryActivityScope(brand, app)) {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
 	if p.Kind != "employee" || !a.reviewScopeEnabled(brand, app) || !validID(brand) {
@@ -120,13 +129,13 @@ func (a *App) myReviewResources(tx *gorm.DB, r *http.Request, p Principal) (any,
 	}
 	resources := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		if !reviewResourceEligible(row, brand, app) || (taskType == anfActivityList &&
-			(!versionAtLeast(row.RuntimeVersion, anfActivityAgent) || !contains(row.Capabilities, anfActivityList))) {
+		if !reviewResourceEligible(row, brand, app) || (taskType == primaryActivityList &&
+			(!versionAtLeast(row.RuntimeVersion, primaryActivityAgent) || !contains(row.Capabilities, primaryActivityList))) {
 			continue
 		}
 		resources = append(resources, map[string]any{"resource_id": row.ID, "resource_generation": row.Generation, "runtime_version": row.RuntimeVersion, "state": row.State, "last_heartbeat": row.LastHeartbeat})
 	}
-	gate := a.hcoGateFor(brand, app)
+	gate := a.partnerGateFor(brand, app)
 	return map[string]any{
 		"resources": resources, "portable_review_available": (gate == nil || gate.accepting) && a.requirePortableReviewTrust(brand, app) == nil,
 	}, nil
@@ -189,7 +198,7 @@ func (a *App) checkReviewLease(tx *gorm.DB, r *http.Request, p Principal) (any, 
 }
 func dedicatedReviewResource(res Resource) bool {
 	for _, c := range res.Capabilities {
-		if f, ok := strings.CutPrefix(c, "biore."); ok && validSHA256(f) {
+		if f, ok := strings.CutPrefix(c, "legacy."); ok && validSHA256(f) {
 			return true
 		}
 		if f, ok := strings.CutPrefix(c, "p4-review."); ok && validSHA256(f) {
@@ -209,11 +218,14 @@ func (a *App) myReviewReceipt(tx *gorm.DB, r *http.Request, p Principal) (any, e
 	if chromeCapability(brand, app) != "" && a.registeredPilotScope(brand, app) {
 		row, ok := a.registeredPilotWorkspace(tx, brand, app, task, p.EmployeeID)
 		var summary reviewCollectionPublic
-		if ok && json.Unmarshal([]byte(row.Summary), &summary) == nil && (summary.ExportConfirmed || summary.ChromeCoupon) {
+		if !ok || json.Unmarshal([]byte(row.Summary), &summary) != nil {
+			return nil, fail("PERMISSION_DENIED", 403)
+		}
+		if summary.ExportConfirmed || summary.ChromeCoupon {
 			return a.scopedReviewReceipt(tx, p, brand, app, task)
 		}
 	}
-	if app == ritualsPriceAuditApp {
+	if app == reviewProfiles["document"].ApplicationID {
 		return a.scopedReviewReceipt(tx, p, brand, app, task)
 	}
 	row, err := a.activeReviewBinding(tx, SharedTaskScope{ModuleID: "P4", BrandID: brand, ApplicationID: app, TaskID: task})
@@ -230,8 +242,11 @@ func (a *App) myReviewReceipt(tx *gorm.DB, r *http.Request, p Principal) (any, e
 	if err := tx.First(&ex, "id = ?", row.ExecutionID).Error; err != nil {
 		return nil, err
 	}
-	if !row.matchesExecution(ex) {
+	if !row.matchesExecution(ex) || a.needsPilotRegistration(brand, app) && !a.registeredExecutionAccount(ex) {
 		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	if err := a.checkRegisteredTask(tx, row.SharedTaskScope, p.EmployeeID); err != nil {
+		return nil, err
 	}
 	return armReceipt(ex), nil
 }

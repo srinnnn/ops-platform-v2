@@ -5,7 +5,7 @@ from p4.audit import publish_result
 @pytest.mark.parametrize('outcome,status',[('PASS','success'),('FAIL','failed'),('UNKNOWN','partial')])
 def test_uncertain_audit_reply_replays_exact_event(core,tmp_path,outcome,status):
     store=Store(tmp_path)
-    task=store.create('user','audit',{'brand_id':core['brand'],'application_id':'p4-review','tool':'rapido'})
+    task=store.create('user','audit',{'brand_id':core['brand'],'application_id':'p4-review','tool':'synthetic'})
     task=store.update({**task,'state':'COMPLETED','review_outcome':outcome},task['revision'])
     client=CoreClient(core['url'],'service',mode='local_synthetic')
     class LostAck:
@@ -20,4 +20,6 @@ def test_uncertain_audit_reply_replays_exact_event(core,tmp_path,outcome,status)
         assert final['audit_pending']['status']==status
         assert final['audit_receipt']['duplicate'] is True
         assert publish_result(store,task['task_id'],client)==final
-    finally:client.close()
+    finally:
+        client.close()
+        store.db.close()

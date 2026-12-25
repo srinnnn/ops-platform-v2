@@ -18,7 +18,7 @@ it('定时核对期间保留当前采集抽屉，读取失败和返回页面仍�
   Object.defineProperty(dialog,'showModal',{configurable:true,value(this:HTMLDialogElement){this.setAttribute('open','');}});
   Object.defineProperty(dialog,'close',{configurable:true,value(this:HTMLDialogElement){this.removeAttribute('open');}});
   const interval=vi.spyOn(window,'setInterval').mockImplementation(()=>71 as unknown as ReturnType<typeof setInterval>);
-  const brands=[{brand_id:'e4df136a99874a164cf5910e8f8921c9',name:'AF',status:'ACTIVE'}];
+  const brands=[{brand_id:'sample-one',name:'测试门店甲',status:'ACTIVE'}];
   vi.mocked(coreAll).mockResolvedValue(brands);
   vi.mocked(coreRequest).mockRejectedValue(Error('unconnected synthetic facts'));
   try{

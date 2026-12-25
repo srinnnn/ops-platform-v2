@@ -23,7 +23,7 @@ from server import read_products, scan_images  # noqa: E402
 def main() -> None:
     parser = argparse.ArgumentParser(description="独立验证图片视角识别，不改命名或向量库")
     parser.add_argument("--images", type=Path, default=HERE / "图片")
-    parser.add_argument("--products", type=Path, default=HERE / "columbia_image_naming_rules.xlsx")
+    parser.add_argument("--products", type=Path, required=True)
     parser.add_argument("--model", type=Path, default=HERE / "models" / "chinese-clip-vit-base-patch16")
     parser.add_argument("--reference", type=Path, default=HERE / "view_validation_reference.csv")
     parser.add_argument("--output", type=Path, default=HERE / "image_naming_ui" / "data" / "view_validation_20260920.csv")

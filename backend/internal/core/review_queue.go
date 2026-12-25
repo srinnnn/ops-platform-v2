@@ -94,10 +94,10 @@ func reviewQueueAccountFree(tx *gorm.DB, ex Execution) (bool, error) {
 	others := tx.Model(&Execution{}).Select("id").Where("account_ref = ? AND state = ? AND id <> ? AND expires_at > ?", ex.AccountRef, "QUEUED", ex.ID, now())
 	live := tx.Model(&LoginSession{}).Select("session_hash").Where("active = ? AND revoked = ? AND expires_at > ?", true, false, now())
 	// Do not load a competing owner's login, challenge or credential. Only
-	// scheduled BAPE grants can outlive the session that approved them.
-	bape := bapeScope(ex.BrandID, mapString(ex.Envelope, "application_id"))
+	// scheduled EXPORT grants can outlive the session that approved them.
+	export := exportScope(ex.BrandID, mapString(ex.Envelope, "application_id"))
 	q := tx.Select("execution_id,employee_id,brand_id,application_id,task_id,expires_at").Where("resource_id LIKE ? AND execution_id IN (?) AND expires_at > ? AND (redeem_by > ? OR credential_hash IS NOT NULL)", reviewStartPrefix+"%", others, now(), now())
-	if !bape {
+	if !export {
 		q = q.Where("login_hash IN (?)", live)
 	}
 	var competing []reviewSessionGrant
@@ -109,7 +109,7 @@ func reviewQueueAccountFree(tx *gorm.DB, ex Execution) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if bape && in.ScheduledReviews && in.validChromeScope() {
+		if export && in.ScheduledReviews && in.validChromeScope() {
 			err = checkScheduledStart(tx, g, in)
 			var api *APIError
 			if errors.As(err, &api) && api.Status == 401 {
@@ -117,7 +117,7 @@ func reviewQueueAccountFree(tx *gorm.DB, ex Execution) (bool, error) {
 			}
 			return false, err
 		}
-		if bape {
+		if export {
 			if err := tx.Model(&reviewSessionGrant{}).Where("execution_id = ? AND employee_id = ? AND login_hash IN (?)", g.ExecutionID, g.EmployeeID, live).Count(&n).Error; err != nil {
 				return false, err
 			}

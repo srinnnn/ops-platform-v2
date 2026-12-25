@@ -143,14 +143,14 @@ func parseWorkflowTemplatePreset(raw []byte, brand, module, application string) 
 		return nil, nil
 	}
 	if !uniquePresetJSON(raw) ||
-		module != "P4" || application != "p4-anf-hco-review" ||
-		(brand != "e4df136a99874a164cf5910e8f8921c9" && brand != "ac21743329a6a4f80f7be4438c19c5ef") {
+		module != "P4" || application != reviewProfiles["primary"].ApplicationID ||
+		(brand != reviewProfiles["primary"].BrandID && brand != reviewProfiles["partner"].BrandID) {
 		return bad()
 	}
 	var preset workflowTemplatePreset
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if d.Decode(&preset) != nil || preset.Kind != "af-hco-review" || preset.SchemaVersion != 1 {
+	if d.Decode(&preset) != nil || preset.Kind != "paired-review" || preset.SchemaVersion != 1 {
 		return bad()
 	}
 	p := &preset.Parameters

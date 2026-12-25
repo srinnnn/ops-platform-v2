@@ -12,7 +12,12 @@ import (
 )
 
 func notificationBrand(ex Execution) string {
-	return map[string]string{anfToolkitBrand: "AF", hcoToolkitBrand: "HCO", bapeToolkitBrand: "BAPE", rapidoSITBrand: "Rapido", columbiaSITBrand: "Columbia"}[ex.BrandID]
+	for _, profile := range reviewProfiles {
+		if profile.BrandID == ex.BrandID {
+			return profile.Label
+		}
+	}
+	return ""
 }
 
 type cardSender interface {
@@ -54,7 +59,7 @@ func (a *App) sendNotificationCard(ctx context.Context, sender TaskNotificationS
 			if ex.State == "EXECUTION_COMPLETED" {
 				title = "复查结果待核实"
 			}
-		} else if link != "" && anfActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
+		} else if link != "" && primaryActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
 			link = a.Config.PublicOrigin + "/workspace/review-result?brand_id=" + url.QueryEscape(ex.BrandID) + "&task_id=" + url.QueryEscape(task)
 			body = strings.TrimSuffix(body, "\n登录查看："+link)
 		}

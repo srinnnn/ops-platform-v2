@@ -57,9 +57,8 @@ write_proxy() {
     upstream=$2
     limit=$3
     timeout=$4
-    selector=${5-^~}
     cat >> "$route" <<EOF
-location $selector $path {
+location ^~ $path {
     client_max_body_size $limit;
     proxy_read_timeout $timeout;
     proxy_pass http://$upstream\$request_uri;
@@ -72,8 +71,17 @@ location $selector $path {
     proxy_next_upstream off;
     proxy_redirect off;
     proxy_request_buffering off;
-}
 EOF
+    case "$path" in
+        /api/core/)
+            printf '%s\n' '    location ~ "^/api/core/v1/[^/]+/((price|verification)-workspaces|price-verifications)(/|$)" { return 503; }' >> "$route" ;;
+        /api/p3/v1/)
+            printf '%s\n' '    location ~ "^/api/p3/v1/brands/[^/]+/[^/]+-(price-source|import-packages|sort-source|sort-image-reviews)(/|$)" { return 503; }' \
+                '    location ~ "^/api/p3/v1/[^/]+/standard(/|$)" { return 503; }' >> "$route" ;;
+        /p1/)
+            printf '%s\n' '    location ~ "^/p1/[a-f0-9]{32}/p1-[^/]+-daily-report(/|$)" { return 503; }' >> "$route" ;;
+    esac
+    printf '%s\n' '}' >> "$route"
 }
 
 if [ -n "$core_origin" ]; then
@@ -82,8 +90,8 @@ if [ -n "$core_origin" ]; then
 fi
 if [ -n "$functions_origin" ]; then
     write_proxy /api/p3/v1/ "$functions_origin" 2m 60s
-    write_proxy '"^/api/p4/v1/tasks/[A-Za-z0-9_-]{1,160}/bape-capture$"' "$functions_origin" 65m 120s '~'
-    write_proxy /api/p4/ "$functions_origin" 10m 60s ''
+    printf '%s\n' 'location ^~ /api/p4/v1/ { return 503; }' >> "$route"
+    write_proxy /api/p4/ "$functions_origin" 10m 60s
     write_proxy /p1/ "$functions_origin" 64m 100s
 else
     cat >> "$route" <<'EOF'

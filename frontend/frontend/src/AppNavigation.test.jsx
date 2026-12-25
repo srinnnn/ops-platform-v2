@@ -10,16 +10,15 @@ if (!HTMLDialogElement.prototype.showModal) {
 }
 beforeEach(()=>vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null));
 afterEach(()=>{cleanup();sessionStorage.clear();vi.unstubAllGlobals();vi.unstubAllEnvs();window.history.replaceState({},'', '/');});
-it('客户端下载有明确入口，不跳回首页且不把本机测试包当成SIT发行版',async()=>{
+it('插件下载有明确入口，不跳回首页也不获取桌面安装包',async()=>{
  const request=backend();window.history.replaceState({},'', '/downloads');render(<App/>);
- expect(await screen.findByRole('heading',{name:'员工机客户端',level:1})).toBeTruthy();
+ expect(await screen.findByRole('heading',{name:'Chrome 插件',level:1})).toBeTruthy();
  expect(location.pathname).toBe('/downloads');
- expect(await screen.findByText('上海 SIT 安装包尚未发布，暂不能下载。')).toBeTruthy();
- expect(request).toHaveBeenCalledWith('/assets/employee-client/0.3.1/manifest.json',expect.objectContaining({credentials:'same-origin',cache:'no-store',redirect:'error',signal:expect.anything()}));
- expect(request.mock.calls.some(([url])=>url==='/assets/employee-client/0.2.0/manifest.json'||url==='/assets/employee-client/0.3.0/manifest.json')).toBe(false);
+ expect(await screen.findByText(/不接收业务任务/)).toBeTruthy();
+ expect(request.mock.calls.some(([url])=>url.startsWith('/assets/employee-client/'))).toBe(false);
  expect(Array.from(document.querySelectorAll('a[download]'),link=>link.getAttribute('href'))).toEqual([chromeRelease.path]);
  fireEvent.click(screen.getByText('帮助',{selector:'summary span'}));
- expect(screen.getByRole('link',{name:'员工机客户端'}).getAttribute('href')).toBe('/downloads');
+ expect(screen.getByRole('link',{name:'Chrome 插件'}).getAttribute('href')).toBe('/downloads');
  expect(document.querySelector('.dw-brand-picker > label')).toBeNull();
  expect(screen.getByRole('combobox',{name:'品牌范围'})).toBeTruthy();
 });
@@ -376,79 +375,35 @@ it.each([false,true])('refreshes the authenticated identity after self-demotion 
 });
 
 
-it('历史设备授权链接不会启动采集或签发任务凭据',async()=>{
+it.each([
+ ['/p4/connect#brand_id=alpha&application_id=retired&task_id=task&code_challenge='+'A'.repeat(43),'/workspace'],
+ ['/p4/connect?brand_id=alpha#code_challenge=invalid','/workspace'],
+ ['/workspace/review-result?brand_id=alpha&task_id=task','/workspace/history'],
+])('停用的专项链接 %s 不读取业务数据或申请执行授权',async(path,target)=>{
  const request=backend();
- window.history.replaceState({},'', '/p4/connect#brand_id=alpha&application_id=p4-anf-hco-review&task_id=task&code_challenge='+'A'.repeat(43));
+ window.history.replaceState({},'',path);
  render(<App/>);
- await screen.findByRole('link',{name:'员工数字工作站'});
- await waitFor(()=>expect(location.pathname).toMatch(/^\/workspace(?:\/|$)/));
- expect(location.hash).toBe('');
- expect(request.mock.calls.some(([url])=>url.includes('/my-review-session-grants'))).toBe(false);
+ await waitFor(()=>expect(location.pathname).toBe(target));
+ expect(location.hash+location.search).toBe('');
+ expect(screen.queryByRole('button',{name:'允许本机执行'})).toBeNull();
+ expect(request.mock.calls.some(([url,init])=>/my-review-session-grants|review-collections|\/api\/p4\//.test(url)||init?.method==='POST')).toBe(false);
 });
 
-const afHandoffBrand='e4df136a99874a164cf5910e8f8921c9';
-const hcoHandoffBrand='ac21743329a6a4f80f7be4438c19c5ef';
-function reviewHandoffBackend(start_status='MANUAL'){
- const original=backend();
- const handler=original.getMockImplementation();
- original.mockImplementation(async(url,...args)=>{
-   if(url.startsWith('/api/core/v1/me/review-collections/original-task?'))
-     return Response.json({employee_id:'synthetic-employee',brand_id:new URL(url,location.origin).searchParams.get('brand_id'),application_id:'p4-anf-hco-review',
-       task_id:'original-task',execution_id:'original-execution',revision:1,module_id:'P4',state:'QUEUED',start_status,
-       review_outcome:'UNKNOWN',collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}});
-   if(url===`/api/core/v1/brands/${afHandoffBrand}`||url===`/api/core/v1/brands/${hcoHandoffBrand}`)
-     return Response.json({brand_id:url.split('/').at(-1),name:'合成复查品牌',status:'ACTIVE'});
-   return handler(url,...args);
- });return original;
-}
-it.each([afHandoffBrand,hcoHandoffBrand])('真实客户端的已发布品牌确认页可达，进入页面不自动授权：%s',async brand=>{
- const request=reviewHandoffBackend();
- const hash='#'+new URLSearchParams({brand_id:brand,application_id:'p4-anf-hco-review',task_id:'original-task',code_challenge:'A'.repeat(43)});
- window.history.replaceState({},'', '/p4/connect'+hash);render(<App/>);
- expect(await screen.findByRole('button',{name:'允许本机执行'})).toBeTruthy();
- expect(location.pathname+location.hash).toBe('/p4/connect'+hash);
- expect(request.mock.calls.some(([url,options])=>url.includes('/my-review-session-grants')||options?.method==='POST')).toBe(false);
- expect(screen.getByText('合成复查品牌 · 活动复查 · 任务 original-task')).toBeTruthy();
-});
-it.each([['AUTO','已登记自动执行'],['STORE_BUSY','同店有任务占用'],['EXPIRED','本次执行授权已过期']])('已有授权的历史链接只读进度，不重复授权 %s',async(status,notice)=>{
- const request=reviewHandoffBackend(status);
- const hash='#'+new URLSearchParams({brand_id:afHandoffBrand,application_id:'p4-anf-hco-review',task_id:'original-task',code_challenge:'A'.repeat(43)});
- window.history.replaceState({},'', '/p4/connect'+hash);render(<App/>);
- expect((await screen.findAllByText(new RegExp(notice))).length).toBeGreaterThan(0);
- expect(screen.queryByRole('button',{name:'允许本机执行'})).toBeNull();
- expect(request.mock.calls.some(([url,options])=>url.includes('/my-review-session-grants')||options?.method==='POST')).toBe(false);
-});
-it('客户端确认链接经本人登录返回后保留同一公开请求，不自动授权',async()=>{
- const hash='#'+new URLSearchParams({brand_id:afHandoffBrand,application_id:'p4-anf-hco-review',task_id:'original-task',code_challenge:'A'.repeat(43)});
+it('旧任务链接登录后不恢复业务请求，插件登记仍使用独立的本人确认流程',async()=>{
  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({error:{code:'UNAUTHENTICATED',outcome:'NOT_APPLIED'}},{status:401})));
- window.history.replaceState({},'', '/p4/connect'+hash);render(<App/>);
+ const hash='#'+new URLSearchParams({brand_id:'alpha',application_id:'retired',task_id:'task',code_challenge:'A'.repeat(43)});
+ window.history.replaceState({},'', '/p4/connect'+hash);
+ render(<App/>);
  fireEvent.click(await screen.findByRole('button',{name:'公司统一登录'}));
- expect(JSON.parse(sessionStorage.getItem('p4-pending-handoff-login')).fragment).toBe(hash.slice(1));
- cleanup();const request=reviewHandoffBackend();window.history.replaceState({},'', '/');render(<App/>);
- await screen.findByRole('button',{name:'允许本机执行'});
- expect(location.pathname+location.hash).toBe('/p4/connect'+hash);
- await waitFor(()=>expect(sessionStorage.getItem('p4-pending-handoff-login')).toBeNull());
- expect(request.mock.calls.some(([url,options])=>url.includes('/my-review-session-grants')||options?.method==='POST')).toBe(false);
-});
-it.each([
- ['b3fcfcc319ba669fae2a92780cc62601','p4-bape-price-verification'],
- ['842552234f8c9496f6c55ba2359ae221','p4-rapido-review'],
- ['44fb5b8cf9f4700a8ca57bd06605377e','p4-columbia-review'],
-])('新三品牌精确组合可达原确认页且不自动授权：%s',async(brand_id,application_id)=>{
- const request=reviewHandoffBackend(),original=request.getMockImplementation();
- request.mockImplementation(async(url,...args)=>url===`/api/core/v1/brands/${brand_id}`?Response.json({brand_id,name:'合成新品牌',status:'ACTIVE'}):original(url,...args));
- const hash='#'+new URLSearchParams({brand_id,application_id,task_id:'original-task',code_challenge:'A'.repeat(43)});
- window.history.replaceState({},'', '/p4/connect'+hash);render(<App/>);
- await screen.findByRole('button',{name:'允许本机执行'});
- expect(location.pathname+location.hash).toBe('/p4/connect'+hash);
- expect(request.mock.calls.some(([url,options])=>url.includes('/my-review-session-grants')||options?.method==='POST')).toBe(false);
-});
-it('未发布品牌及其他应用仍不能使用本轮客户端确认入口',async()=>{
+ expect(sessionStorage.getItem('p4-pending-handoff-login')).toBeNull();
+ expect(sessionStorage.getItem('ops-device-login-request')).toBeNull();
+ cleanup();
+ sessionStorage.setItem('p4-pending-handoff-login',JSON.stringify({fragment:hash.slice(1),expires:Date.now()+60000}));
+ sessionStorage.setItem('portal:review-result-login',JSON.stringify({search:'?brand_id=alpha&task_id=task',expires:Date.now()+60000}));
  const request=backend();
- window.history.replaceState({},'', '/p4/connect#'+new URLSearchParams({brand_id:afHandoffBrand,application_id:'p4-bape-price-verification',task_id:'task',code_challenge:'A'.repeat(43)}));
- render(<App/>);await waitFor(()=>expect(location.pathname).toBe('/workspace'));
- expect(screen.queryByRole('button',{name:'允许本机执行'})).toBeNull();
- expect(request.mock.calls.some(([url])=>url.includes('/my-review-session-grants'))).toBe(false);
+ window.history.replaceState({},'', '/');render(<App/>);
+ await waitFor(()=>expect(location.pathname).toBe('/workspace'));
+ expect(request.mock.calls.some(([url,init])=>/my-review-session-grants|review-collections/.test(url)||init?.method==='POST')).toBe(false);
 });
 
 it.each([
@@ -479,6 +434,7 @@ it.each([
   window.history.replaceState({}, '', path);
   render(<App/>);
   await screen.findByText('合成品牌', {selector:'.dw-subtitle strong'});
+  expect(screen.getByText(/当前品牌没有可创建任务的应用/)).toBeTruthy();
   fireEvent.click(screen.getByRole('link', {name:label}));
   const dialog = within(await screen.findByRole('dialog', {name:'创建任务'}));
   expect(dialog.getByRole('combobox', {name:'业务工作台'}).value).toBe(module);

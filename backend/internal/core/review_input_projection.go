@@ -13,7 +13,7 @@ import (
 )
 
 const reviewInputLimit = 16 * 1024
-const reviewInputRuleVersion = "af-hco-review-rules-v1"
+const reviewInputRuleVersion = "paired-review-rules-v1"
 
 var reviewInputActivity = regexp.MustCompile(`^P[0-9]{1,79}$`)
 var reviewInputProtocol = regexp.MustCompile(`^[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}$`)
@@ -140,7 +140,7 @@ func publicReviewInput(value any, present bool, scope workspaceScope, standard, 
 		return reviewInputUnavailable("NOT_CONNECTED")
 	}
 	invalid := reviewInputUnavailable("UNAVAILABLE")
-	if scope.module != "P4" || scope.app != anfHcoToolkitApp || (scope.brand != anfToolkitBrand && scope.brand != hcoToolkitBrand) || contract != releasedReviewContract {
+	if scope.module != "P4" || scope.app != reviewProfiles["primary"].ApplicationID || (scope.brand != reviewProfiles["primary"].BrandID && scope.brand != reviewProfiles["partner"].BrandID) || contract != releasedReviewContract {
 		return invalid
 	}
 	stored, ok := value.(map[string]any)
@@ -178,7 +178,7 @@ func publicReviewInput(value any, present bool, scope workspaceScope, standard, 
 // package attestation or historical browser/runtime version.
 func reviewExecutionSource(db *gorm.DB, binding serviceTaskBinding, row serviceTaskWorkspace, scope workspaceScope) (map[string]any, error) {
 	missing, invalid := reviewInputUnavailable("NOT_CONNECTED"), reviewInputUnavailable("UNAVAILABLE")
-	if scope.module != "P4" || scope.app != anfHcoToolkitApp || (scope.brand != anfToolkitBrand && scope.brand != hcoToolkitBrand) {
+	if scope.module != "P4" || scope.app != reviewProfiles["primary"].ApplicationID || (scope.brand != reviewProfiles["primary"].BrandID && scope.brand != reviewProfiles["partner"].BrandID) {
 		return invalid, nil
 	}
 	if binding.ExecutionID == "" {

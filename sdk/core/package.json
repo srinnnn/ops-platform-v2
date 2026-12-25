@@ -1,0 +1,17 @@
+{
+  "name": "@ops-platform/core-sdk",
+  "version": "0.1.0",
+  "description": "中台浏览器公共接口，使用当前员工的同源会话",
+  "type": "module",
+  "license": "UNLICENSED",
+  "publishConfig": { "access": "restricted" },
+  "files": ["index.js", "index.d.ts", "README.md"],
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    }
+  },
+  "types": "./index.d.ts",
+  "sideEffects": false
+}

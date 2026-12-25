@@ -20,7 +20,7 @@ func (a *App) portableReviewScope(brand, application string) bool {
 }
 
 func (a *App) requirePortableReviewTrust(brand, application string) error {
-	if isHCOClosureScope(brand, application) && a.hcoAdmission == nil && !a.releasedReviewScope(brand, application) {
+	if isPartnerClosureScope(brand, application) && a.partnerAdmission == nil && !a.releasedReviewScope(brand, application) {
 		return fail("REVIEW_CLOSURE_TRUST_UNAVAILABLE", 503)
 	}
 	if !a.portableReviewScope(brand, application) {
@@ -50,7 +50,7 @@ type reviewClosureProof struct {
 
 func (p reviewClosureProof) valid() bool {
 	if p.Failure != "" {
-		return bapeFailureCode(p.Failure) && bapeScope(p.BrandID, p.ApplicationID) &&
+		return exportFailureCode(p.Failure) && exportScope(p.BrandID, p.ApplicationID) &&
 			p.ResultID == "" && p.ResultSHA256 == "" && p.OutputFileID == "" && p.OutputSHA256 == "" &&
 			validID(p.ExecutionID) && validID(p.ResourceID) && p.Generation > 0 && validID(p.LeaseID) && p.Fence > 0 && validSHA256(p.ProofSHA256)
 	}
@@ -210,7 +210,7 @@ func (a *App) authorizePortableReviewClosure(tx *gorm.DB, ex Execution, res Reso
 	if err := a.reviewExecutionAuthorized(tx, ex); err != nil {
 		return err
 	}
-	if err := a.checkHCOReviewShop(tx, ex); err != nil {
+	if err := a.checkPartnerReviewShop(tx, ex); err != nil {
 		return err
 	}
 	var grant reviewSessionGrant

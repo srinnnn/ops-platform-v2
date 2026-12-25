@@ -12,7 +12,7 @@ related_adrs: "ADR-019、ADR-020（APPROVED）"
 
 # OPS_CORE_COMPLETE_DELIVERY_V1 / M2
 
-INITIAL_M2_BASE_SHA=c7b66613a6e4f736c87604bcbadbf480c7bff0c7（历史起点）；CURRENT_SYNC_MAIN_SHA=e1584230675b8deddb37cadd936214cd09033a75；BRANCH=feature/ops-core-uac-connectivity-v1；文档中心main36c12d5067af2f6288642bb99a25ab9dc4f5daf9，DEVELOPMENT/GRANTED。用户已明确UAC需其在BEE申请，真实测试暂缓；当前交付仅离线入口及合成测试，不接触公司身份服务。最初M2开发时M1 PR8尚未合并；本轮同步的main已包含PR8、PR9和PR17，此处不再把旧事实作为当前基线。PROJECT_SCOPE=Core only；GIT_AUTOMATION_MODE=COMMIT_PUSH，最终固定源码验证与DraftPR由主agent统一执行，不合并/发布/RC/LIVE。
+INITIAL_M2_BASE_SHA= `c7b66613a6e4f736c87604bcbadbf480c7bff0c7` （历史起点）；CURRENT_SYNC_MAIN_SHA= `e1584230675b8deddb37cadd936214cd09033a75` ；BRANCH=feature/ops-core-uac-connectivity-v1；文档中心main `36c12d5067af2f6288642bb99a25ab9dc4f5daf9` ，DEVELOPMENT/GRANTED。用户已明确UAC需其在BEE申请，真实测试暂缓；当前交付仅离线入口及合成测试，不接触公司身份服务。最初M2开发时M1 PR8尚未合并；本轮同步的main已包含PR8、PR9和PR17，此处不再把旧事实作为当前基线。PROJECT_SCOPE=Core only；GIT_AUTOMATION_MODE=COMMIT_PUSH，最终固定源码验证与DraftPR由主agent统一执行，不合并/发布/RC/LIVE。
 
 ## 唯一验收与门禁
 

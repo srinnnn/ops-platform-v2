@@ -131,6 +131,9 @@ func (a *App) taskIntent(w http.ResponseWriter, r *http.Request) {
 		if e := authorize(tx, actor, in.BrandID, in.ModuleID, in.ApplicationID, in.action()); e != nil {
 			return e
 		}
+		if e := a.checkRegisteredTask(tx, in.SharedTaskScope, in.EmployeeID); e != nil {
+			return e
+		}
 		created := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
 		if created.Error != nil {
 			return created.Error
@@ -155,6 +158,18 @@ func (a *App) taskIntent(w http.ResponseWriter, r *http.Request) {
 	}
 	a.respond(w, bindingView(row))
 }
+func (a *App) checkRegisteredTask(db *gorm.DB, scope SharedTaskScope, employee string) error {
+	if scope.ModuleID != "P4" || !registeredPilotPair(scope.BrandID, scope.ApplicationID) {
+		return nil
+	}
+	// A service may still have closure-only scopes. They cannot enroll new
+	// tasks or issue credentials for a registered dispatch protocol.
+	if _, ok := a.registeredTaskOwner(db, scope.BrandID, scope.ApplicationID, scope.TaskID, employee); !ok || scope.Report != "" {
+		return fail("PERMISSION_DENIED", 403)
+	}
+	return nil
+}
+
 func (a *App) bindTask(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	var req struct {
 		ModuleID      string `json:"module_id"`
@@ -188,6 +203,9 @@ func (a *App) bindTask(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	}
 	if err := checkReviewWrite(tx, row); err != nil {
 		return nil, err
+	}
+	if e := a.checkRegisteredTask(tx, scope, p.EmployeeID); e != nil {
+		return nil, e
 	}
 	if e := a.checkWorkspaceOwnerForBinding(tx, row); e != nil {
 		return nil, e
@@ -251,7 +269,7 @@ func (a *App) revokeTask(tx *gorm.DB, r *http.Request, p Principal) (any, error)
 func (a *App) linkReviewExecution(tx *gorm.DB, ex Execution) error {
 	c := a.Config.SharedWorkload
 	app := mapString(ex.Envelope, "application_id")
-	if ex.SourceApplication != "ops-p4-review" || (app != "p4-biore-review" && !additionalReviewApplication(app)) {
+	if ex.SourceApplication != "ops-p4-review" || (app != reviewProfiles["legacy"].ApplicationID && !additionalReviewApplication(app)) {
 		return nil
 	}
 	if c == nil || c.VerifierRef == "" {
@@ -260,7 +278,7 @@ func (a *App) linkReviewExecution(tx *gorm.DB, ex Execution) error {
 		}
 		return nil
 	}
-	if !a.reviewScopeEnabled(ex.BrandID, app) {
+	if !a.reviewScopeEnabled(ex.BrandID, app) || a.needsPilotRegistration(ex.BrandID, app) && !a.registeredExecutionAccount(ex) {
 		return fail("PERMISSION_DENIED", 403)
 	}
 	var row serviceTaskBinding
@@ -269,6 +287,9 @@ func (a *App) linkReviewExecution(tx *gorm.DB, ex Execution) error {
 	}
 	if !row.matchesExecution(ex) || row.Revoked || row.ExpiresAt == nil || !row.ExpiresAt.After(now()) || row.ExecutionID != "" {
 		return fail("TASK_BINDING_CONFLICT", 409)
+	}
+	if err := a.checkRegisteredTask(tx, row.SharedTaskScope, ex.EmployeeID); err != nil {
+		return err
 	}
 	if err := a.checkActivityWorkspace(tx, row, ex); err != nil {
 		return err

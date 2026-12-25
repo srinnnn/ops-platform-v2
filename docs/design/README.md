@@ -1,6 +1,6 @@
 # 已确认页面设计参照
 
-[员工工作站与管理中心Demo](approved-workspace-admin.html)是负责人确认的离线交互参照。下载原始HTML后用本地浏览器打开，右上角可在员工工作站与管理中心切换；GitHub文件页仅展示源码。
+[员工工作站与管理中心Demo](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/docs/design/approved-workspace-admin.html)是负责人确认的离线交互参照。下载原始HTML后用本地浏览器打开，右上角可在员工工作站与管理中心切换；GitHub文件页仅展示源码。
 
 - 原文件：`员工工作站与管理中心-新版.html`。
 - 固定大小：195,013字节。

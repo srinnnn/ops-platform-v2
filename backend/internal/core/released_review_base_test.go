@@ -23,7 +23,7 @@ func newReleasedReviewFixture(t *testing.T, brand string) releasedReviewFixture 
 	t.Helper()
 	seed := reviewCollectionFixture(t)
 	var app Application
-	if err := seed.DB.Take(&app, "id = ?", anfHcoToolkitApp).Error; err != nil {
+	if err := seed.DB.Take(&app, "id = ?", "p4-paired-review").Error; err != nil {
 		t.Fatal(err)
 	}
 	app.Actions = []string{"view", "execute", "file.upload", "file.download", "file.info"}
@@ -43,7 +43,7 @@ func newReleasedReviewFixture(t *testing.T, brand string) releasedReviewFixture 
 	if err := MigrateReviewSessions(seed.DB); err != nil {
 		t.Fatal(err)
 	}
-	scope := ReviewPilotScope{BrandID: brand, ApplicationID: anfHcoToolkitApp}
+	scope := ReviewPilotScope{BrandID: brand, ApplicationID: "p4-paired-review"}
 	cfg := seed.Config
 	cfg.EnableLocal = false
 	cfg.PublicOrigin = "https://portal.example.test"
@@ -91,21 +91,21 @@ func (f releasedReviewFixture) send(t *testing.T, method, path, login, token str
 }
 
 func (f releasedReviewFixture) scope(task string) map[string]any {
-	return map[string]any{"module_id": "P4", "brand_id": f.brand, "application_id": anfHcoToolkitApp, "task_id": task}
+	return map[string]any{"module_id": "P4", "brand_id": f.brand, "application_id": "p4-paired-review", "task_id": task}
 }
 
 func (f releasedReviewFixture) workspaceRequest(task string) createWorkspaceRequest {
-	summary := map[string]any{"task_id": task, "employee_id": "user", "brand_id": f.brand, "application_id": anfHcoToolkitApp, "shop_id": releasedReviewShop(f.brand), "execution_contract": releasedReviewContract, "state": "AWAITING_ORIGINAL"}
+	summary := map[string]any{"task_id": task, "employee_id": "user", "brand_id": f.brand, "application_id": "p4-paired-review", "shop_id": releasedReviewShop(f.brand), "execution_contract": releasedReviewContract, "state": "AWAITING_ORIGINAL"}
 	return createWorkspaceRequest{TaskID: task, EmployeeID: "user", IdempotencyKey: task, RequestSHA256: textHash(task), Summary: mustJSON(summary), Payload: mustJSON(map[string]any{"task": summary, "archive": map[string]any{}})}
 }
 
 func (f releasedReviewFixture) workspacePath() string {
-	return "/service-task-workspaces/P4/" + anfHcoToolkitApp + "/" + f.brand + "/tasks"
+	return "/service-task-workspaces/P4/" + "p4-paired-review" + "/" + f.brand + "/tasks"
 }
 
 func (f releasedReviewFixture) envelope(task string) map[string]any {
 	b := armBody(f.brand, task)
-	for k, v := range map[string]any{"source_application": "ops-p4-review", "task_id": task, "application_id": anfHcoToolkitApp, "task_type": "review", "execution_target": "EMPLOYEE_AGENT", "payload_ref": task, "idempotency_key": task, "target_account_ref": digest([]string{f.brand, releasedReviewShop(f.brand)}), "required_runtime_capabilities": []string{"review"}, "required_agent_version": "1.0.0"} {
+	for k, v := range map[string]any{"source_application": "ops-p4-review", "task_id": task, "application_id": "p4-paired-review", "task_type": "review", "execution_target": "EMPLOYEE_AGENT", "payload_ref": task, "idempotency_key": task, "target_account_ref": digest([]string{f.brand, releasedReviewShop(f.brand)}), "required_runtime_capabilities": []string{"review"}, "required_agent_version": "1.0.0"} {
 		b[k] = v
 	}
 	delete(b, "required_worker_version")
@@ -125,14 +125,14 @@ func (f releasedReviewFixture) queue(t *testing.T, task string) string {
 }
 
 func TestReleasedReviewConfigAndDefaultBoundary(t *testing.T) {
-	f := newReleasedReviewFixture(t, anfToolkitBrand)
+	f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 	for _, mutate := range []func(*Config){
 		func(c *Config) { c.ReleasedReviewScopes = append(c.ReleasedReviewScopes, c.ReleasedReviewScopes[0]) },
 		func(c *Config) {
-			c.ReleasedReviewScopes = []ReviewPilotScope{{BrandID: hcoToolkitBrand, ApplicationID: anfHcoToolkitApp}}
+			c.ReleasedReviewScopes = []ReviewPilotScope{{BrandID: "22222222222222222222222222222222", ApplicationID: "p4-paired-review"}}
 		},
 		func(c *Config) {
-			c.ReleasedReviewScopes = []ReviewPilotScope{{BrandID: bioreToolkitBrand, ApplicationID: bioreToolkitApp}}
+			c.ReleasedReviewScopes = []ReviewPilotScope{{BrandID: "77777777777777777777777777777777", ApplicationID: "p4-legacy-review"}}
 		},
 		func(c *Config) { c.PortableReviewSessions = false },
 		func(c *Config) { c.PortableReviewClosureScopes = nil },
@@ -156,13 +156,13 @@ func TestReleasedReviewConfigAndDefaultBoundary(t *testing.T) {
 }
 
 func TestReleasedReviewWorkspaceCannotUpgradeHistoryOrChangeIdentity(t *testing.T) {
-	f := newReleasedReviewFixture(t, anfToolkitBrand)
+	f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 	old := reviewCollectionRow(t, f.a, f.brand, "legacy", "user")
 	f.send(t, "POST", f.workspacePath(), "", f.workspace, f.workspaceRequest("legacy"), 503)
 	newBody := f.workspaceRequest("legacy")
 	f.send(t, "PUT", f.workspacePath()+"/legacy", "", f.workspace, replaceWorkspaceRequest{ExpectedRevision: old.Revision, Payload: newBody.Payload, Summary: newBody.Summary}, 503)
 	end := now().Add(time.Hour)
-	if err := f.a.DB.Create(&serviceTaskBinding{ID: bindingID("synthetic-p4", "orphan-legacy"), ServiceID: "synthetic-p4", SharedTaskScope: SharedTaskScope{ModuleID: "P4", BrandID: f.brand, ApplicationID: anfHcoToolkitApp, TaskID: "orphan-legacy"}, EmployeeID: "user", ExpiresAt: &end}).Error; err != nil {
+	if err := f.a.DB.Create(&serviceTaskBinding{ID: bindingID("synthetic-p4", "orphan-legacy"), ServiceID: "synthetic-p4", SharedTaskScope: SharedTaskScope{ModuleID: "P4", BrandID: f.brand, ApplicationID: "p4-paired-review", TaskID: "orphan-legacy"}, EmployeeID: "user", ExpiresAt: &end}).Error; err != nil {
 		t.Fatal(err)
 	}
 	f.send(t, "POST", f.workspacePath(), "", f.workspace, f.workspaceRequest("orphan-legacy"), 503)
@@ -182,17 +182,17 @@ func TestReleasedReviewWorkspaceCannotUpgradeHistoryOrChangeIdentity(t *testing.
 }
 
 func TestReleasedReviewExactScopeAndServiceStillRequired(t *testing.T) {
-	f := newReleasedReviewFixture(t, anfToolkitBrand)
+	f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 	for _, path := range []string{
-		"/service-task-workspaces/P4/" + anfHcoToolkitApp + "/" + hcoToolkitBrand + "/tasks",
-		"/service-task-workspaces/P4/" + bapeToolkitApp + "/" + bapeToolkitBrand + "/tasks",
-		"/service-task-workspaces/P4/" + bioreToolkitApp + "/" + bioreToolkitBrand + "/tasks",
-		"/service-task-workspaces/P1/" + anfHcoDailyWorkspaceApp + "/" + f.brand + "/tasks",
+		"/service-task-workspaces/P4/" + "p4-paired-review" + "/" + "22222222222222222222222222222222" + "/tasks",
+		"/service-task-workspaces/P4/" + "p4-export-price-verification" + "/" + "33333333333333333333333333333333" + "/tasks",
+		"/service-task-workspaces/P4/" + "p4-legacy-review" + "/" + "77777777777777777777777777777777" + "/tasks",
+		"/service-task-workspaces/P1/" + pairedDailyWorkspaceApp + "/" + f.brand + "/tasks",
 		"/service-task-workspaces/P2/fake/" + f.brand + "/tasks",
 		"/service-task-workspaces/P3/fake/" + f.brand + "/tasks",
 		"/automation/resources", "/automation/executions", "/automation/my-review-schedules",
 	} {
-		f.send(t, "POST", path+"?brand_id="+f.brand+"&application_id="+anfHcoToolkitApp, "", f.workload, f.workspaceRequest("blocked"), 503)
+		f.send(t, "POST", path+"?brand_id="+f.brand+"&application_id="+"p4-paired-review", "", f.workload, f.workspaceRequest("blocked"), 503)
 	}
 	f.send(t, "POST", f.workspacePath(), "", f.workload, f.workspaceRequest("wrong-service"), 401)
 	f.send(t, "POST", f.workspacePath(), f.login, "", f.workspaceRequest("employee-is-not-service"), 401)
@@ -220,23 +220,23 @@ func TestReleasedReviewExactScopeAndServiceStillRequired(t *testing.T) {
 	f.send(t, "POST", "/automation/my-review-executions", adminLogin, "", f.envelope("scope-task"), 403)
 }
 
-func TestReleasedReviewAFAndHCOFullScopedDeviceFlow(t *testing.T) {
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+func TestReleasedReviewPairedFullScopedDeviceFlow(t *testing.T) {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		t.Run(brand, func(t *testing.T) {
 			f := newReleasedReviewFixture(t, brand)
-			if f.a.hcoAdmission != nil {
-				t.Fatal("new path activated old HCO mode")
+			if f.a.partnerAdmission != nil {
+				t.Fatal("new path activated old PARTNER mode")
 			}
-			entry := f.send(t, "GET", "/me/workbench-task-entry?brand_id="+brand+"&application_id="+anfHcoToolkitApp, f.login, "", nil, 200)
-			if entry["entry"] != "ANF_HCO_REVIEW" || entry["reason"] != "AVAILABLE" {
+			entry := f.send(t, "GET", "/me/workbench-task-entry?brand_id="+brand+"&application_id="+"p4-paired-review", f.login, "", nil, 200)
+			if entry["entry"] != "PAIRED_REVIEW" || entry["reason"] != "AVAILABLE" {
 				t.Fatal(entry)
 			}
 			execution := f.queue(t, "chosen")
 			f.queue(t, "other")
 			proof := portableTestProof(t)
-			approval := map[string]any{"brand_id": brand, "application_id": anfHcoToolkitApp, "task_id": "chosen", "code_challenge": reviewProofDigest(proof)}
+			approval := map[string]any{"brand_id": brand, "application_id": "p4-paired-review", "task_id": "chosen", "code_challenge": reviewProofDigest(proof)}
 			f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", approval, 200)
-			f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof, "runtime_version": "1.1.0", "capabilities": []string{"review", anfActivityList}}, 422)
+			f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof, "runtime_version": "1.1.0", "capabilities": []string{"review", primaryActivityList}}, 422)
 			grant := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof, "runtime_version": "1.1.0", "capabilities": []string{"review"}}, 200)
 			resource, token := grant["resource_id"].(string), grant["device_bearer"].(string)
 			path := "/automation/resources/" + resource
@@ -249,7 +249,7 @@ func TestReleasedReviewAFAndHCOFullScopedDeviceFlow(t *testing.T) {
 				t.Fatal(assignment)
 			}
 			otherProof := portableTestProof(t)
-			f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": brand, "application_id": anfHcoToolkitApp, "task_id": "other", "code_challenge": reviewProofDigest(otherProof)}, 200)
+			f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": brand, "application_id": "p4-paired-review", "task_id": "other", "code_challenge": reviewProofDigest(otherProof)}, 200)
 			otherGrant := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": otherProof}, 200)
 			f.send(t, "POST", path+"/claims", "", otherGrant["device_bearer"].(string), claim, 404)
 			var ex Execution
@@ -276,8 +276,8 @@ func TestReleasedReviewAFAndHCOFullScopedDeviceFlow(t *testing.T) {
 }
 
 func TestReleasedReviewWorkbenchPermissionAndNotReleased(t *testing.T) {
-	f := newReleasedReviewFixture(t, anfToolkitBrand)
-	path := "/me/workbench-task-entry?brand_id=" + f.brand + "&application_id=" + anfHcoToolkitApp
+	f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
+	path := "/me/workbench-task-entry?brand_id=" + f.brand + "&application_id=" + "p4-paired-review"
 	var g Grant
 	if err := f.a.DB.Take(&g, "employee_id = ? AND brand_id = ?", "user", f.brand).Error; err != nil {
 		t.Fatal(err)
@@ -290,7 +290,7 @@ func TestReleasedReviewWorkbenchPermissionAndNotReleased(t *testing.T) {
 	if out["reason"] != "NO_EXECUTE_PERMISSION" || out["entry"] != "" {
 		t.Fatal(out)
 	}
-	out = f.send(t, "GET", "/me/workbench-task-entry?brand_id="+hcoToolkitBrand+"&application_id="+anfHcoToolkitApp, f.login, "", nil, 200)
+	out = f.send(t, "GET", "/me/workbench-task-entry?brand_id="+"22222222222222222222222222222222"+"&application_id="+"p4-paired-review", f.login, "", nil, 200)
 	if out["reason"] != "NOT_RELEASED" || out["entry"] != "" {
 		t.Fatal(out)
 	}
@@ -309,7 +309,7 @@ func TestReleasedReviewStoredIdentityBindingAndRevocation(t *testing.T) {
 		{"summary-marker", &serviceTaskWorkspace{}, "summary", `{}`},
 		{"payload-marker", &serviceTaskWorkspace{}, "payload", `{"task":{}}`},
 		{"binding-owner", &serviceTaskBinding{}, "employee_id", "admin"},
-		{"binding-brand", &serviceTaskBinding{}, "brand_id", hcoToolkitBrand},
+		{"binding-brand", &serviceTaskBinding{}, "brand_id", "22222222222222222222222222222222"},
 		{"binding-task", &serviceTaskBinding{}, "task_id", "other-task"},
 		{"binding-service", &serviceTaskBinding{}, "service_id", "other-service"},
 		{"binding-execution", &serviceTaskBinding{}, "execution_id", "other-execution"},
@@ -322,7 +322,7 @@ func TestReleasedReviewStoredIdentityBindingAndRevocation(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f := newReleasedReviewFixture(t, anfToolkitBrand)
+			f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 			id := f.queue(t, "verify-stored")
 			q := f.a.DB.Model(c.table)
 			switch c.table.(type) {
@@ -380,7 +380,7 @@ func TestReleasedPreparationRequiresBothStoredStates(t *testing.T) {
 }
 
 func TestReleasedPreparationDraftCanBindButCannotDispatchOrSchedule(t *testing.T) {
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		t.Run(brand, func(t *testing.T) {
 			f := newReleasedReviewFixture(t, brand)
 			task := "prepared-draft"

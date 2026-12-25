@@ -1,5 +1,7 @@
 # 合并后稳定性报告 / Post-merge stabilization report
 
+历史报告仅适用于当时的提交和授权。 / Findings apply only to the recorded baseline and authorization.
+
 **PARTIAL** · `OPS_PLATFORM_V2_POST_MERGE_STABILIZATION_V1` · 2026-11-27 · 负责人 / owner 数字分身srin
 
 ## 基线与授权 / Baseline and authority
@@ -32,7 +34,7 @@ python -B scripts/check_governance.py --base 9eb7f29127a1483a928f66dc8ef6a37520a
 | ops-platform-docs | main `b0182f6aafc7283f1633c4578684c82032810034`; ADR branch `dd4eb7daf1d92eb940f7ecc4d28ddc859c204d77` | 文档中心保留，主线登记见上 / retained in the authoritative documentation repository. |
 | ops-portal | `ca0024b1f832e850930db5ac3635ab21b49e74ee`; P2 UI `f811af99a30f9db047d690f6db925a3575ca1395` | `frontend/`, `frontend/modules/p2-image/` |
 | ops-core | `65026ca183027269e687413326359e7913b1aa9e` | `backend/` |
-| ops-p1-data | shared `35e388203e78bf37d3c0528e91bde87096adade5`; P3 `8f8766fe207b847ad6d9080f7a0b940cf3a58f06`; ANF/HCO `d2d50ae7fac27cc16110104e40b59e955450e08e` | `functions/`, `functions/p3/`, `functions/p1_anf_daily/` |
+| ops-p1-data | shared `35e388203e78bf37d3c0528e91bde87096adade5` · P3 `8f8766fe207b847ad6d9080f7a0b940cf3a58f06` · [专项版本 / Project revision](https://github.com/srinnnn/ops-platform-v2/blob/1675bc5c2379bda4606941863f1b46562d7fa1b1/docs/POST_MERGE_STABILIZATION_REPORT.md#L35) | `functions/`, `functions/p3/` · 专项目录见原件 / See the linked source for project paths |
 | ops-p2-image | `1fafce36618492e26024517d75ebe2e26ce96f1c` | `functions/p2-image/` |
 | ops-p3-config | `11eddaecab8644395815b161331f82557caf8f02` | 原设计保留，执行代码来自共享仓 / design retained; runtime comes from the shared repository. |
 | ops-p4-review | `b8a89311b476b2854508b5cd6f0ea33e89181b48` | 原设计保留，复查实现位于 `functions/p4/` / design retained; review runtime resides in Functions. |

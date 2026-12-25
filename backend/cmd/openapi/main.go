@@ -180,6 +180,9 @@ func main() {
 			}
 			path := parts[1]
 			method := strings.ToLower(parts[0])
+			if projectOnlyOperation(method, path) {
+				return true
+			}
 			op := map[string]any{"responses": map[string]any{"200": map[string]any{"description": "Success; see API_CONTRACT.md for result fields and business semantics"}, "401": map[string]any{"description": "No trusted identity"}, "403": map[string]any{"description": "Permission denied"}, "409": map[string]any{"description": "Revision/idempotency/lease conflict"}, "422": map[string]any{"description": "Invalid input"}, "503": map[string]any{"description": "Dependency unavailable or outcome unknown"}}}
 			var body *ast.BlockStmt
 			switch h := call.Args[1].(type) {
@@ -294,7 +297,7 @@ func main() {
 			return true
 		})
 	}
-	doc := map[string]any{"openapi": "3.1.0", "info": map[string]any{"title": "Operations Core Go API", "version": "0.1.0", "description": "Generated Go path and JSON struct inventory. Required-field, permission, idempotency and response semantics are defined in API_CONTRACT.md and behavior tests; external consumers remain pending."}, "paths": paths}
+	doc := map[string]any{"openapi": "3.1.0", "info": map[string]any{"title": "Operations Core Go API", "version": "0.1.0", "description": "Public Go path and JSON struct inventory. Project-only operations and private request variants are documented separately. Required-field, permission, idempotency and response semantics are defined in API_CONTRACT.md and behavior tests; external consumers remain pending."}, "paths": paths}
 	b, e := json.MarshalIndent(doc, "", "  ")
 	if e != nil {
 		panic(e)

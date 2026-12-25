@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "scope": "platform-plugin-sdk",
+  "environment": "LOCAL",
+  "trees": [
+    "sdk",
+    "backend",
+    "frontend",
+    "functions",
+    "scripts",
+    "governance",
+    "docs",
+    "README.md",
+    "AGENTS.md"
+  ],
+  "standards": [],
+  "technical_review": true,
+  "cases": [
+    {
+      "id": "CORE",
+      "title": "中台公共 SDK",
+      "check": "从现有服务及消费者提取浏览器端可安装软件包。覆盖身份、成员及授权读取、通用任务、文件、审计及通知，遵循本人范围、幂等与结果不明处理。不得内置具体品牌、依赖业务目录或另建服务端接口。",
+      "expect": {
+        "installable": true,
+        "scoped": true,
+        "unsafe_replay": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "PLUGIN",
+      "title": "插件公共 SDK",
+      "check": "现有浏览器插件公共登记、连接、状态、暂停、恢复、撤销和版本核对可独立使用。保留本人确认、断线和换人保护，旧任务禁止接管，禁止暴露凭据、扩权和把采集完成当作业务成功。",
+      "expect": {
+        "installable": true,
+        "protected": true,
+        "brand_dispatch": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "TREE",
+      "title": "主线零品牌",
+      "check": "候选完整文件树仅含中台与插件公共能力和必要支撑。文件名、正文、文档、测试、配置、迁移和制品均无具体品牌内容，不能通过掩码、改名、隐藏或删检查通过。",
+      "expect": {
+        "public_tree": true,
+        "brand_residue": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "COMPAT",
+      "title": "保护原件、升级和当前任务",
+      "check": "保留原有专项、历史版本与原始迁移的可追溯性。核对公共服务升级与当前任务的权限隔离，未授权的读取、执行与重复写入必须拒绝。已确认的历史测试单不要求保留或恢复，两个待重做模块不做专用兼容。不改公司数据、权限或流水线。",
+      "expect": {
+        "history": true,
+        "migrations": true,
+        "current_authorization": true,
+        "unauthorized_replay": false
+      },
+      "proof": [
+        "record"
+      ]
+    },
+    {
+      "id": "GIT",
+      "title": "按审批路径交付",
+      "check": "已有工作分支提交、同步、验证。仅在零品牌及兼容验证、同版检查和独立复审全部通过后经 PR 合并并读回主线，不新建远端分支，不改写历史。",
+      "expect": {
+        "checked": true,
+        "reviewed": true,
+        "merged": true,
+        "new_branch": false
+      },
+      "proof": [
+        "record"
+      ]
+    }
+  ]
+}

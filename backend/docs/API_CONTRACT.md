@@ -55,7 +55,7 @@ OIDC 刷新成功后使用原会话到期时间签发新的会话 Cookie，原 C
 | /audit-events、/statistics/usage、/statistics/audit-summary | 可信来源事件、幂等摄取、管理查询及分类统计；显式启用的审计汇总与新版时间分页见文末专项契约 |
 | /operations、/operations/{operation_id}、/operations/{operation_id}/acknowledgement | 显式启用后的本人回执列表、详情与确认；保持当前员工归属及独立核验门禁 |
 | /files、/files/metadata、/files/{id}/metadata | 有界上传、可信已保存引用核验及元数据 |
-| /files/{id}/access-authorizations、content | 60 秒下载授权。每次请求重新鉴权、核对整文件大小与 SHA-256，成功下载逐次审计。仅 AF/HCO 的 P4 应用 <code>p4-anf-hco-review</code> 任务原表（.xlsx，存储类型 application/octet-stream）支持单段 <code>Range: bytes=start-end</code>，两端均包含，末字节超过文件时截到文件末尾。成功返回 206、Accept-Ranges: bytes、Content-Range 和本段 Content-Length。格式错误、多段、倒序或起点越界返回 416 和 <code>Content-Range: bytes */总长度</code>。未指定范围或其他文件仍返回 200 整文件 |
+| /files/{id}/access-authorizations、content | 60 秒下载授权。每次请求重新鉴权、核对整文件大小与 SHA-256，成功下载逐次审计。公共下载返回 200 整文件。[历史单段下载约束](https://github.com/srinnnn/ops-platform-v2/blob/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/backend/docs/API_CONTRACT.md#L58)仅适用于原专项范围。 |
 | /warehouse/datasets、queries、write-requests | 独立数据集授权、结构化查询、持久批次协调及回读 |
 | /automation/resources、executions、reconciliations | 资源注册/心跳/投递/领取/续租/报告/撤销/过期协调 |
 | /automation/executions/{id}/reconciliations、coordination-evidence、closure-evidence | 可信UNKNOWN协调、受控元数据读回及独立停止/清理验证 |
@@ -183,7 +183,7 @@ HA 运行时契约读取失败（含请求取消）返回 503 DEPENDENCY_UNAVAIL
 
 名称与别名按Unicode小写、去首尾空白及连续空白折叠后匹配；不做Unicode兼容折叠或猜测品牌合并。搜索q匹配display_name/非空official_name/aliases，返回按真实brand_id一条，不按命中的别名展开。q最多200 rune，query不接受重复/未知键，分页仍沿原mgPage及其规模边界；q绑定分页上下文，不改Cursor模块。
 
-名称/官方名称/别名跨品牌冲突由归一化词SHA256主键原子保留+owner回读拒绝409 BRAND_NAME_CONFLICT；同品牌别名大小写等同展示名可保留（NIKE/Nike），别名数组内归一化重复拒绝422。最多50条别名，各最多200 rune。两个例外仅限精确历史组合AF&HCO→Abercrombie & Fitch/Hollister、爱茉莉&coach→爱茉莉/Coach。只能这两个对应品牌持有，不能以组合为新品牌名称；组合搜索要求归一化后完整相等，不能通过片段把关联品牌误归属。候选保留显式来源关系。
+名称/官方名称/别名跨品牌冲突由归一化词SHA256主键原子保留+owner回读拒绝409 BRAND_NAME_CONFLICT；同品牌别名大小写等同展示名可保留，别名数组内归一化重复拒绝422。最多50条别名，各最多200 rune。旧组合只用于查询，不能作为新品牌名称或通过片段推断关联，结果按独立 ID 去重。[原组合归属及匹配规则](https://github.com/srinnnn/ops-platform-v2/blob/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/backend/docs/API_CONTRACT.md#L186)保留在旧版本。
 
 写接口沿原Idempotency-Key/事务及CAS，所有更新必须expected_revision；旧版本409 REVISION_CONFLICT；ID不能改。普通员工/委托应用管理员不能写品牌主数据，品牌可见不等于管理权，不能表达品牌主数据管理范围的委托继续403；无权读取隐藏404，依赖异常503原Envelope脱敏，不返回SQL/驱动信息。不得据503自动重试可能提交未知的写入。
 
@@ -197,7 +197,7 @@ HA 运行时契约读取失败（含请求取消）返回 503 DEPENDENCY_UNAVAIL
 
 所有通过App.ServeHTTP的HTTP请求在身份验证/HA检查/路由之前生成一次服务端request_id，经私有请求上下文及响应封装传递。响应X-Request-ID、错误Envelope的error.request_id、该请求实际产生的品牌业务审计details.request_id保持一致；忽略客户端同名Header，也不采用响应附带的覆盖值。错误Envelope的五个字段、业务错误码、outcome及状态码不变；无新增公开路径/请求或响应JSON结构。幂等重放不生成第二份业务审计，原审计保留原请求ID，本次响应使用本次请求ID。
 
-候选华润零售增加已确认别名华润，Columbia增加已确认别名哥伦比亚；两者正式展示名、official_name=null、26品牌数与其他别名/组合关系不变。Schema要求两别名存在；搜索四种名称返回各自同一brand_id且不重复。不自动导入候选。品牌名称保留的Schema启动/HA验证强化为实际数据库key_hash单列主键，不以模型标签/列存在替代唯一性证明；不自动修复。
+名称及别名查询同一对象时仅返回一个 `brand_id`，候选数据不自动导入。品牌名称保留的Schema启动/HA验证强化为实际数据库key_hash单列主键，不以模型标签/列存在替代唯一性证明；不自动修复。
 
 ## PR8 适配 PR9 的日志关联
 
@@ -711,16 +711,9 @@ govulncheck -mode binary dist/maintenance/ops-maintenance
 ## 共享容器签发与 P4 文件归档
 
 - `POST /api/core/v1/service-credentials` 消费经批准的首次认证渠道提供的工作负载凭据。请求体为 `module_id`、`brand_id`、`application_id`、`task_id`，P1 另需 `report`。Core 根据可信任务绑定解析员工和授权版本。成功返回五分钟的 `access_token`、`token_type`、`expires_at`。每次消费重新核对任务绑定、员工、品牌及应用授权。现有启动流程尚待装配真实工作负载适配器。
-- `PUT /api/core/v1/service-file-uploads/{operation_id}` 接收 P4 任务 Bearer。正文是 `application/octet-stream` 原字节，头部为 `Content-Disposition: attachment; filename=...`、`X-File-Role`（`original`、`result` 或下述 BAPE 专用的 `evidence`）、`X-File-Size`（十进制字节数）和 `X-File-SHA256`（64 位小写十六进制）。品牌、应用和任务来自凭据。回执包含 `scope`、`file_id`、`file_role`、`original_name`、`size`、`sha256`。
-- BAPE 的派生证据使用 `evidence` 角色、`bape-evidence-<64位小写十六进制>` 操作号和 `evidence-000001.json.part` 格式的文件名，分片从 1 编号，每片 1 字节至 1 MiB。写入和服务端回读分片回执均需要任务本人当前具备 file.upload 与 execute，提交前再次核对任务票据有效期。各片持久写入同一 Core 任务工作区，使用独立的检索键和幂等回执。通用文件目录、原文件接口及核价结果下载均不返回这些分片；旧版 Core 拒绝此角色。
-- `GET /api/core/v1/bape-evidence/{task_id}/{file_id}/content?brand_id=<BAPE>` 使用员工会话与 `X-BAPE-Evidence-Operation` 头，每次检查任务本人和当前 BAPE 价格核验查看权，并校验归属、大小与 SHA-256。成功返回 `application/octet-stream`、`Content-Length` 和 `X-File-SHA256`。
-- Rituals 已确认的原 PDF 使用同一任务私有分块存储。仅 Rituals 既有品牌和核价应用可以写入，要求 `evidence` 角色、`rituals-pdf-<64位小写十六进制>` 操作号与 `source-<文档SHA256>-000.pdf.part` 格式的文件名，序号从 0 起。每片最多 1 MiB。普通文件目录不登记这些原件。
-- `GET /api/core/v1/rituals-pdf/{task_id}/{file_id}/content?brand_id=<Rituals>` 要求员工本人登录、当前核价查看权和 `X-Rituals-PDF-Operation` 操作头。Core 核实分块与任务、员工、品牌、应用、归档回执和摘要的对应关系，再返回字节。工作台经 Functions 提取已确认页。先部署 Core 再启用 Rituals 原件归档，旧 Core 会拒绝新的分块请求；原件及其收据在版本回退后保留。
-
+- `PUT /api/core/v1/service-file-uploads/{operation_id}` 接收 P4 任务 Bearer。正文是 `application/octet-stream` 原字节，头部为 `Content-Disposition: attachment; filename=...`、`X-File-Role`（`original`、`result`）、`X-File-Size`（十进制字节数）和 `X-File-SHA256`（64 位小写十六进制）。品牌、应用和任务来自凭据。回执包含 `scope`、`file_id`、`file_role`、`original_name`、`size`、`sha256`。
 - `GET /api/core/v1/service-file-uploads/{operation_id}` 回读当前任务的已提交回执。每个文件使用一个稳定操作 ID。首次 PUT 返回 201，已提交后匹配的重试返回 200，内容或归属变化返回 409。GET 返回 404 表示当前未观察到可读回执，原请求可能仍在处理。超时或未知时，先查再用同一 ID 重试。两份回执均确认后由 P4 标记已归档。
-- `GET /api/core/v1/service-file-uploads/{operation_id}/content` 供碧柔 P4（`p4-biore-review`）使用同任务短期 Bearer 读取已提交的 `original`。Core 检查当前任务绑定、归属、员工的 `file.upload` 和 `execute` 权限，并核对回执、文件记录、大小与 SHA-256。成功返回 200、`application/octet-stream`、`Content-Length` 与 `X-File-SHA256`，在共享存储开启该文件并返回内容。读取事件由 Core 审计。P4 收到内容后再次核对 SHA-256，再用于预览或已授权设备领料。
-- Rapido P4 的同一路径只读取该任务已冻结的标准。须明确登记该品牌和应用的采集工作区。Core 核对任务所有者、唯一已确认的输入、上传回执及文件摘要。其他任务、结果文件及设备执行不在此范围。
-- Rapido 任务服务新归档的原件与结果仅供任务本人读取。员工端通用文件接口同样核对任务归属、当前查看权和对应的文件操作权限。撤销查看或下载权限后，已签发的下载票据随即失效。普通员工上传的同名文件仍按原品牌权限处理。回退应使用保留本人鉴权且关闭 Rapido 新工件写入的兼容版本。
+- `GET /api/core/v1/service-file-uploads/{operation_id}/content` 使用同一任务的短期 Bearer 读取已提交的 `original`。仅限已授权读取原表的范围。Core 复核当前任务绑定、所有者、员工的 `file.upload` 和 `execute` 权限，并校验回执、文件记录、大小与 SHA-256。
 - 原表内容读取返回 401 表示 Bearer 不合法或已过期，403 表示当前绑定或权限不满足，404 表示该操作 ID 没有本任务可见的已提交原表。查结果包操作 ID、其他任务操作 ID 或直接传入通用文件 ID 均不会返回内容。存储不可用或文件校验失败返回 503。已有上传、回执、员工下载契约继续适用。
 - 员工通过现有 `access-authorizations` 和 `content` 接口下载。测试需分别核对两个文件的 SHA-256。Portal 员工会话与共享容器凭据各自适用对应入口。
 
@@ -728,40 +721,37 @@ govulncheck -mode binary dist/maintenance/ops-maintenance
 
 `GET /api/core/v1/statistics/task-summary` 由 Portal 使用员工会话请求，仅当前有效的 Core 超管可读，无查询参数。Core 使用配置中的试点品牌和应用，请求 P1、P4 各自的 `task-metrics/summary`。响应包含北京时间日期和统计窗口、`sources` 和 `totals`，来源各自携带 `as_of`、`status`、`coverage` 和三项指标。单个来源不可用时保留另一个来源，无法确认的合计为 `null`。超出新鲜度窗口的来源标记 `STALE`，数字为 `null`。两个来源均无可核验快照时返回 503。三项指标为 `created_task_count`、`queued_task_count`、`running_application_count`，试点范围的明确空数据为 0。
 
-## BIORE_WEB_REVIEW_V1 员工任务绑定（增量候选）
+## 员工任务绑定
 
 - P4 完成经员工会话鉴权的任务创建后，以工作负载 Bearer 调用 `POST /api/core/v1/service-task-intents`。正文包含 `module_id,brand_id,application_id,task_id,employee_id`，P1 另传 `report`。员工 ID 来自 P4 的可信创建记录。调用方在返回 200 后再交给 Portal 确认。重试使用相同 ID。归属/范围冲突 409。这个增量服务端接口待三端正式契约评审。
 - Portal 以当前 UAC 会话、同源 Origin 和 CSRF 调用 `PUT /api/core/v1/service-task-bindings/{task_id}`。正文为 `module_id,brand_id,application_id`（P1 另传 report）。只确认已登记且与会话员工及范围匹配的任务。未登记 404，冲突或已撤销 409。200 返回 binding_id、state、revision、expires_at。有效期七日；有效期内重复调用保留原版本与期限，过期后同一员工重新授权产生新版本。
 - `POST /api/core/v1/service-task-bindings/{binding_id}/revocations` 接受 expected_revision、reason，仅本人或超管能撤销；版本过期 409。下一次消费时复核版本及员工权限。撤销为终态。
-- P4 后端经现有 service-credentials 换取五分钟任务 Bearer。服务身份从受控配置取得，碧柔文件操作核验 file.upload。派发前可用同 scope 领证核对绑定，文件凭据仅限归档操作。已关联的 Core 执行记录还需通过发起员工、任务、品牌、应用与来源核对。配置 verifier_ref 后启用本节增量入口。
+- P4 后端经现有 service-credentials 换取五分钟任务 Bearer。服务身份从受控配置取得，文件操作核验 file.upload。派发前可用同 scope 领证核对绑定，文件凭据仅限归档操作。已关联的 Core 执行记录还需通过发起员工、任务、品牌、应用与来源核对。配置 verifier_ref 后启用本节增量入口。
 
 ### 员工设备与执行回执
 
 | 请求 | 凭据及数据 | 成功响应 |
 | --- | --- | --- |
-| GET `/api/core/v1/automation/my-review-resources?brand_id=…&application_id=p4-biore-review` | 员工 Cookie，复核当前试点 execute。查询本人仍在心跳窗口内的 READY / BUSY 资源，要求 EMPLOYEE_AGENT、版本至少 1.0.0、已登记 review 和当前品牌能力。 | 200，resources 数组包含 resource_id、resource_generation、runtime_version、state、last_heartbeat。没有合适资源时数组为空。 |
-| POST `/api/core/v1/automation/my-review-executions` | 同一员工 Cookie、Origin、CSRF，原 1.1-draft.1 EXECUTION_REQUEST，来源 ops-p4-review，目标 EMPLOYEE_AGENT，应用 p4-biore-review，task_type=review，payload_ref 与 idempotency_key 均为 task_id。P4 持久保存首次 envelope。 | 202，含 execution_id 和 task_id 的原有派发回执。当前 execute 与有效员工绑定共同授权。 |
-| GET `/api/core/v1/automation/my-review-executions/{task_id}?brand_id=…&application_id=p4-biore-review` | 同一员工 Cookie。派发超时先按原 task_id 查回执。 | 200，execution_id、task_id、source_application、dispatch_state、revision。有效绑定尚无执行记录返回 404。 |
+| GET `/api/core/v1/automation/my-review-resources?brand_id=…&application_id=…` | 员工 Cookie，复核当前试点 execute。查询本人仍在心跳窗口内的 READY / BUSY 资源，要求 EMPLOYEE_AGENT、版本至少 1.0.0、已登记 review 和当前品牌能力。 | 200，resources 数组包含 resource_id、resource_generation、runtime_version、state、last_heartbeat。没有合适资源时数组为空。 |
+| POST `/api/core/v1/automation/my-review-executions` | 同一员工 Cookie、Origin、CSRF，原 1.1-draft.1 EXECUTION_REQUEST，来源 ops-p4-review，目标 EMPLOYEE_AGENT，应用与已确认的任务绑定一致，task_type=review，payload_ref 与 idempotency_key 均为 task_id。P4 持久保存首次 envelope。 | 202，含 execution_id 和 task_id 的原有派发回执。当前 execute 与有效员工绑定共同授权。 |
+| GET `/api/core/v1/automation/my-review-executions/{task_id}?brand_id=…&application_id=…` | 同一员工 Cookie。派发超时先按原 task_id 查回执。 | 200，execution_id、task_id、source_application、dispatch_state、revision。有效绑定尚无执行记录返回 404。 |
 | POST `/api/core/v1/automation/executions/{execution_id}/lease-checks` | 已获信的资源身份。正文包含 task_id、brand_id、application_id、resource_id、resource_generation、lease_id、fencing_token。P4 服务在每次授权读取、上报前转交设备凭据及本次租约。 | 200，回显核实的以上字段及 employee_id、execution_id、execution_revision、execution_target、lease_expires_at。已失效或失配的租约拒绝。 |
 
-批准配对时，碧柔资源取得 `review` 与 `biore.<brand_hash>` 两项能力，brand_hash 为对 UTF-8 编码的 brand_id 计算的 SHA-256 小写十六进制。此专用设备只领取本人、相应品牌的碧柔执行。现有通用注册、heartbeat、claim、renewal、events 继续使用 1.1-draft.1 运行协议。客户端应在实际配对插件兼容且在线时发送心跳。Core 按登记的员工、设备代次、心跳、执行、活动绑定、当前权限和账户锁验证。插件在线状态由本机程序核实。
+资源须登记员工、设备代次和对应范围的能力，只能领取本人的已授权任务。现有通用注册、heartbeat、claim、renewal、events 继续使用 1.1-draft.1 运行协议。客户端应在实际配对插件兼容且在线时发送心跳。Core 按登记的员工、设备代次、心跳、执行、活动绑定、当前权限和账户锁验证。插件在线状态由本机程序核实。
 
 配置缺少已批准的生产资源身份和注册 provider 时，资源注册与租约校验无法完成员工 SIT 链路。当前 CLI 默认的 SessionIdentity 只接受员工会话。注入测试用合成 provider 得到的结果只代表隔离验证。
 
-## 碧柔品牌工具集
+## 工具集授权与下载
 
-Portal 通过同源 Core 请求获取安装包。两个 GET 接口都要求当前员工会话、有效品牌及应用访问资格和 `P4 / p4-biore-review / view` 动作，品牌参数限定为已登记的碧柔试点品牌。
+旧工具目录和下载已停用。保留两个目录地址及其三个下载地址，仅作身份与访问范围核验并拒绝访问。没有会话返回 401，无权访问或已停用返回 403，对员工隐藏的范围可返回 404，基础版按原限制返回 503。不会返回目录或 ZIP，也不会产生安装包下载成功记录。
 
-| 请求 | 结果 |
-| --- | --- |
-| `GET /api/core/v1/brand-toolkits/{brand_id}` | `200` 返回 `brand_id` 和 `items`。数组固定包含 `biore-worker` 与 `biore-chrome` 两项，每项有 `id`、`name`、`available`、`version`、`size`、`sha256` 和 `path`。尚未发布时 `available=false`，版本、大小、哈希和路径为 `null`。 |
-| `GET /api/core/v1/brand-toolkits/{brand_id}/{component}/content` | `200` 返回 `application/zip` 附件，含 `Content-Length`、`X-File-SHA256` 及 `Cache-Control: private, no-store`。未发布组件返回 `404 COMPONENT_NOT_PUBLISHED`。下载前核对文件大小和 SHA-256，并记录 `file.download` 审计。 |
+旧品牌目录为 `GET /api/core/v1/brand-toolkits/{brand_id}`，旧下载后缀为 `/{component}/content`。
 
-缺少会话返回 401，权限不足返回 403。对员工隐藏的品牌也可返回 404。安装目录异常、清单无效或 ZIP 校验失败返回 503。下载路径使用同源 Core 前缀，Portal 的组件 ID 和目录字段沿用 P4 工具集。现有 Core 文件下载接口继续处理业务归档。
+业务归档仍走 Core 文件接口。公共插件下载独立于旧工具接口，具体响应见[公共接口清单](openapi.json)。
 
 ## 任务工作区持久化
 
-基础路径为 `/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks`。首个开放范围 `P4/p4-biore-review/f394db42f21dc0b14546113c6bad3224` 继续使用已有工作区专用 Bearer。其他试点从 `shared_workload.workspace_scopes` 取得独立的范围授权，每份 Bearer 只允许访问登记的板块、应用、品牌组合。ANF 与 HCO 即使共用应用标识，也各使用本品牌的 Bearer。共享文件归档凭据无法调用此接口。Core 用当前员工状态、品牌、板块、应用及动作复核访问。
+基础路径为 `/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks`。工作负载按 `shared_workload.workspace_scopes` 登记的板块、应用及品牌组合取得独立授权。同一应用的不同授权范围不得共用 Bearer。共享文件归档凭据无法调用此接口。Core 用当前员工状态、品牌、板块、应用及动作复核访问。
 
 | 请求 | 授权与结果 |
 | --- | --- |
@@ -774,9 +764,11 @@ Portal 通过同源 Core 请求获取安装包。两个 GET 接口都要求当�
 
 工作区可先于任务意图创建。已有绑定必须与任务和归属一致，撤销后拒绝写入。P1 登记报告绑定时，绑定的 `report` 须与范围配置一致。读取仍受当前 `view` 权限保护。未认证返回 401，范围或权限不符返回 403，未知任务返回 404，超限返回 413，请求无效返回 422。未配置专用工作区校验时接口返回 503。配置专用校验且缺少 0011 时，Core 拒绝启动。
 
-### 碧柔 P1 工作区文件
+### P1 工作区文件
 
-在上述基础路径之后追加 `/{task_id}/files/{operation_id}`。日报工作负载使用相同的精确 P1 工作区 Bearer。Core 从工作区取得任务所有者，并核对当前 `file.upload` 与 `execute`，以及相关任务绑定。
+以下为保留的公共处理能力。当前版本没有开放新的 P1 工作区配置，历史配置也不能用于访问。合成范围下的处理器测试不代表已开通业务。
+
+在上述基础路径之后追加 `/{task_id}/files/{operation_id}`。工作负载使用相同的精确 P1 工作区 Bearer。Core 从工作区取得任务所有者，并核对当前 `file.upload` 与 `execute`，以及相关任务绑定。
 
 | 请求 | 结果 |
 | --- | --- |
@@ -784,29 +776,23 @@ Portal 通过同源 Core 请求获取安装包。两个 GET 接口都要求当�
 | `GET` 文件路径 | 读回本任务的已提交回执，包含 `scope`、`file_role`、`original_name`、`size`、`sha256` 和 `file_id`。没有回执返回 404。 |
 | `GET` 文件路径 + `/content` | 只读回已提交的 `original` 文件。Core 在返回文件前核对尺寸和 SHA-256，并附上相应头部。没有原表回执返回 404。 |
 
-日报网关检查当前员工是否为任务所有者，再通过 Core 的文件元数据、下载授权及内容接口交付日报产物。Core 员工文件接口继续按品牌、应用和动作授权。
+Core 员工文件接口继续按品牌、应用和动作授权。
 
-## 上海 SIT 新增 P4 员工执行范围
+## P4 员工执行范围
 
-`shared_workload.review_pilots` 可选配置 `{brand_id, application_id}` 对，仅接受 `p4-anf-hco-review` 或 `p4-bape-price-verification`。ANF、HCO 各以独立品牌配置。按既有接口登记可信任务意图、由员工会话确认绑定，再发起 `my-review-executions`。请求体沿用 `1.1-draft.1`，来源为 `ops-p4-review`，目标为 `EMPLOYEE_AGENT`，载荷引用和幂等键均为任务编号。既有复查使用 `review`，ANF/HCO 的只读活动列表使用下文定义的 `anf_activity_list`。
+`shared_workload.review_pilots` 仅按已批准的 `{brand_id, application_id}` 组合登记。按既有接口登记可信任务意图、由员工会话确认绑定，再发起 `my-review-executions`。请求体沿用 `1.1-draft.1`，来源为 `ops-p4-review`，目标为 `EMPLOYEE_AGENT`，载荷引用和幂等键均为任务编号。
 
-受信员工资源同时登记 `review` 与 `p4-review.` 加 UTF-8 `brand_id + NUL + application_id` 的 SHA256 小写十六进制。资源查询、领取及 lease-checks 均核对精确范围、员工和任务绑定。新范围缺少配置时拒绝。碧柔原有 `biore.` 品牌能力、任务接口及授权形式继续可用。服务凭据可读取本任务的已归档原表，校验范围、原表角色、文件大小和摘要。
+受信员工资源同时登记 `review` 与 `p4-review.` 加 UTF-8 `brand_id + NUL + application_id` 的 SHA256 小写十六进制。资源查询、领取及 lease-checks 均核对精确范围、员工和任务绑定。新范围缺少配置时拒绝。服务凭据仅可在获准的任务范围内读取已归档的原表，并须核对原表角色、文件大小和摘要。
 
-Core 高可用配置将该列表纳入契约摘要。部署方按实际注册值在两个副本配置相同列表，通过受信登记渠道授予员工资源能力，并验证旧碧柔任务和撤权行为。测试凭据只用于隔离环境。
+Core 高可用配置将该列表纳入契约摘要。部署方按实际注册值在两个副本配置相同列表，通过受信登记渠道授予员工资源能力，并验证跨范围拒绝和撤权行为。测试凭据只用于隔离环境。
 
-## BAPE 品牌工具下载
+## 应用工具下载
 
-员工通过 `GET /api/core/v1/application-toolkits/{brand_id}/p4-bape-price-verification` 读取品牌及应用限定的员工采集包目录。Core 从当前镜像内只读目录 `/opt/ops-core-release/bape-collector` 提供 `bape-catalog-collector`，沿用员工查看权限与下载审计。响应包含 `brand_id`、`application_id` 和 `items`。上海过渡期间沿用原 NAS 目录与旧组件下载地址，新组件不可下载。按镜像内固定 SHA-256 启用原件采集包后，旧组件下载地址返回 404。
-
-### ANF 和 HCO 品牌工具下载
-
-同一接口支持 ANF 和 HCO 品牌及 `p4-anf-hco-review`。上海 SIT 的两个品牌以各自的品牌与应用授权下载同一员工安装包。列表仅显示 `p4-pilot-worker`，下载使用包含摘要的版本地址；员工无法从该入口领取旧的活动复查本机工具。下载授权和任务执行授权各自校验。
-
-Portal 使用与碧柔品牌工具集相同的组件字段。清单中已有记录且对应 ZIP 为普通文件、大小匹配时，`available` 为 `true`。未就绪时返回 `available=false`，版本、大小、哈希和路径为 `null`。`path` 为同一清单路由加 `/{component}/content`，目录和下载都校验员工会话及相应品牌、P4 应用当前的 `view` 权限。下载前核对文件大小与 SHA-256 并记入审计。找不到组件或 ZIP 时返回 `404 COMPONENT_NOT_PUBLISHED`，清单的品牌、应用或组件不匹配时返回 `503 TOOLKIT_CATALOG_INVALID`，文件大小或 SHA-256 不匹配时返回 `503 FILE_INTEGRITY_ERROR`。
+应用目录 `GET /api/core/v1/application-toolkits/{brand_id}/{application_id}` 和其下 `/{component}/content`、`/{component}/content/{sha256}` 两条下载路径均已停用。沿用[旧工具接口的拒绝规则](#工具集授权与下载)。不会查找安装清单或打开安装包，任务执行授权仍单独校验。
 
 ## P4 按任务授权本机执行（候选）
 
-启用 `portable_review_sessions` 且完成工作负载范围和 `0012_p4_review_sessions` 迁移后，ANF/HCO 活动复核和 BAPE 价格核验可使用员工 Portal 会话批准单次接单。设备名称、先前的设备登记和工号均不在请求体内。员工身份取自 Core 会话，Core 对品牌、应用、任务的归属及当前 `execute` 权限实时校验。碧柔 P4 和其他执行端的协议照常适用。
+启用 `portable_review_sessions` 且完成工作负载范围和 `0012_p4_review_sessions` 迁移后，已单独登记的范围可使用员工 Portal 会话批准单次接单。设备名称、先前的设备登记和工号均不在请求体内。员工身份取自 Core 会话，Core 对品牌、应用、任务的归属及当前 `execute` 权限实时校验。
 
 | 接口 | 请求及响应 |
 | --- | --- |
@@ -814,17 +800,11 @@ Portal 使用与碧柔品牌工具集相同的组件字段。清单中已有记�
 | POST `/api/core/v1/automation/review-session-grants/redeem` | 本机程序提交 JSON `code_verifier`。200 返回 `device_bearer`、`resource_id`、`resource_generation`、`expires_at`、`brand_id`、`application_id`、`task_id`。尚未批准返回 404。批准窗口过期返回 410。相同证明在批准窗口内重试返回同一个资源与凭据。 |
 | GET `/api/core/v1/automation/my-review-resources?brand_id=…&application_id=…` | 员工会话与当前 `execute` 权限。响应保留 `resources`，并给出布尔值 `portable_review_available`。Portal 仅在当前品牌应用明确返回 `true` 时显示短期授权入口。 |
 
-领取时可提交字符串 `collection_source_protocol` 声明客户端能力。来源由服务端决定，普通复查兼容旧请求。合成来源首次和重复领取均要求 `af-hco-synthetic-v1`，否则返回 409 `REVIEW_SOURCE_PROTOCOL_REQUIRED`。批准时锁定来源，实际签发时保存独立回执。合成来源响应含 `collection_source`，员工与管理端历史记录仅凭核实过的签发回执显示 `collection_source_mode`。
-
-ANF 和 HCO 的 Functions 可在已登记的 `p4-anf-hco-review` 范围派发只读活动列表。先以本品牌工作区身份保存任务摘要，包含 `task_type=anf_activity_list`、品牌、应用、任务和店铺，再沿用员工绑定和 `my-review-executions`。员工必须有当前品牌的执行权限。核心服务按摘要核对任务类型，并核对 `target_account_ref` 是原品牌和店铺的既有摘要。普通复查兼容历史工作区记录。两个任务类型不能互换。
-
-活动列表沿用 `1.1-draft.1`，派发方为 `ops-p4-review`，目标为 `EMPLOYEE_AGENT`，载荷版本为 `1.0.0`。`payload_ref` 和 `idempotency_key` 均等于任务编号。`task_type=anf_activity_list`、`required_runtime_capabilities=["anf_activity_list"]` 和 `required_agent_version=1.1.0` 必须同时满足。领取回执含原任务类型和账户范围，心跳、租约、归档和带签名的关闭回执沿用已有接口。
-
-新版 ANF/HCO 员工程序兑换时同时提交 `runtime_version`（至少 `1.1.0`）和 `capabilities=["review","anf_activity_list"]`。版本和能力固定到本次任务资源。老程序只提交 `code_verifier` 时可照常处理普通复查；对活动列表返回 409 `REVIEW_AGENT_CAPABILITY_REQUIRED`。设备列表可用 `task_type=anf_activity_list` 筛选本品牌已登记的可用设备。已批准的常驻设备继续按其登记版本和能力领取，便携设备继续依赖对应品牌已生效的便携授权。上海后继镜像须完成版本登记才接受新活动任务。回退到旧镜像前，仍可领取的活动列表必须先完成或取消，已领取的活动列表必须取得关闭回执。如仍有此类任务，回退返回 ANF_ACTIVITY_DRAIN_REQUIRED 并保留当前版本。普通复查及已完成关闭或未领取即取消、过期的活动列表允许回退。旧 Core 只接受原有兑换字段。
+领取时可提交 `collection_source_protocol` 声明客户端能力。来源由服务端决定，批准时锁定；实际签发时单独留存回执。要求特定协议的任务在初次及重复领取时都须满足协议要求，否则返回 409 `REVIEW_SOURCE_PROTOCOL_REQUIRED`。仅凭已核实的回执显示来源。
 
 证明使用 32 个随机字节的无填充 Base64URL 表示。挑战为证明字符串的 SHA-256，再以同样格式编码。Portal 只处理公开的挑战。Core 仅保存登录会话及执行凭据的摘要。本机程序在进程内持有凭据，最长两小时，且受原登录会话和任务有效期限制。注销、取消绑定或收回执行权限都会阻止后续调用。凭据仅适用于本任务的资源读回、心跳、领取、续租、结果事件、租约确认及收尾。两个电脑可分别批准，只有一台可在同一任务上获得租约。
 
-受影响消费者为 Portal 的 P4 连接页面和 P4 Windows 执行端。功能默认关闭。启用后，ANF/HCO 和 BAPE 的排队任务须使用临时授权领取。已发出的其他设备租约由已有执行协议核对。HTTP 请求体、Envelope 及发布范围均由各自版本单独验证。
+受影响消费者为 Portal 的 P4 连接页面和 P4 Windows 执行端。功能默认关闭。启用后，该范围内的排队任务须使用临时授权领取。已发出的其他设备租约由已有执行协议核对。HTTP 请求体、Envelope 及发布范围均由各自版本单独验证。
 
 按任务授权的资源提交执行事件时，回执额外提供 Core 当前 `dispatch_state` 与 `lease_current`。使用相同事件重试时保留原回执 ID，并读回当前执行代次、状态及租约有效性。业务结果确认由 P4 负责。若已超时、撤销或隔离，历史回执不可作为继续执行的授权。只有登记在 `portable_review_closure_scopes` 且具备可信工作负载的品牌应用可启用本链路。已知范围缺可信配置会返回 503 `REVIEW_CLOSURE_TRUST_UNAVAILABLE`。兑换还会按本次批准重新查询原范围。
 
@@ -832,97 +812,39 @@ ANF 和 HCO 的 Functions 可在已登记的 `p4-anf-hco-review` 范围派发只
 
 `POST /api/core/v1/service-review-closures/{task_id}` 由 P4 服务使用现有任务级短期凭据调用。请求包含 `brand_id`、`application_id`、`execution_id`、`resource_id`、`resource_generation`、`lease_id`、`fencing_token`、`result_id`、`result_sha256`、`output_file_id`、`output_sha256`、`proof_sha256`。三个摘要均为 SHA-256 小写十六进制。P4 在验证工具终态和本次已归档结果后提交完整证明的摘要。
 
-上海 SIT 的 HCO 便携会话仅接受 HCO0S01 店铺、本人任务及 `p4-anf-hco-review` 应用。须先确认 Functions 和采集器均已登记该店铺的工具签名。桥接模式停止签发新会话；已签发会话按原租约提交结果。回退期间仍有可用会话或账户锁时返回 `HCO_REVIEW_DRAIN_REQUIRED`。
-
-HCO 启用要求发布 1039500 的五作用域合同已经登记 0012 便携会话表。旧发布的就绪标记无法区分两条登记路径。签发后的模式为 `hco-closure-active`，对应的桥接及恢复模式使用原有 BEE 版本、数据库和截止时间标记。原发布 698cace 的回退模式为 `hco-closure-restore`。碧柔 0013、安踏素材表已安装，或有按任务本人限制访问的 Rapido 归档时须使用 `hco-closure-restore-compatible`，并保留能读取这两项业务的完整五作用域镜像。候选中固定的兼容源码版本为 `06817ccabb755bf69a52d25de3d9f68ee79c6d6e`。该身份对应公司 Core 第 46 次构建。上海切换前须核实可恢复镜像的摘要。回退登记与 Rapido 私有归档写入在同一登记行上互斥，登记在旧版时暂缓此类新归档。
-
 Core 核对任务绑定、员工权限、登录、资源心跳、有效租约和店铺锁，还会核对输出文件是该服务为本任务提交的 `result` 角色归档。当前指派下收到同一证明可重试，200 返回 `{task_id,execution_id,proof_sha256}`。未认证为 401，凭据范围不匹配为 403，资源代次未知为 404，指派已结束、归档不符或同指派证明内容变化为 409，无效请求为 422。提交证明保留店铺锁。
 
 员工执行端按原 EXECUTION_REPORT 结构提交 `EXECUTION_COMPLETED`，以对应 P4 的 `result_id` 作为 `result_ref`。Core 在接受对应结果、并确认登录、资源和租约仍有效的同一事务内释放当前围栏。回执含 `closure_state=RECEIVED`、`dispatch_state=EXECUTION_COMPLETED`、`business_validation_required=false`、`lease_current=false`。同一事件重试保留收尾回执。同事件不同内容或与登记结果不符返回 409。缺少证明可保留技术完成和待复核记录，锁继续保留。过期、断线或注销均无法释放。按任务授权的旧 `closure-evidence` 路径继续记录待复核。
 
-Core 将品牌工具签名校验委托给本范围内已认证的 P4 工作负载，并独立核对当前指派、任务绑定、归档与店铺锁。上海 SIT 的 `portable-active` 配置限定 ANF 和 BAPE。其他已登记试点继续使用各自已有授权模式。旧通用关闭验证器与本接口独立。正式场景启用前须核对 P4 服务端和员工工具的签名配置。
+Core 将品牌工具签名校验委托给本范围内已认证的 P4 工作负载，并独立核对当前指派、任务绑定、归档与店铺锁。旧通用关闭验证器与本接口独立。正式场景启用前须核对 P4 服务端和员工工具的签名配置。
 
 受限审计读取接口 `GET /api/core/v1/audit-events` 新增可见事件 `identity.login.success`，分类为 `AUTHENTICATION`。管理员可按 `actor_id` 筛选；详情含员工系统 ID、回调请求 ID 和匹配方式。Portal 及其他审计消费者沿用现有字段和分页。登录与回调的 HTTP 错误码、响应结构和 Cookie 校验规则保持原契约。
 
-## A&F 和 Hollister 的日报工作台
+## 已退役的日报工作台
 
-在上海 SIT，Core 通过现有的受信 HTTPS 业务入口接收 `/p1/{brand_id}/p1-anf-hco-daily-report/`。品牌必须为 A&F 或 Hollister。Portal 保留原页面 URL，限定这两个品牌将该路径交给 Core。Core 对当前真实会话进行授权，再调用 Functions。回调使用原有两份独立工作区凭据和 Core 文件接口。
+旧应用的文件、任务名称和通知均不可读回，原回执不显示对象引用，两种确认均拒绝，待确认状态和写入限制保持不变。超级管理员核验本人已提交但尚未确认的应用登记或停用操作时，可以在不指定品牌的管理目录读回对应登记。确认后该登记再次隐藏。品牌目录始终不显示这些应用。
 
-|原页面接口|所需操作|
-|---|---|
-|页面、页面资源、`GET api/daily-capabilities`、日报列表、按任务 ID 或提交键查看|查看|
-|`POST api/daily-inputs`、`POST api/daily-reports`、`POST api/daily-reports/{task_id}/resume`|执行与上传|
-|`POST api/daily-reports/{task_id}/result/access-authorizations`、`GET api/daily-reports/{task_id}/result?authorization_id=…`|文件下载|
+公共后端不再注册旧员工日报转发或两店合并报表入口。[历史接口与原测试版本](https://github.com/srinnnn/ops-platform-v2/blob/e9f0602f6202f9d658aec6f91f7b7892aef2c754/backend/docs/API_CONTRACT.md#L847-L870)只用于核对。旧应用不能重新创建、启用、授予权限或签发任务凭据。已有登记仍可停用。历史配置和核验材料用于校验数据库版本及恢复条件，不授予业务访问权。
 
-任务详情和结果限定原员工及品牌。提交、补传和生成沿用原请求与回执，单次提交上限 32 MiB。员工原会话、既有任务、文件状态和在途读取方式保持兼容。
-### 两店日报组合记录
+### 旧版临时图片清理
 
-员工接口为 `/api/core/v1/anf-hco-daily/combined-reports`。两个原品牌页经 Core、Functions 以及对应的私有回调读取同一组合。Core 在既有工作区表中按员工保存两店来源、报数日期、同比日期和人工合并稿。原单店与组合使用独立键空间。查看要求两品牌当前 `view`，写入还要两品牌当前 `execute`。每个来源都按原品牌及本人复核。
+仅在旧表已安装时允许清理过期图片。保留期为 48 小时，重试不延长期限。清理范围限于到期的原件、临时片段和内容摘要。公共版本不提供该业务的图片上传、查询或下载入口，不安装专用表。[原图片契约](https://github.com/srinnnn/ops-platform-v2/blob/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/backend/docs/API_CONTRACT.md#L855-L863)仅供核查既有数据。
 
-|操作|字段|
-|---|---|
-|集合 POST|JSON 包含 `report_date`、`comparison_date`、`sources.ANF` 和 `sources.HCO`。每个来源用 `submission_key` 或已存在的本人日报 `task_id`。员工及两店原提交确定组合号，无需另传请求幂等键。首次登记及补交变更后的当前来源均可查回原组合。|
-|集合 GET|支持 `page/page_size/start_date/end_date`，返回本人历史 `items/page/page_size/total`，`page_size` 最多 100。|
-|详情 GET /{report_id}|两侧来源分别返回提交键、已解析的任务 ID、状态和适用时的文字归档状态。两份同口径结果齐备时，私有回调交给 Functions 的原日报生成器。员工页面获得 `report_text`、`draft_text`、`has_manual_draft` 与 `draft_revision`。|
-|PATCH /{report_id}/sources/{ANF或HCO}|用 `expected_revision` 和 `source` 更换未提交、失败或不兼容的一侧。同一来源绑定保持原版本。|
-|PATCH /{report_id}/draft|用 `expected_revision` 和 `text` 保存人工稿，按上一份稿件的 `draft_revision` 比较，首次为 0，旧修订返回 409。可保存空稿，最大 1 MiB UTF-8。|
+## 已退役的报表规则
 
-只读历史不会生成单店任务或补传业务文件。当前员工另外一家品牌的权限被撤销后，组合历史、详情及写入均拒绝。浏览器历史深链用 `?combined_report=<report_id>`；原单店入口继续接受 `?report=<task_id>`。
-
-### 安踏 P2 工作台临时图片
-
-用途固定为 `p2-dam`。员工须凭当前登录会话和安踏的 `view` 读取本人的图片。写入还须 `workbench.post`、同源 Origin 和原有 CSRF 校验。Functions 随同原员工请求走公司已验证的安全通道。授权品牌取自 Core 在上海 SIT 的服务端配置 `anta_image_brand_id`，第一次显式迁移会核对有效品牌和应用登记并固定该绑定。部署时由中台品牌目录核实这个 ID。请求无需提供品牌、员工或存储路径。
-
-- `PUT /api/core/v1/anta/workbench-images/{image_id}` 接收原始 PNG、JPEG、WebP 字节。每张图片生成一个 32 位小写十六进制 ID，重试沿用该 ID。`X-Image-Name` 传 UTF-8 百分号编码的原文件名。大小上限沿用 Core 文件上限。首次返回 201，同内容同名重试返回 200，变更返回 409，超期返回 410。成功响应含 `image_id`、`image_name`、`expires_at`。
-- `GET /api/core/v1/anta/workbench-images/{image_id}` 返回上述字段，期满后仅含 ID 和原文件名。
-- `GET /api/core/v1/anta/workbench-images/{image_id}/content` 返回原图。进行中的上传返回 409，满 48 小时返回 410。重传不延长保留时间。另一员工的同名 ID 有独立记录。
-
-Core 在已登记共享目录内隔离保存本功能新写入的图片。启动时及每分钟清理已到期的原件、临时片段和内容摘要。清理失败会重试，服务恢复后续清。关闭入口后应保持当前 Core 清理器运行至最后一批图片期满。若需回退到旧版二进制，先关闭入口并等待这些图片清理结束。
-## 碧柔日报的任务规则
-
-`GET /api/core/v1/service-task-workspaces/P1/p1-biore-daily-report/f394db42f21dc0b14546113c6bad3224/tasks/{task_id}/report-rules` 由 Functions 服务端调用。使用该工作区既有的服务凭据，需要任务存在、任务归属员工仍有执行权限，且已有服务任务绑定归属一致、未被撤销。请求体和查询参数均无需提供。
-
-200 返回 `brand_id`、`application_id`、`task_id`、字符串 `version`、`sha256` 和 `files`。`files` 使用 `approved_business_treatments.yaml`、`legacy_formula_repairs.yaml` 和 `sku_mapping_adjustments.yaml` 三个键，值为原始 UTF-8 正文。按文件名字节升序拼接每个文件的小写 SHA-256、两个空格、文件名和 LF，最后对清单求 SHA-256。每次读取重算摘要并核对任务绑定。401 表示工作负载身份无效。403 表示无使用权限。404 表示任务不存在。409 `REPORT_RULES_NOT_PUBLISHED` 表示任务尚无可用版本。503 表示存储未就绪或完整性校验失败。
-## ANF/HCO 新品排序采集回执
-
-上海员工端通过原表生成的采集编号关联任务。路由前缀为 `/api/core/v1/p3-sort-collections/{brand_id}`，仅接受 ANF、HCO 和 P3 应用 `p3-anf-hco-new-product-sort`。使用员工会话，写入须提交同源 Origin 和 CSRF。每次访问均按当前权限及任务所有者重新核对。
-
-| 方法与后缀 | 用途 | 应用操作 |
-| --- | --- | --- |
-| GET，无后缀 | 本人任务，倒序分页，支持 `cursor` 与 `next_cursor` | view |
-| PUT `/{task_id}/request` | 登记原表、店铺、上新日期和查询范围，同一内容可重试 | execute |
-| GET `/{task_id}/collection-request` | 员工采集器开始前核对执行权限与任务 | execute |
-| PUT `/{task_id}/capture` | 接收原始规则和商品响应，核对与任务查询一致，须发送获领时的 `X-P3-Collection-Employee` | execute |
-| GET `/{task_id}` | 本人的请求、状态、已收原始记录及其 SHA-256 | view |
-
-每个请求和回传正文分别限 2 MiB。Core 将两份不可变记录保存在现有任务工作区表中；首次接受后同一内容返回相同回执，变更同一份已收内容返回 409。登记记录及采集记录与通用文件分开。回执证明当前员工向中台提交了这份原始记录；排序预览和商品规则校验由 Functions 执行。正式启用须已有任务工作区表，并分别登记两个品牌此应用的查看和采集执行范围。
+公共版本不提供旧规则发布或业务读取。通用服务路径仍先做身份和范围校验，未通过身份认证返回 401，已认证的旧工作区请求仍返回 403。私有回调不再注册专用路径。保留原始迁移和规则冻结记录。[旧规则读取契约](https://github.com/srinnnn/ops-platform-v2/blob/e9f0602f6202f9d658aec6f91f7b7892aef2c754/backend/docs/API_CONTRACT.md#L881-L885)对应的工作区已停用。
 
 ### 上海 SIT 的 Functions 业务回调
 
-Core 的私有 HTTPS 入口按已登记的品牌和应用转交业务回调，沿用对应公开接口的员工会话、任务归属或服务凭据校验。碧柔日报可读写本人任务、归档文件和读取任务固定版本的规则。使用字段词典时，应用和报表名须与该工作区登记相符，凭据须为该任务签发。碧柔、A&F、HCO、Rapido、哥伦比亚和 Rituals 的 P4 任务接口按各自已启用的工作区开放。Rituals 的 PDF 片段按现有任务和员工归属读取。
+私有入口须验证已登记的服务身份、应用范围及操作所需的员工会话或任务归属。已退役的日报不提供任务、规则、文件或字典回调。
 
-A&F、HCO 新品排序在私有入口创建采集请求并读取结果，员工采集插件继续经原有员工入口回传数据。BAPE 的 P3 价格调整只在私有入口核对该应用的员工权限。上述回调不更改品牌授权和现有 P4 设备指派流程。
-
-新品排序的子路径 `/api/core/v1/p3-sort-collections/{brand}/{ticket}/image-reviews` 通过 POST 幂等保存判图批次、图片回执或原件分块，GET 和 PUT `/{record}` 读取记录或按版本更新。每次请求同时验证既有 Functions 服务身份、员工会话、品牌应用权限及本人原任务的登记。后台读需 view，写需 execute 和 CSRF。原件和归档清单仅可创建，图片和批次更新要求当前版本。原 XLSX 与摘要、日期和列映射归属原任务，图片缓存仅在同员工、品牌和模型规则内复用。
-
-
-上海可先仅滚动更新镜像，保留 `five-scope-active` 和空激活标记。新版只在精确匹配 #45 登记时进入只读兼容桥，打印 `FIVE_RELEASE_BRIDGE_READY`。亦可显式使用 `five-release-bridge`。它同时核对旧版 #45 的源码、配置摘要、数据库与会话表 0012 的登记，保留既有五项服务。BEE 在两实例桥接就绪后使用 `five-release-active` 与现有按提交、目标库、截止时间和方向绑定的激活标记。登记成功后移除标记，以同模式核实两个实例。此路径保留 0012 的实际状态，HCO 签名关闭需另行启用。恢复到兼容 #46 使用 `five-release-restore-compatible`。如需恢复到 #45，`five-release-restore` 会检查碧柔、安踏及 Rapido 私有归档的约束。切回对应历史镜像后沿用其 `five-scope-active`，激活标记应为空。新包在 #45 登记期间暂缓写入需要新版属主校验的 Rapido 工件。
-
-
-上海 SIT 中，仅 ANF 的 `p3-anf-hco-new-product-sort` 可按本应用的 P3 查看权获取统一员工工具，组件仍为 `p4-pilot-worker`。两个品牌原 P1/P4 下载各自鉴权。
-
-ANF 配置任务以 `/api/core/v1/p3-sort-collections/{brand}/{ticket}/execution` 为入口，沿用员工工作区，按员工、品牌、应用和采集编号隔离。PUT 仅接受持工作负载凭据的已授权员工会话，计划绑定原表、采集、图片规则确认版本和每组原排序。GET 仅提供状态和摘要。员工 POST `/claim` 一次获取计划和领取标识，重复领取返回 409；PUT `/result` 回传 VERIFIED、STALE 或 UNKNOWN。相同回执可重传，状态冲突或未知态均不能自动重做。原表、图片或店铺规则发生变化，应重新核对。这里只记录员工回执；员工执行端负责独立读取商家状态验证实际保存。
-
-员工在请求领取之前持久化 128 位随机 claim_id，并以 32 个小写十六进制字符与已确认的 plan_sha256 一起提交。每组商家保存前 POST `/check` 携带 claim_id、plan_sha256，复核员工当前执行权、已领取状态、原表及图片版本。校验不下发第二份计划。若领取成功但响应丢失，应按已有标识查询并回传 UNKNOWN。
-
-上海 SIT 的 BAPE 价格核验与价格调整在各自的 application-toolkits 目录中返回同一份员工安装程序，组件 ID 为 bape-catalog-collector。实际下载使用目录返回的完整 SHA-256 地址，并重新检查当前账号的应用查看权限。
-## 员工碧柔复查定时派发
+## 员工复查定时派发
 
 POST /api/core/v1/automation/my-review-schedules 使用员工会话与 CSRF。请求包含 due_at 和原已确认任务的执行 envelope。计划时间必须晚于现在、早于原绑定和执行请求的有效截止时间。返回 201，包含 schedule_id、task_id、brand_id、application_id、due_at、status 和预留的 execution_id。相同请求可重放；变更同一任务的计划请求返回 409。GET 同路径列出当前员工自己的 items。POST /api/core/v1/automation/my-review-schedules/{schedule_id}/cancellations 取消尚未派发的本人计划。状态为 SCHEDULED、DISPATCHED、CANCELLED 或 BLOCKED；实际执行结果继续使用已有复查回执读取。
 
 ### 管理员执行耗时读取
 
-`GET /api/core/v1/admin/execution-timing?to=YYYY-MM-DD` 仅允许有效超管。`to` 必填。可选 `from=YYYY-MM-DD`，省略时从所选范围最早的有效样本起统计。给出的日期均包含在内，以各项完成回执的北京时间归属统计。可选 `brand_id` 和 `module_id`，可组合使用，省略任一项时汇总该维度的全部数据。`module_id` 接受 `P1`、`P2`、`P3`、`P4`，按可信工作区授权的模块归属统计。显式空值、重复或未知参数、无效日期或模块、倒序日期均返回 422。执行和交付均值各用自己的有效样本，毫秒取整，无样本为 null。可从已授权品牌、模块和日期范围内的执行耗时样本直接获得 `execution_total_ms`，该字段返回执行机器耗时的精确毫秒和。无执行样本或总和超出 JSON 安全整数范围时返回 null，其他统计继续按原口径返回。一个耗时或相应完成时间无效时，仍计入同一回执中的另一项有效耗时。`timing_state` 分别表示有可信样本 `AVAILABLE`、已配置耗时发布方但当期无有效样本 `NO_DATA`、所选范围缺可信来源 `NOT_CONNECTED`。目前能够证明耗时投影已配置的是碧柔复查或 P1 日报（碧柔及 ANF/HCO）的工作区。其他已授权工作区中，归属核对通过且包含有效耗时的历史回执仍计入统计。`human_effort` 约定人工基准、实际介入、节省工时、降低比例和样本数。默认关闭 human_effort_view，字段为 null、状态为 NOT_CONNECTED。获批来源可提供 PostgreSQL 只读视图 public.ops_human_effort_samples，按全局唯一 task_key 记录同任务工作量的人工基准和真实介入，measurement_date 为上海自然日 DATE，brand_id 与 module_id 为归属，manual_baseline_ms 和 human_intervention_ms 为非负 BIGINT。逐条要求 business_status 为 COMPLETED、scope_comparable 为 TRUE，且 baseline_approval_ref 与 execution_evidence_ref 两个文本引用均非空、非纯空白；来源方对基准负责人确认及证据真实性负责。失败、UNKNOWN、部分完成、范围不可比或缺证的样本排除，引用不向前端输出。筛选后节省工时等于基准总和减介入总和，降低比例以基准总和为分母，允许负值，分母为零时为空。NO_DATA 表示样本数为零、人工耗时指标均为空；视图故障、重复任务或数据异常返回 UNAVAILABLE，各人工字段为空，机器耗时仍独立统计。weekly 按上海自然周的周一 week_start 升序列出本周 sample_count、saved_ms 和所选范围起算的 cumulative_saved_ms。by_module 按 module_id 升序列出 sample_count 和 saved_ms。两个分组均来自总览的同一批合格样本，只返回有样本的组。负值与零保留，缺源、无样本或数据异常时两数组均为空。Core 不创建迁移或写入该视图。
+`GET /api/core/v1/admin/execution-timing?to=YYYY-MM-DD` 仅允许有效超管。`to` 必填。可选 `from=YYYY-MM-DD`，省略时从所选范围最早的有效样本起统计。给出的日期均包含在内，以各项完成回执的北京时间归属统计。可选 `brand_id` 和 `module_id`，可组合使用，省略任一项时汇总该维度的全部数据。`module_id` 接受 `P1`、`P2`、`P3`、`P4`，按可信工作区授权的模块归属统计。显式空值、重复或未知参数、无效日期或模块、倒序日期均返回 422。执行和交付均值各用自己的有效样本，毫秒取整，无样本为 null。可从已授权品牌、模块和日期范围内的执行耗时样本直接获得 `execution_total_ms`，该字段返回执行机器耗时的精确毫秒和。无执行样本或总和超出 JSON 安全整数范围时返回 null，其他统计继续按原口径返回。一个耗时或相应完成时间无效时，仍计入同一回执中的另一项有效耗时。`timing_state` 分别表示有可信样本 `AVAILABLE`、已配置耗时发布方但当期无有效样本 `NO_DATA`、所选范围缺可信来源 `NOT_CONNECTED`。已授权工作区中，归属核对通过且包含有效耗时的历史回执仍计入统计。`human_effort` 约定人工基准、实际介入、节省工时、降低比例和样本数。默认关闭 human_effort_view，字段为 null、状态为 NOT_CONNECTED。获批来源可提供 PostgreSQL 只读视图 public.ops_human_effort_samples，按全局唯一 task_key 记录同任务工作量的人工基准和真实介入，measurement_date 为上海自然日 DATE，brand_id 与 module_id 为归属，manual_baseline_ms 和 human_intervention_ms 为非负 BIGINT。逐条要求 business_status 为 COMPLETED、scope_comparable 为 TRUE，且 baseline_approval_ref 与 execution_evidence_ref 两个文本引用均非空、非纯空白；来源方对基准负责人确认及证据真实性负责。失败、UNKNOWN、部分完成、范围不可比或缺证的样本排除，引用不向前端输出。筛选后节省工时等于基准总和减介入总和，降低比例以基准总和为分母，允许负值，分母为零时为空。NO_DATA 表示样本数为零、人工耗时指标均为空；视图故障、重复任务或数据异常返回 UNAVAILABLE，各人工字段为空，机器耗时仍独立统计。weekly 按上海自然周的周一 week_start 升序列出本周 sample_count、saved_ms 和所选范围起算的 cumulative_saved_ms。by_module 按 module_id 升序列出 sample_count 和 saved_ms。两个分组均来自总览的同一批合格样本，只返回有样本的组。负值与零保留，缺源、无样本或数据异常时两数组均为空。Core 不创建迁移或写入该视图。
 
 `GET /api/core/v1/admin/runtime-status?from=YYYY-MM-DD&to=YYYY-MM-DD` 仅允许有效超管，读取结果的缓存指令为 `no-store`。仅接受两个不重复的北京时间日期，包含首尾两日，最多 90 天。响应中的 `checked_at` 为 UTC，`instance` 描述处理本次请求的 Core 实例和配置。源码版本仅在构建带有合法 Git SHA 时提供。`database_pool` 来自当前 Core 进程的数据库连接池，其中等待次数和毫秒数为进程累计值，连接上限未设置时返回 null。日期范围用于历史观测数据，连接池始终为本次读取的实时快照。`database_pool.last_successful_probe_at` 是当前 Core 完成连接探测后的 UTC 时间。探测失败返回 `503 DEPENDENCY_UNAVAILABLE`。历史监控配置 runtime_metrics_views 默认关闭，可分别从 PostgreSQL 的 public.ops_runtime_api_snapshots、public.ops_runtime_query_snapshots 与 public.ops_runtime_infra_snapshots 读取。三视图各含 from_date DATE、to_date DATE、complete BOOLEAN、payload JSONB；一个精确上海日期窗口至多一行。complete 表示来源确认整个窗口完整覆盖（当前日截至快照时刻）。缺行或覆盖不完整返回 NOT_CONNECTED；重复或读取失败仅对应来源返回 UNAVAILABLE。API payload 要求 request_count、count_2xx、count_4xx、count_5xx 及 p50_ms、p95_ms、p99_ms；百分位必须来自整个窗口的真实请求，不得按日均值拼接。三个比率均用 request_count 作分母，其余响应类别可导致合计低于 100%。查询 payload 含 query_count、error_count 和 p95_ms。两类分母为零时计数分子均为零，毫秒百分位均为空，状态 NO_DATA；request_count 保留观测的零。设施 payload 的 gateway、nas、logging、scheduler 独立报告 HEALTHY、DEGRADED、DOWN 或 AVAILABLE、NO_DATA、NOT_CONNECTED、UNAVAILABLE。前三种要求有明确测量证据；AVAILABLE 仅指有观测来源，未知设施状态按 UNAVAILABLE 展示。设施 payload 可选 logging_lag_ms 表示该窗口内首次持久化的可配对事件，从事件发生到日志首次持久化间隔的 P95 毫秒数。仅当日志来源明确有观测时返回顶层 event_ingest_lag_ms，未提供、无样本或不合法时为空。所有错误均不替代实时连接池探针结果。告警可由配置 runtime_alerts_view（默认关闭）读取 PostgreSQL 只读视图 public.ops_runtime_alert_snapshots。from_date DATE、to_date DATE 精确匹配上海窗口，一个窗口最多一行。complete BOOLEAN 表示来源确认覆盖所选窗口（当前日截至快照时刻），items JSONB 为结构化公开记录数组。关闭、无行或覆盖不完整返回 NOT_CONNECTED；完整空数组返回 NO_DATA；有有效告警返回 AVAILABLE；重复窗口、来源错误或非法数据返回 UNAVAILABLE。仅 AVAILABLE 有明细；来源故障保留实时探针。每项含唯一公开 id、occurred_at、service（CORE/PORTAL/DATABASE/GATEWAY/STORAGE/SCHEDULER/P1/P2/P3/P4，后四项仅表示历史服务观察）、category（ERROR_RATE/LATENCY/AVAILABILITY/CAPACITY/DISPATCH）、severity（INFO/WARNING/CRITICAL）、status（OPEN/ACKNOWLEDGED/RESOLVED）、可空的公开 request_id。标识仅限安全业务编号；禁止提供令牌、日志正文和个人信息。服务/类型/等级/状态转换为固定展示标签；范围外、未来日期、重复 id、未知标签或额外字段整组拒绝。完整 JSON 上限 1 MiB。成功响应不代表其他副本或外部依赖健康。
 
@@ -934,19 +856,19 @@ The active superadmin reads independent execution and delivery sample counts and
 
 Portal 使用 `GET /api/core/v1/me/workbench-task-entry?brand_id=…&application_id=…` 读取员工在该品牌应用下可进入的任务入口。两个参数均必填，拒绝重复、额外和非法参数。Core 从应用目录取 `module_id`，核对有效品牌、应用开通配置、员工品牌与模块成员关系及当前 `view` 授权。超级管理员在员工工作站同样需要这些授权。会话失效返回 401，非员工主体返回 403，不存在或不可见的品牌应用统一返回 404，数据库故障返回 503。
 
-成功响应包含 `brand_id`、`application_id`、`module_id`、`entry` 和 `reason`。空 `entry` 表示当前无任务入口。已登记的 AF/HCO 复查范围可返回 `ANF_HCO_REVIEW`；平台验证可返回 `PLATFORM_VALIDATION`。基础构建中，BAPE、Rapido、Columbia 的固定 P4 范围须同时具备现有 ReviewPilots、关闭范围、工作区授权及共享信任登记，并通过当前员工 `view`、`execute`、`file.upload` 授权，才返回 `P4_COLLECTOR_REVIEW`、`AVAILABLE`。缺执行或上传权限为 `NO_EXECUTE_PERMISSION`，缺登记仍为 `NOT_RELEASED`；应用ID或历史工作区存在本身不能开放入口。碧柔及其他未获批业务保持关闭。入口可用只定义允许进入表单，不代表定时、通知、客户端或真实商家已经验收。
+成功响应包含 `brand_id`、`application_id`、`module_id`、`entry` 和 `reason`。空 `entry` 表示当前无任务入口。已批准的合成验收应用可返回 `PLATFORM_VALIDATION`。未开通的业务返回 `NOT_RELEASED`，应用 ID 或历史工作区存在不能代替登记。入口可用只表示允许进入表单，后续操作仍需单独授权和验证。
 
 该查询不写入任务、计划或权限，也不调用业务服务。Portal 仅在返回精确品牌、应用及非空已知入口时加载对应模块。后续模块仍须独立核对执行、调度和结果回传。
 
 ### 员工工作流模板
 
-员工会话通过 `GET /api/core/v1/me/workflow-templates` 查询个人模板和有应用访问权的公司模板。可按 `brand_id`、`application_id`、`scope=personal|company` 筛选，用 `limit`（1–100，默认 20）和 `cursor` 续页。按提交时间、模板编号倒序。返回 `items` 与 `next_cursor`；游标绑定查询及当前可见结果。列表每条记录的 can_use 为当前员工在该模板品牌、模块、应用的实际 view 和 execute 权限判断，P4 碧柔入口同时要求 file.upload；管理角色的查看权限不授予员工使用权限。已归档模板不出现在列表。模块发布与执行仍受独立门禁。模板不返回内部所有者。切换筛选、记录变化或授权撤销后，旧游标若失效，收到 422 后从第一页重读。
+员工会话通过 `GET /api/core/v1/me/workflow-templates` 查询个人模板和有应用访问权的公司模板。可按 `brand_id`、`application_id`、`scope=personal|company` 筛选，用 `limit`（1–100，默认 20）和 `cursor` 续页。按提交时间、模板编号倒序。返回 `items` 与 `next_cursor`；游标绑定查询及当前可见结果。列表每条记录的 can_use 为当前员工在该模板品牌、模块、应用的实际 view 和 execute 权限判断，要求上传文件的入口同时要求 file.upload；管理角色的查看权限不授予员工使用权限。已归档模板不出现在列表。模块发布与执行仍受独立门禁。模板不返回内部所有者。切换筛选、记录变化或授权撤销后，旧游标若失效，收到 422 后从第一页重读。
 
 `POST /api/core/v1/me/workflow-templates` 保存 `name`（1–60 字）、可选 `description`（最多 500 字）、`brand_id`、`application_id` 和可选 `scope`。默认 `personal`，`company` 仅有效超管可发布。Core 从应用目录确定 `module_id`，重新核实品牌开通和 `view` 权限。请求头 `Idempotency-Key` 必填。返回 200 与模板记录，包括唯一 `template_id`、状态 `archived`、`revision` 和 `created_at`。重复提交沿用原结果。
 
 `POST /api/core/v1/me/workflow-templates/{template_id}/archives` 使用 `expected_revision` 及 `Idempotency-Key` 归档。个人模板仅所有者可归档，公开模板仅有效超管可归档。返回 200 与 `template_id`、`archived=true` 和新 `revision`，并保留归档记录。新建与归档写审计，说明正文不进入审计。
 
-AF/HCO可在原创建请求中携带`preset`，限定为两项已批准品牌、P4及`p4-anf-hco-review`。预设最多64 KiB UTF-8 JSON，保存活动编号、工作表、可选累计基准、筛选条件及逐筛选列表头；拒绝未知或重复JSON字段。`baseline_sheet`省略、显式null和字符串分别保留。预设不保存文件、凭据、授权、排期或接收人，不能替代本次原表预检。当前员工使用带预设的模板，还须具备该范围的`file.upload`权限；公司模板发布仍只允许有效超级管理员。预设经校验后的原始意图参与原创建幂等检查，重复或改参请求沿用既有规则。
+模板预设只在已授权且具备对应迁移的范围内使用，不能携带凭据、文件、授权或接收人，不能代替原表预检。预设随创建意图一同核对幂等性。[旧预设结构](https://github.com/srinnnn/ops-platform-v2/blob/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/backend/docs/API_CONTRACT.md#L931)仅用于核对原请求。
 
 `GET /api/core/v1/me/workflow-template-submissions/{idempotency_key}`只读当前调用者原`workflow-template:create`幂等记录及当前模板，返回`status=FOUND|NOT_FOUND`和`template`；`NOT_FOUND`时模板为null，不代表可以安全换键重发。`GET /api/core/v1/me/workflow-templates/{template_id}`读回当前模板，包括`archived/can_use/preset`，私有模板须为所有者，公司模板须有当前查看权限。已归档模板不能使用；归档后的读回还应确认编号、范围及版本。两项GET不写入、不自动重试，返回前继续使用现有身份与权限校验。
 
@@ -975,7 +897,7 @@ GET /api/core/v1/me/platform-tasks 支持 brand_id、application_id、module_id�
 
 工作总览可通过可选 `q` 搜索任务编号、执行编号或品牌展示名。去除首尾空白后接受 1–100 个 UTF-8 字符，按字面子串匹配，忽略大小写。在员工可读范围和品牌、应用、状态筛选内匹配，再按原顺序分页。业务标题、载荷、品牌正式名称及别名均不参与搜索。提供 `q` 的 Portal 应使用支持该参数的 Core，省略参数的消费者行为保持一致。管理员汇总接口不接受 `q`。
 
-Portal 的执行计划使用 `status=scheduled`，仅返回仍为 `SCHEDULED` 的本人授权记录。Core 能用同一执行编号、任务编号、员工及品牌应用匹配已持久化的碧柔复查计划时，附带 `scheduled_for`（UTC RFC 3339）。其他已排期记录省略该字段。派发为 `QUEUED` 或取消后离开计划列表，仍按原权限出现在执行记录。查询不触发派发，管理员汇总接口维持原契约。
+Portal 的执行计划使用 `status=scheduled`，仅返回仍为 `SCHEDULED` 的本人授权记录。Core 能用同一执行编号、任务编号、员工及品牌应用匹配已持久化的复查计划时，附带 `scheduled_for`（UTC RFC 3339）。其他已排期记录省略该字段。派发为 `QUEUED` 或取消后离开计划列表，仍按原权限出现在执行记录。查询不触发派发，管理员汇总接口维持原契约。
 
 GET /api/core/v1/admin/platform-task-summary 限有效超管，from 与 to 为必填的北京时间日期，两端均包含；可按 brand_id、application_id 筛选。每条执行按当前派发状态、品牌、应用及 module_id（P1、P2、P3、P4）计数，模块由 Core 记录的派发来源映射。管理中心可以按模块使用这些汇总行；同品牌、应用及状态跨模块时会返回多行，求和仍等于覆盖范围内的执行总数 total。重复派发同一任务会产生多条执行记录。两端使用 core_executions 来源，只覆盖 Core 接收的派发记录；缺失品牌、应用或无法辨认派发来源的历史数据排除。创建日期与执行完成日期的口径不同。上述读取均不包含业务载荷、员工编号、文件、令牌及回执引用。
 
@@ -1020,14 +942,14 @@ GET /api/core/v1/me/task-notification-self 仅接受 brand_id、application_id�
 
 超级管理员 GET `/api/core/v1/employees/{employee_id}/feishu-identity` 返回 employee_id、employee_number、status、binding_id 和 revision。BOUND 为已关联。POST 同路径的 /recheck 或 /revoke 提交 expected_revision，撤销还须提交当前 binding_id。只撤销该员工在本应用的指定本人关联。显式重新匹配可恢复已撤销的关联。沿用幂等键和操作回执，操作类型 employee.feishu.recheck、employee.feishu.revoke。审计不记录工号原文或外部账号。
 
-GET /api/core/v1/me/task-notification-employees 接受 brand_id、application_id、q（2 至 40 字符）。AF、HCO、BAPE、Rapido、Columbia 复查按姓名或已验证工号搜索。发起人须可查看和执行，接收人须在职且可查看该品牌应用，管理员选择同样受限。可选 employee_number 用于同名核对，未关联行的 recipient_id 为空并附 reason。GET /api/core/v1/me/task-notification-last 只接收同样的品牌、应用参数，按执行创建时间读取本人最近启用的复查设置，复核当前权限和绑定快照后返回可复用名单。五品牌以外维持超管检索有效本人绑定的旧规则。最多返回 20 人，has_more 提示缩小搜索。创建和投递均按当前权限重新校验，无法确认资格时不发送。
+GET /api/core/v1/me/task-notification-employees 接受 brand_id、application_id、q（2 至 40 字符）。已批准的同事选择范围内按姓名或已验证工号搜索。发起人须可查看和执行，接收人须在职且可查看该品牌应用，管理员选择同样受限。可选 employee_number 用于同名核对，未关联行的 recipient_id 为空并附 reason。GET /api/core/v1/me/task-notification-last 只接收同样的品牌、应用参数，按执行创建时间读取本人最近启用的复查设置，复核当前权限和绑定快照后返回可复用名单。其他范围维持超管检索有效本人绑定的旧规则。最多返回 20 人，has_more 提示缩小搜索。创建和投递均按当前权限重新校验，无法确认资格时不发送。
 
 ## 通用任务飞书提醒
 
 配置 task_notifications 并执行独立迁移后，员工可对自己的现有 execution 保存提醒。
 
 - POST /api/core/v1/me/executions/{execution_id}/notifications，JSON 必填 recipient_id（授权绑定的 UUID）。可选 remind_at 为未来 RFC3339 时间，须早于执行过期时间；省略或 null 表示立即提醒，由服务端采用当前时间排队。显式零值、过去时间及已过期执行被拒绝。
-- 上述五品牌复查可另传 additional_recipient_ids（最多 19 个额外的个人绑定 UUID）和 include_result（为 true 时订阅结果）。每人只允许一个有效本人绑定，禁止重复或群组。POST 与 GET 回显已启用的选项，空列表省略。变更名单、顺序或是否订阅结果均与原请求冲突。其他应用和平台验收保留原单人契约。
+- 获准使用多人通知的复查应用可另传 additional_recipient_ids（最多 19 个额外的个人绑定 UUID）和 include_result（为 true 时订阅结果）。每人只允许一个有效本人绑定，禁止重复或群组。POST 与 GET 回显已启用的选项，空列表省略。变更名单、顺序或是否订阅结果均与原请求冲突。其他应用和平台验收保留原单人契约。
 - 即时任务按名单发送任务卡片和结果摘要。定时任务单独向本人提前五分钟提醒，所选人订阅结果。快速完成或失败的复查仅在未过期、明确订阅结果且未指定提醒时间时可补登记结果，跳过启动提醒。主提醒的 status 只代表首位收件人的执行提醒。取消对整份名单生效。旧任务不补发。执行完成须核实收尾、任务绑定、执行和结果编号及业务结论，文件状态另核归档和文件记录。失败、取消、过期如实提示。仅任务本人在已确认的 SIT 门户源收到登录链接，其他人只收到摘要及联系创建人的提示。不会授权查看任务或下载文件。
 - 首次 POST 和 GET 同一路径返回 notification_id、execution_id、recipient_id、immediate、remind_at、status、message_id 和 revision。immediate 明确是否为立即模式，remind_at 始终为实际入队时间。PENDING 只表示已排队，不能当作已送达。
 - POST /api/core/v1/me/executions/{execution_id}/notifications/cancellations，正文为空对象，取消尚待发送的提醒。
@@ -1054,42 +976,15 @@ GET、PUT /api/core/v1/me/executions/{execution_id}/display-name 仅限 ACTIVE �
 
 完整候选契约见 [PLATFORM_VALIDATION.md](PLATFORM_VALIDATION.md)。固定 `platform-validation` / `ops-platform-validation`，仅获批上海 SIT 范围启用，默认不开执行。创建及可选通知原子登记，使用既有回执、租约、事件和员工权限。任务响应明确 `synthetic_acceptance=true`，不代表任何品牌业务完成；历史 P1–P4 门禁保持。
 
-<a id="rapido-platform"></a>
-## RAPIDO 常规促销（中台候选，未部署）
-
-`GET /api/core/v1/applications?brand_id=842552234f8c9496f6c55ba2359ae221` 在已登记 RAPIDO 试点范围内为启用且可见的 `P3/p3-rapido-promotion` 和 `P4/p4-rapido-review` 返回可选字段 `promotion_platform:true`。该标记只表示支持此流程。服务端每次按本人、品牌、模块和应用核验权限，不增加授权。
-
-专用工作区仅限已登记的 Functions，使用 `POST /api/core/v1/service-task-workspaces/P4/p4-rapido-review/842552234f8c9496f6c55ba2359ae221/rapido-promotions/{operation}`。正文带从员工会话取得的 `employee_id`。固定店铺为 `sit-rapido-review`，原模拟接口仍限合成测试。
-
-| 操作 | 范围与约束 |
-| --- | --- |
-| `stored`、`catalog` | 按 `module` 核验 P3 或 P4 查看权，读已存目录。发起新读取或执行未完成的插件任务还须有执行权 |
-| `current`、`history`、`template` | P3 查看权，按 `rule_id` 取当前或指定版本、版本列表、模板所需的场次信息 |
-| `open`、`preview`、`confirm` | P3 查看和执行权。开启预览时替换该场旧草稿，签发绑定本次目录的 30 分钟票据。确认核对版本和摘要，同版同摘要返回原确认记录 |
-| `capture`、`reports` | P4 查看和执行权发起取数，锁定本人该场最新确认版，缺标准记为 0。查看权可读已完成报告 |
-| `task`、`claim`、`complete`、`fail` | 按任务查本人及原模块权限。读取任务有效期 150 秒，领取一次，回传须匹配 `claim_id`。过期、重复提交、迟到的旧目录或取数中换版返回 409 |
-
-审计动作以 `p3.rapido.promotion.` 或 `p4.rapido.promotion.` 开头，记录 `request`、`claim`、`complete`、`fail` 或 P3 的 `confirm`。`fail` 的审计成功仅表示已记录失败原因。复查结论由 P4 提供。
-
 ## Chrome 扩展登记与授权
 
 - 本人确认后返回 client 及已选择的 scheduled_reviews。仅本人新确认的 Chrome 长期登记可在原网页自然到期后继续连接，有效期从批准起 30 天。主动退出撤销本人所有长期登记，包括临时关闭设备功能期间的退出。解绑只影响原资源及代次。
 - POST `/api/core/v1/device-bindings/refresh` 只接受 JSON 字段 refresh_token。长期登记密钥只用于续期和核对解除结果。响应 device_bearer 与 expires_at 最长 15 分钟。兑换和续期响应头 X-Device-Time 提供服务端时间，避免电脑时钟偏差影响判断。
 - POST `/api/core/v1/automation/resources/{resource_id}/device-revocation` 使用原设备短凭据和 resource_generation。回包丢失后仅用 POST `/api/core/v1/device-bindings/revocation-status` 提交原 registration_token 读取 revoked，不自动重发解除。
-- GET `/api/core/v1/me/device-bindings?client=chrome` 核实本人的有效扩展登记。无参数的接单列表仍要求有效接单状态。普通登记不能用于定时领取。
-- BAPE 核价使用 `GET /api/core/v1/me/device-bindings?brand_id=b3fcfcc319ba669fae2a92780cc62601&application_id=p4-bape-price-verification`，可同时传 `client=chrome`。仅返回本人在线且声明可接 BAPE 核价的 Chrome。Windows 仍走无参数列表及原 `bape_ready` 预检。
-- Chrome 的 review-starts 轮询提交 `code_challenge`，声明 `chrome_bape_price:true`、`chrome_rapido_coupon:true` 或两者。按本人当前权限逐项筛选，`pickup_only` 可指定其中一项接单。仅登记 BAPE 时，同时声明两项但只询问优惠券仍返回 `{"available":false}`，不刷新就绪记录或改派原单。停收发送 `{"enabled":false}`。首次确认、兑换和领取要求最近 60 秒的就绪记录及有效心跳。
-- BAPE 仅限店 22 的 `price_review`，创建时须已由本人确认导出，工作区中的 `export_confirmed:true` 不可追加或撤换。只向本人逐单指定的 Chrome 派发，返回原品牌、应用、任务、执行编号和 `chrome_bape_price:true`。
-- RAPIDO 优惠券最终事件已送达但响应丢失、临时授权已过期时，原设备可在轮询端点单独提交 `chrome_rapido_coupon_status:true`、`code_challenge`、`task_id`、`execution_id`。只读核实原单、绑定、结案、最新人工归档和账号释放。仅接受 `EXECUTION_COMPLETED`，不重新派单。
-- RAPIDO 优惠券候选用 `GET /api/core/v1/me/device-bindings?brand_id=842552234f8c9496f6c55ba2359ae221&application_id=p4-rapido-review&client=chrome` 查本人就绪浏览器。仅接受原店铺 `coupon` 立即任务，须有 `view`、`execute` 和 `file.upload`。逐单指定时仅传 `chrome_rapido_coupon:true` 这一项能力，不带预约时间。结束前核对原设备、租约、逐券复核、最新归档与停止回执。定时及其他操作沿用原流程。常规促销读取独立于此设备派单接口。
+- GET `/api/core/v1/me/device-bindings?client=chrome` 核实本人的有效扩展登记。仅启用设备登记时只接受这一组查询参数，未启用业务复查时不开放接单列表或业务筛选。无参数的接单列表仍要求有效接单状态。普通登记不能用于定时领取。
 - 本人逐单 POST my-review-starts 除原六个标识外须传与任务对应的一项 Chrome 声明。定时单另传 `scheduled_reviews:true` 和原时间 `due_at`（RFC3339），成功原样返回。GET `/api/core/v1/automation/my-review-starts/{execution_id}` 可查本人任务的 start_status。只有 MANUAL 响应中对应能力为 true 才可选择 Chrome。附带 `binding_id` 与 `resource_generation` 可读回同设备原授权，未找到返回 404，设备不符返回 409。
-- 兑换和领取沿用原受控设备流程。已授权的 Chrome 租约在 lease-checks 额外返回对应的能力字段、原 `binding_id` 和正整数 `binding_generation`。登记停止凭据与释放时均核对原执行、设备、在用租约、停止摘要、核价结果及归档回执。BAPE 已开始导出时不能改报未导出。确认尚未开始时，先以 `failure=BAPE_NO_EXPORT` 登记同单停采证明，再从 RUNNING 直接报 `FAILED`、`error_code=BAPE_NO_EXPORT`、`result_ref=null`。正常核价经 UPLOAD_PENDING、VALIDATING 再报 EXECUTION_COMPLETED。以 `closure_state=RECEIVED` 和 `lease_current=false` 同时成立核实释放。
-- 若 Chrome BAPE 已登记意图但已确认未发出请求，须保留原 `_chrome_bape_binding`、`bape_export_started`、意图与库存摘要、提交和登记时间。仅当 `bape_submitted_after`、`bape_intent_registered_at` 各自已过去超过 120 秒，且没有上传、采集、结果或输出记录时，才允许用 P4 核实的同单签名证明走上述未导出流程。`bape_not_sent_intent_sha256` 须等于原 `bape_intent_sha256`，`bape_not_sent_proof`、`no_export_proof`、`_chrome_bape_stop` 及停采回执 `proof_sha256` 须相同。超时本身不能释放，缺少冻结时间的旧单也不能使用此特例。
-- 仅限店 22 已确认导出的 Chrome BAPE 原单。P4 先核对原件、原意图、商家导出编号与文件摘要及停采证明，在原工作区固定 `_chrome_bape_rejection`。原意图首次登记快照时一并固定 `_chrome_bape_baseline`，其中 `ids` 可为空数组，`sha256` 绑定原意图摘要和有序编号列表。已登记内容不可改写，旧单不可补填。`INVENTORY_CHANGED` 要求该基线可核实、本次导出编号未在原列表出现、原快照和复查快照摘要不同，且从未上传。仅有处理记录不足以认定拒收，`CAPTURE_REJECTED` 须在提交停采证明前已记录同一文件的明确拒收，复查快照字段为空串。两者都不得有结果、输出文件或未导出证明。P4 以 `failure=BAPE_EXPORT_REJECTED` 签收同一任务、执行、资源、租约及围栏的停止摘要。原设备从 RUNNING 回报 `FAILED` 且 `error_code=BAPE_EXPORT_REJECTED`、`result_ref=null`，Core 再次核实全部依据后才释放店铺。结果未知、仅超时、处理中或仅有插件声明时继续保留原单，不按未导出处理。
-- 已领取的 Chrome BAPE 原单超时后，原登记设备可用原设备凭据 POST `/api/core/v1/automation/resources/{resource_id}/review-starts`。请求仅含 `chrome_bape_status:true`、原 `code_challenge`、`task_id`、`execution_id`。只读查询不会续租、更新就绪记录或领取新单。Core 核对本人、设备代数、原授权、店 22、终态事件与停止回执，且原租约时间已过、账号占用已释放，才返回 200。回执包括 `chrome_bape_price:true`、`brand_id`、`application_id`、`task_id`、`execution_id`、`binding_id`、`resource_generation`、`closure_state:RECEIVED`、`lease_current:false`。另有 `status:EXECUTION_COMPLETED` 与 `error_code:null`，或 `status:FAILED` 与 `error_code:BAPE_NO_EXPORT` 或 `error_code:BAPE_EXPORT_REJECTED`。其他响应或字段不匹配均须保留本地占用。
-- 同店其他设备后续领取过任务时，只有店铺当前空闲、后续每个领取序号均可核实已签收并释放，才能再次读回原单终态。查询只返回原单的回执，不会改变任何任务状态。
-- Chrome BAPE 的 `GET /api/core/v1/automation/my-review-executions/{task_id}` 依旧传 `brand_id` 和 `application_id`。核对原执行、停采、结果与归档后才返回 `closure_state=RECEIVED`、`result_ref`、`result_sha256`、`output_file_id` 和 `output_sha256`。已确认导出后失败的原单，复核停止、原件和释放回执后只返回失败状态、签收状态、错误码、经核实的两种固定原因之一（`bape_rejection_reason`）与空结果引用，不产生核价报告。管理端和通知采用同一核验条件，未闭环时不展示核价结论。历史 Windows 任务按原规则读回。
-- P4 店 22 核价任务通过原 service-file-uploads 接口归档。Chrome BAPE 的全部原表和报告仅限任务本人按当前权限和文件授权访问，不得用作普通上传的 `previous_file_id`。仅此任务受控服务的 `result` 文件 `bape-verification.zip` 上限为 128 MiB，超出普通限制时另核对反向归档回执及文件完整性。历史 Windows 订单按原规则访问。原表、私有证据分片、员工上传和其他应用的限制不变。
+- 兑换和领取沿用原受控设备流程。已授权的 Chrome 租约在 lease-checks 额外返回对应的能力字段、原 `binding_id` 和正整数 `binding_generation`。登记停止凭据与释放时均核对原执行、设备、在用租约、停止摘要、核价结果及归档回执。须同时查到 `closure_state=RECEIVED` 和 `lease_current=false` 才能核实释放。
+- 若操作是否已发出或外部结果无法确认，保留原任务、已登记意图及原设备占用。回执只用于核对原任务，不得以超时为由重复提交或自行释放。
 - 登记本身不延长任何旧任务。定时任务须逐单确认 scheduled_reviews，按原设备、员工、任务、来源和执行编号核验。首次领取不得晚于计划时间后 30 分钟，截止时刻不再允许开始。已开始的执行按原租约核实，不能重放。
 
 ## 基础员工设备绑定候选
@@ -1124,17 +1019,11 @@ UI和模型条目的`attributes`保存定义、单位、粒度、更新频率及
 
 资料v3另保留可选`datasets[].report_notes`：来自本报表配置的原文说明、原组件ID、来源位置与原文冲突警示，独立于官方文档定义，不自动回填到同名字段。导出列的`parent_candidates`仅可为空，或整个导出集合共同指向一个已核后台组件；关联成立前须核该组件所有模型字段与导出列总数相同且逐位置名称相同。局部、混合、错序或同名错表关联均拒绝；关联只证明表结构，不证明物理列或统计口径。原v1/v2缺少新属性仍可读取。
 
-## AF/HCO准备状态与派发
-
-AF/HCO新准备流程可先保存原件、创建草稿工作区并建立本人绑定；这些动作不代表可以执行。立即派发、排期及后续执行准入同时核对工作区摘要和私有`payload.task`的`preparation_state`：各自缺少字段时保留旧任务兼容，存在字段时必须为准确的`FROZEN`；显式null、`DRAFT`及其他值均拒绝。摘要和私有任务必须分别满足条件，不能仅凭原件已归档或其中一侧冻结放行。现有身份、权限、范围、绑定和执行校验继续生效。
-
-AF/HCO员工及管理员任务列表、详情不展示摘要明确为`DRAFT`的准备任务，分页继续扫描后续合法条目；不读取或公开私有payload。原三品牌投影、统计及已批准来源不因该准备流程改变。此处定义候选行为，不表示SIT或真实店铺性能已经验收。
-
 ## 已登记工作区的服务端执行候选
 
-本节只接公共任务生命周期，不运行品牌算法，不登记员工机或服务器资源，不增加权限配置、凭据、能力或数据表。默认历史业务拒绝保持。采集型三品牌沿原 `POST /automation/my-review-executions`、`POST /automation/my-review-schedules`、排期列表与取消接口；仅增加既有三品牌精确登记范围的准入、列表和到期过滤，原AF/HCO及碧柔路径不变。创建业务任务和上传原表不等于执行；由既有业务确认入口选择立即派发或排期后，才取得真实 execution_id。
+本节只接公共任务生命周期，不运行品牌算法，不登记员工机或服务器资源，不增加权限配置、凭据、能力或数据表。默认历史业务拒绝保持。创建业务任务和上传原表不等于执行。经确认立即派发或排期后才取得真实 `execution_id`。
 
-离线Columbia只接受原操作 `fixed-price`、`legacy`、`fixed-price-custom`、`membership`、`direct`。基地址为 `/api/core/v1/service-task-workspaces/P4/{application_id}/{brand_id}`，使用原精确工作区 bearer；不接受请求自报员工身份或扩大到其他范围。每次操作及幂等读回均重新核验当前工作区、原绑定所有者、execute/file.upload、原表服务归档回执及完整范围/原表摘要。原绑定到期、撤销或授权取消不因之前取得执行编号而失效。
+仅限已批准、已登记且获准使用服务端执行的工作区。`{base}` 表示 `/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}`。工作区登记本身不授予执行能力。
 
 - `POST {base}/tasks/{task_id}/execution`：必填 `Idempotency-Key`，JSON为 `{expected_revision,due_at?}`。202返回 `{execution_id,task_id,source_application,dispatch_state,revision,workspace_revision,lease_id,fencing_token,lease_expires_at,result_ref,error_code,schedule_id?}`。同事务沿原workspace revision做一次CAS预留、绑定唯一execution；消费者用返回的workspace_revision继续原CAS保存。立即执行为QUEUED，未来排期为SCHEDULED；同key同body重放返回原回执，不创建第二个执行，不绕过工作区现有排期预留。
 - `GET {base}/tasks/{task_id}/execution`：读回当前执行及可选schedule_id；未创建执行404。也可沿原员工 `GET /automation/my-review-executions/{task_id}?brand_id=...&application_id=...` 取得真实编号，再分别调用原显示名与提醒接口，不要求新增原子提交。
@@ -1147,47 +1036,31 @@ AF/HCO员工及管理员任务列表、详情不展示摘要明确为`DRAFT`的�
 
 ## 已登记复查监控（p4-review-v2）
 
-### Rituals 上新价格复查（开发候选）
-
-基础版仅在 `workspace_scopes`、`review_pilots` 及 `portable_review_closure_scopes` 同时登记 P4 的 `6fda585d42e1e842fcdc26a34888c3be` / `rituals-price-audit`，且独立工作区凭据与便携会话有效时启用。仅有历史 PDF 工作区不能派发。当前员工同时具备 `view`、`execute` 和 `file.upload` 权限时，`GET /api/core/v1/me/workbench-task-entry` 返回 `RITUALS_REVIEW` / `AVAILABLE`。未修改默认登记、存量五品牌范围或数据库结构。
-
-上海 SIT 基础版沿用有时效的续登记入口。六范围目标须在原五范围之后追加 Rituals，使用 `bee-rituals-workspace` 对应的 `OPS_CORE_TASK_WORKSPACE_RITUALS_SECRET_SHA256`，且只接受原五范围的精确前驱或已登记的同一目标。既有两范围与五范围之间的变更保留，不允许由两范围直接切换到六范围。
-
-复用 `ops-p4-review` 的单次员工机执行、领取、租约及回执。任务号为 32 位小写十六进制，店铺范围标识为 `sit-rituals-review`，工具和操作为 `rituals` 和 `price`。派发前核对 Functions 确认摘要、派发时间和唯一原件 `confirmed-standard.json` 的归档回执。PDF 分片沿用专属私有归档，设备不提供核价结论。此范围不开放定时任务。
-
-员工读取 `GET /api/core/v1/automation/my-review-executions/{task_id}` 时，Rituals 仅在实际执行为 `EXECUTION_COMPLETED` 且停止证明、归档结果文件均已核实时返回 `closure_state=RECEIVED`、`result_ref`（任务号）、`result_sha256`、`output_file_id` 和 `output_sha256`。绑定过期后仅允许仍具有查看和执行权限的原员工读取同一范围、未撤销且已核实完成的回执，不续期，不授权写入。
-
-管理中心沿用下述接口。Rituals 额外要求同一执行的停止证明与结果摘要、归档文件一致，且原件和结果包均已核实。执行中、执行结果未知或归档待确认时保留处理记录，不展示最终核价结论。采集完整时，服务端结果 `complete=true` 才可给出 PASS。已有确证错价的任务保留 FAIL，即使其他款号仍待核实。没有确证错价且 `complete=false`、结果摘要齐全时可给出 INCOMPLETE。未绑定、采集不完整或缺少可信结果时保留 UNKNOWN。Rituals 的 `outcomes` 增加独立的 INCOMPLETE 计数，该类计入已出结果数和异常任务数，按任务去重。归档和实测耗时分别核对。
-
 ### 公共读取规则
 
-同一管理中心列表和详情 URL 的 `application_id=p4-anf-hco-review` 精确分支保留既有 AF/HCO v1 只读契约；员工仍可通过 `GET /me/review-collections`、`GET /me/review-collections/{task_id}` 读取自己的 AF/HCO 任务，管理端仍须超级管理员及当前范围权限。AF/HCO 返回原 `source/items/next_cursor`、`review_outcome`、v1 `collection/review_result` 及最多16KiB的 `review_input`，沿用原有结果来源，其他采集应用的输入与统计均与 AF/HCO 隔离。两种管理端响应由 OpenAPI `oneOf` 表达，缺失或无效事实沿各自原契约保持未知。
-
-员工 AF/HCO 单笔详情在待领取、已排期时返回只读 `start_status`。Core 根据已绑定执行、本人权限、设备登记、会话有效期和店铺锁核实，忽略业务摘要中的同名字段。仅 `QUEUED` 且 `MANUAL` 可提示手动启动。`AUTO` 为已自动登记，`AUTHORIZED` 为已授权本机，`STORE_BUSY` 为已授权但同店占用，`EXPIRED` 为已过期，`UNAVAILABLE` 为无法核实。自动授权过期不恢复手动入口，状态读取不授权、不领取、不释放占用。领取已发生而业务摘要仍待领取时，详情优先显示 Core 已核实的领取与执行进度。列表和管理端不新增授权查询。
-
-管理中心只读接口：`GET /admin/review-collections`、`GET /admin/review-collections/summary`、`GET /admin/review-collections/{task_id}`，均使用 `/api/core/v1` 前缀。复用当前有效员工身份、超级管理员校验和目标品牌应用的 `view` 权限；不增加权限、表或数据写入口。只读取显式工作区授权及对应精确登记的范围：原三品牌 ReviewPilots、既有 RapidoCollection、Columbia 专属 P4 WorkspaceScope 或上述 Rituals 完整登记；不以品牌名或应用名猜品牌范围。
+管理中心只读接口：`GET /admin/review-collections`、`GET /admin/review-collections/summary`、`GET /admin/review-collections/{task_id}`，均使用 `/api/core/v1` 前缀。复用当前有效员工身份、超级管理员校验和目标品牌应用的 `view` 权限；不增加权限、表或数据写入口。只读取显式工作区授权及对应精确登记的范围。不得从品牌名或应用名推断权限。
 
 三个接口必填 `brand_id`、`application_id`；可选 `employee_id`、`state`、`operation`、`from`、`to`。日期为上海时区 `YYYY-MM-DD`，按任务 `created_at` 过滤，`to` 包含整日；缺少可信日期的条目不进入日期过滤结果。列表另支持 `limit=1..100`（默认20）、`cursor`；游标为现有签名、五分钟有效、一次性管理游标，绑定管理员和完整过滤条件，按 `task_id` 降序翻页。详情和统计拒绝分页参数、重复或空参数及未知参数。
 
 列表返回 `{source_state,items,next_cursor}`。条目含 `task_id/employee_id/brand_id/application_id/revision`、`source_state`、`binding_state`（`NOT_BOUND/BOUND/REVOKED/CONFLICT`）、`state/operation/shop_id/tool/created_at/updated_at`、`collection`、`review_result`、`outcome`、`file_archive`、`timing.executionMs/deliveryMs`、`executionFinishedAt/deliveryFinishedAt`。缺少计数或时间事实返回 null；`source_state=UNKNOWN` 表示摘要缺失、格式或身份不可信。工作区真实键及员工键必须一致；绑定存在时核验完整范围、员工、撤销状态及实际执行归属；过期不抹掉可读历史。未绑定草稿计入任务总量，但结论固定 UNKNOWN。
 
-公开摘要版本为 `summary_version="p4-review-v2"`。`identity` 包含 `task_id,employee_id,brand_id,application_id,shop_id,tool,operation`；`collection={state,complete,recordCount,fileCount}`；`review_result={producer,complete,outcome,result_sha256,standard_sha256,capture_sha256}`。只有已鉴权专属工作区、有效匹配绑定、`producer=FUNCTIONS`、完整服务端结果、真实非空 SHA256 及顶层和结果中的标准/采集摘要一致才认可结果。producer 字符串本身不是鉴权。通常要求采集 COMPLETE；Columbia 的 fixed-price/legacy/fixed-price-custom/membership/direct 历史运算允许 NOT_REQUIRED（计数及complete为null）。业务结论、任务状态、归档状态分别展示。未测耗时返回 null，不推算节省工时。 Rapido 优惠券的 collection 可选保留 identity_source="COLLECTOR_OBSERVED"、context_kind="MERCHANT_GLOBAL"、coupon_shop_scope="UNKNOWN"、coupon_brand_scope="UNKNOWN"；仅接受这些精确枚举，缺失或其他值不输出为已核事实。商家全局券范围与原算法 PASS/FAIL 并列保留，不表示店铺或品牌已独立核验；不传商家主体、原始 URL、选择器、预期店铺或客户记录。
+公开摘要版本为 `summary_version="p4-review-v2"`。`identity` 包含 `task_id,employee_id,brand_id,application_id,shop_id,tool,operation`；`collection={state,complete,recordCount,fileCount}`；`review_result={producer,complete,outcome,result_sha256,standard_sha256,capture_sha256}`。只有已鉴权专属工作区、有效匹配绑定、`producer=FUNCTIONS`、完整服务端结果、真实非空 SHA256 及顶层和结果中的标准/采集摘要一致才认可结果。producer 字符串本身不是鉴权。采集型任务须核实采集是否完成。业务结论、任务状态、归档状态分别展示。未测耗时返回 null，不推算节省工时。
 
-统计独立遍历全部匹配任务，返回 `source_state,total,states,outcomes:{PASS,FAIL,UNKNOWN},result_count,collection_complete,collection_incomplete,collection_unknown,archive_verified,archive_pending,archive_unknown,exception_count`，不受当前页影响。异常按已发布完整结果的 FAIL/UNKNOWN、Rituals 已核实的 INCOMPLETE 结论或任务、采集的 FAILED/INCOMPLETE/AUTH_EXPIRED 计数，同任务最多一次。尚未计算的草稿不当成异常。无数据为 NO_DATA；未登记/未接通为 NOT_CONNECTED，数值及分布为 null；读取失败或超时503，不返回部分总数。归档 VERIFIED 另须各阶段文件ID、摘要、任务、品牌应用模块和创建人均匹配现有 FileRecord；仅证明归档元数据匹配，不代表现场重新下载校验字节；完全缺少归档事实计入 archive_unknown，不冒充待归档。
+统计独立遍历全部匹配任务，返回 `source_state,total,states,outcomes:{PASS,FAIL,UNKNOWN},result_count,collection_complete,collection_incomplete,collection_unknown,archive_verified,archive_pending,archive_unknown,exception_count`，不受当前页影响。异常按已发布完整结果的 FAIL/UNKNOWN或任务、采集的 FAILED/INCOMPLETE/AUTH_EXPIRED 计数，同任务最多一次。尚未计算的草稿不当成异常。无数据为 NO_DATA；未登记/未接通为 NOT_CONNECTED，数值及分布为 null；读取失败或超时503，不返回部分总数。归档 VERIFIED 另须各阶段文件ID、摘要、任务、品牌应用模块和创建人均匹配现有 FileRecord；仅证明归档元数据匹配，不代表现场重新下载校验字节；完全缺少归档事实计入 archive_unknown，不冒充待归档。
 
 详情增加 `trace={coverage:"CONFIRMED_ONLINE_LINKS_ONLY",operation_receipts,audit_events}`，各部分含 `source_state,items,truncated`，最多20条。仅沿精确任务/已核绑定执行/完整 FileRecord 归属关联在线记录；普通上传回执需存在真实文件引用，服务端归档不倒推不存在的操作ID。返回ID、类型/动作、状态和时间；不读取私有payload，不返回原始审计详情、存储路径、凭据或原始错误。未证明关联为 NOT_CONNECTED，表/查询/结构失败为 UNAVAILABLE，空数组不表示接通。以上仅定义候选源码契约，本地合成测试不代表 SIT 或真实店铺验收。
 
 
-### AF/HCO 和 BAPE 原员工机单次任务后台启动（开发候选）
+### 设备单次任务后台启动（开发候选）
 
 - GET `/api/core/v1/me/device-bindings` 需要本人登录，返回 `items`，沿用单台设备元数据。只列出本人绑定、心跳有效且最近 30 秒轮询过的电脑，过期时间取本人当前登录和原设备授权的较早者。
-- POST `/api/core/v1/automation/my-review-starts` 需要本人登录及 CSRF。创建确认后提交 `binding_id, resource_generation, brand_id, application_id, task_id, execution_id`。成功原样返回这六项，同执行同参数可安全重读，改设备或已有手动授权会冲突。仅接受已开放的 AF/HCO 本人复查或已完成本机预检的 BAPE 本人核价任务，定时须在两份登录有效期内。原始数据来源和指定执行一并冻结。
+- POST `/api/core/v1/automation/my-review-starts` 需要本人登录及 CSRF。创建确认后提交 `binding_id, resource_generation, brand_id, application_id, task_id, execution_id`。成功原样返回这六项，同执行同参数可安全重读，改设备或已有手动授权会冲突。仅接受已获授权且符合设备要求的本人任务，定时须在两份登录有效期内。原始数据来源和指定执行一并冻结。
 - POST `/api/core/v1/automation/resources/{resource_id}/review-starts` 仅本人绑定设备凭据可用。发送 `{code_challenge}` 登记后台在线，仅返回 `{available:false}` 或 `{available:true,brand_id,application_id,task_id,execution_id}`。发送 `{enabled:false}` 停止显示在线，未兑换的授权暂停兑换。只有调度已入队的任务可领取。证明有效三分钟，丢失应答使用原证明重试，超时未兑换可由同一设备换新证明。后续沿用原兑换及领取接口，重新检查本人登录、绑定、设备世代和执行范围。兑换重试仅恢复同一短期凭据。
 
 ### 原任务启动和占用核实（开发候选）
 
-BAPE 本人绑定电脑须在最近 30 秒内报告 `pilot_auto=true` 与 `bape_ready=true`，才能选择自动执行。领取前再次核对设备、店铺、原表及授权。GET `/api/core/v1/automation/my-review-starts/{execution_id}` 返回本人 BAPE 任务与启动状态，只有确认 `MANUAL` 才提供手动启动。兑换后未领取且没有占用、租约、事件、近期心跳的任务，可在原批准窗口结束后由同一绑定重新取得接单证明。原凭据随之失效，原登录与任务有效期不延长。
+领取或恢复前须核实原任务、设备和可用能力。设备在线本身不表示已获授权。
 
-GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别核对执行结果、原店占用、清理回执、电脑接单状态与处理权限。POST 同路径，提交 `brand_id, task_id, expected_revision, idempotency_key, action` 和本人防伪请求头。CANCEL 只取消未领取任务。UNLOCK 仅管理员可用，需要已核实的原电脑、原租约与占用版本、已到期租约以及服务端登记的 BAPE 未导出停止凭据。操作后读回原任务。超时、失联、商家结果不明或缺少凭据时不释放。
+GET `/api/core/v1/automation/review-recovery/{execution_id}?brand_id=…` 分别核对执行结果、原店占用、清理回执、电脑接单状态与处理权限。POST 同路径，提交 `brand_id, task_id, expected_revision, idempotency_key, action` 和本人防伪请求头。CANCEL 只取消未领取任务。UNLOCK 仅管理员可用，需要已核实的原电脑、原租约与占用版本、已到期租约以及服务端登记的 对应原任务的停止凭据。操作后读回原任务。超时、失联、商家结果不明或缺少凭据时不释放。
 
 管理列表的可选 `recovery` 区分自动收尾、人工操作和无记录。耗时仅统计有凭据的停止登记至实际释放区间，缺失值不计零。电脑尾号来自原绑定，临时会话无法确认原机时留空。

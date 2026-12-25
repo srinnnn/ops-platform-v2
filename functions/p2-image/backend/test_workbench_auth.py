@@ -25,7 +25,7 @@ class AuthTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.db=Path(self.temp.name)/'accounts.sqlite'
         grants=Path(self.temp.name)/'grants.json'
-        grants.write_text(json.dumps({'version':1,'users':{'admin':['ANTA','GELUNBIYA'],'worker':['ANTA','GELUNBIYA']}}))
+        grants.write_text(json.dumps({'version':1,'users':{'admin':['DEMO','RIVER'],'worker':['DEMO','RIVER']}}))
         self.env=patch.dict(os.environ,{'DAM_AUTH_REQUIRED':'1','DAM_AUTH_DB':str(self.db),'DAM_COOKIE_SECURE':'0','DAM_PUBLIC_ORIGIN':'','DAM_BRAND_ACCESS_FILE':str(grants),'PORTAL_SSO_URL':''})
         self.env.start();self.addCleanup(self.env.stop)
         self.access=AccessControl();self.store=self.access.store
@@ -40,7 +40,8 @@ class AuthTests(unittest.TestCase):
                 if not access.handle(self): access.json(self,200,{'ok':True})
         self.http=ThreadingHTTPServer(('127.0.0.1',0),Handler)
         self.registry=Registry(Path(self.temp.name)/'brands')
-        self.registry.add('哥伦比亚','GELUNBIYA')
+        self.registry.add('示例甲','DEMO')
+        self.registry.add('示例乙','RIVER')
         self.http.gateway=Gateway(SimpleNamespace(),__file__,self.registry)
         self.thread=threading.Thread(target=self.http.serve_forever,daemon=True);self.thread.start()
         self.addCleanup(self.close_server)
@@ -52,6 +53,7 @@ class AuthTests(unittest.TestCase):
     def request(self,method,path,cookie='',body=None,origin=None):
         conn=http.client.HTTPConnection('127.0.0.1',self.http.server_port,timeout=10)
         headers={'Cookie':cookie}
+        if 'brand=' not in path: headers['X-Brand-Code']='DEMO'
         if method=='POST':
             headers['Origin']=origin or self.origin
             headers['Content-Type']='application/x-www-form-urlencoded'
@@ -62,7 +64,7 @@ class AuthTests(unittest.TestCase):
         status,headers,body=self.request('GET','/login')
         nonce=re.search(rb'name="csrf" value="([^"]+)"',body).group(1).decode()
         cookie=next(v.split(';')[0] for k,v in headers if k=='Set-Cookie')
-        status,headers,body=self.request('POST','/auth/login',cookie,urlencode({'username':username,'password':password,'csrf':nonce,'brand':'ANTA'}))
+        status,headers,body=self.request('POST','/auth/login',cookie,urlencode({'username':username,'password':password,'csrf':nonce,'brand':'DEMO'}))
         self.assertEqual(status,303)
         return next(v.split(';')[0] for k,v in headers if k=='Set-Cookie' and v.startswith('dam_session='))
 
@@ -92,7 +94,7 @@ class AuthTests(unittest.TestCase):
     def test_management_pages_require_admin(self):
         member = self.login()
         admin = self.login('admin', 'test-password-123')
-        for path in ['/admin', '/admin/', '/admin/?brand=ANTA', '/?view=admin',
+        for path in ['/admin', '/admin/', '/admin/?brand=DEMO', '/?view=admin',
                      '/admin/vector-status/', '/library-status.html', '/api/admin/library-status']:
             self.assertEqual(self.request('GET', path, member)[0], 403, path)
             self.assertEqual(self.request('GET', path, admin)[0], 200, path)
@@ -134,7 +136,7 @@ class AuthTests(unittest.TestCase):
         http.gateway=Gateway(http,server.__file__,self.registry)
         thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
         try:
-            for path,status in [('/api/vector/image?brand=GELUNBIYA',401),('/api/brands',401),('/',303),('/healthz',200),('/login',200)]:
+            for path,status in [('/api/vector/image?brand=RIVER',401),('/api/brands?brand=DEMO',401),('/?brand=DEMO',303),('/healthz',200),('/login?brand=DEMO',200),('/api/config',400)]:
                 conn=HTTPConnection('127.0.0.1',http.server_port,timeout=10)
                 conn.request('GET',path)
                 response=conn.getresponse()

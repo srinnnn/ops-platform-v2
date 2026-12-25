@@ -31,7 +31,7 @@ class CatalogTests(unittest.TestCase):
         self.prices = self.root / 'prices.sqlite'
         self.images = self.root / 'images'
         self.images.mkdir()
-        self.original = self.images / 'ANTA_PRD_V2_A1_0001.jpg'
+        self.original = self.images / 'DEMO_PRD_V2_A1_0001.jpg'
         Image.new('RGB', (8, 8), 'red').save(self.original)
         self.blue = self.root / 'blue.png'
         Image.new('RGB', (8, 8), 'blue').save(self.blue)
@@ -44,7 +44,7 @@ class CatalogTests(unittest.TestCase):
                 'image_dir_at_build': str(self.images), 'dimension': '2', 'image_count': '1', 'metric': 'cosine_normalized',
             }.items())
             db.execute('INSERT INTO images VALUES (?,?,?,?,?)', (self.original.name, '100', sha256(self.original),
-                json.dumps({'brand_code': 'ANTA', 'product_id': 'A1', 'image_type': 'PRODUCT', 'view': 'FRONT'}),
+                json.dumps({'brand_code': 'DEMO', 'product_id': 'A1', 'image_type': 'PRODUCT', 'view': 'FRONT'}),
                 np.array([1, 0], dtype=np.float32).tobytes()))
 
     def workbook(self, rows, headers=None):
@@ -81,7 +81,7 @@ class CatalogTests(unittest.TestCase):
             return [(r[0], r[1], json.loads(r[2]), r[3]) for r in db.execute('SELECT filename,dam_asset_id,metadata_json,vector FROM images')]
 
     def test_baseline_reuses_existing_ids_and_preserves_visual_fields(self):
-        version = self.commit([['4:安踏儿童', 'A1', '新标题', '', 199, 99, '黑色']])
+        version = self.commit([['4:DEMO', 'A1', '新标题', '', 199, 99, '黑色']])
         result = self.run_batch(version, upload=self.upload)
         self.assertEqual(self.encoder.calls, 0)
         self.assertEqual(self.uploads, [])
@@ -93,7 +93,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(result['tasks'], [{'state': 'complete', 'count': 1}])
 
     def test_repeated_snapshot_and_run_are_idempotent(self):
-        rows = [['安踏儿童', 'A1', '标题', '', 199, 99, '黑色']]
+        rows = [['DEMO', 'A1', '标题', '', 199, 99, '黑色']]
         version = self.commit(rows)
         self.run_batch(version)
         preview = self.preview(rows)
@@ -107,8 +107,8 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM price_events').fetchone()[0], 1)
 
     def test_new_sku_same_picture_reuses_vector_and_dam_id(self):
-        version = self.commit([['安踏儿童', 'A1', '旧款', '', '', '', ''],
-                               ['安踏儿童', 'A2', '新款', str(self.original), '', '', '']])
+        version = self.commit([['DEMO', 'A1', '旧款', '', '', '', ''],
+                               ['DEMO', 'A2', '新款', str(self.original), '', '', '']])
         self.run_batch(version, upload=self.upload)
         rows = self.image_rows()
         self.assertEqual(len(rows), 2)
@@ -118,7 +118,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(self.uploads, [])
 
     def test_new_picture_generates_one_vector_and_upload_then_retries_reuse(self):
-        version = self.commit([['安踏儿童', 'A2', '新款', str(self.blue), '', '', '']])
+        version = self.commit([['DEMO', 'A2', '新款', str(self.blue), '', '', '']])
         self.run_batch(version, upload=self.upload)
         self.run_batch(version, upload=self.upload)
         self.assertEqual(self.encoder.calls, 1)
@@ -126,7 +126,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(len(self.image_rows()), 2)
 
     def test_remote_id_survives_failed_vector_backfill(self):
-        version = self.commit([['安踏儿童', 'A2', '新款', str(self.blue), '', '', '']])
+        version = self.commit([['DEMO', 'A2', '新款', str(self.blue), '', '', '']])
         original = catalog.allow_shared_ids
         failure = [False]
         def upload(path):
@@ -145,7 +145,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(next(r[1] for r in self.image_rows() if r[2]['product_id'] == 'A2'), '201')
 
     def test_unknown_upload_result_requires_explicit_retry(self):
-        version = self.commit([['安踏儿童', 'A2', '新款', str(self.blue), '', '', '']])
+        version = self.commit([['DEMO', 'A2', '新款', str(self.blue), '', '', '']])
         def broken(path):
             self.uploads.append('uncertain')
             raise TimeoutError('remote outcome unknown')
@@ -156,9 +156,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(len(self.uploads), 2)
 
     def test_missing_is_retained_hidden_from_current_search_and_reappears(self):
-        version = self.commit([['安踏儿童', 'A1', '旧款', '', '', '', '']])
+        version = self.commit([['DEMO', 'A1', '旧款', '', '', '', '']])
         self.run_batch(version)
-        preview = self.preview([['安踏儿童', 'A2', '新款', '', '', '', '']])
+        preview = self.preview([['DEMO', 'A2', '新款', '', '', '', '']])
         self.assertEqual(preview['version']['summary']['missing'], 1)
         catalog.confirm(self.database, preview['version']['id'])
         self.run_batch(preview['version']['id'])
@@ -167,13 +167,13 @@ class CatalogTests(unittest.TestCase):
         vector = np.array([1, 0], dtype=np.float32)
         self.assertEqual(search(self.index, vector, {}, 10, include_history=False), [])
         self.assertEqual(len(search(self.index, vector, {}, 10, include_history=True)), 1)
-        result = self.preview([['安踏儿童', 'A1', '旧款', '', '', '', '']])
+        result = self.preview([['DEMO', 'A1', '旧款', '', '', '', '']])
         self.assertEqual(result['version']['summary']['reappeared'], 1)
 
     def test_image_replacement_preserves_history(self):
-        version = self.commit([['安踏儿童', 'A1', '旧款', str(self.original), '', '', '']])
+        version = self.commit([['DEMO', 'A1', '旧款', str(self.original), '', '', '']])
         self.run_batch(version)
-        version = self.commit([['安踏儿童', 'A1', '旧款', str(self.blue), '', '', '']])
+        version = self.commit([['DEMO', 'A1', '旧款', str(self.blue), '', '', '']])
         self.run_batch(version, upload=self.upload)
         rows = self.image_rows()
         self.assertEqual(len(rows), 2)
@@ -181,9 +181,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(next(r for r in rows if r[0] == self.original.name)[1], '100')
 
     def test_changed_price_keeps_history_and_missing_image_is_pending(self):
-        version = self.commit([['安踏儿童', 'A1', '旧款', '', 199, 99, '']])
+        version = self.commit([['DEMO', 'A1', '旧款', '', 199, 99, '']])
         self.run_batch(version)
-        preview = self.preview([['安踏儿童', 'A1', '改名', '', 199, 89, ''], ['安踏儿童', 'A2', '缺图', '', '', '', '']])
+        preview = self.preview([['DEMO', 'A1', '改名', '', 199, 89, ''], ['DEMO', 'A2', '缺图', '', '', '', '']])
         self.assertEqual(preview['version']['summary']['price_changed'], 1)
         catalog.confirm(self.database, preview['version']['id'])
         result = self.run_batch(preview['version']['id'])
@@ -192,8 +192,8 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM price_events').fetchone()[0], 2)
 
     def test_stale_previews_rejected_and_confirmation_idempotent(self):
-        first = self.preview([['安踏儿童', 'A1', '旧款', '', '', '', '']])
-        second = self.preview([['安踏儿童', 'A2', '新款', '', '', '', '']])
+        first = self.preview([['DEMO', 'A1', '旧款', '', '', '', '']])
+        second = self.preview([['DEMO', 'A2', '新款', '', '', '', '']])
         catalog.confirm(self.database, first['version']['id'])
         self.assertTrue(catalog.confirm(self.database, first['version']['id'])['already_confirmed'])
         with self.assertRaisesRegex(ValueError, '重新导入'):
@@ -201,35 +201,35 @@ class CatalogTests(unittest.TestCase):
 
     def test_validation_conflicting_duplicates_blank_identity_and_invalid_prices(self):
         for rows in [
-            [['安踏儿童', 'A1', '名称一', '', '', '', ''], ['安踏儿童', 'A1', '名称二', '', '', '', '']],
-            [['安踏儿童', '', '缺货号', '', '', '', '']],
+            [['DEMO', 'A1', '名称一', '', '', '', ''], ['DEMO', 'A1', '名称二', '', '', '', '']],
+            [['DEMO', '', '缺货号', '', '', '', '']],
             [['', 'A1', '缺品牌', '', '', '', '']],
-            [['安踏儿童', 'A1', '坏价格', '', '', 'NaN', '']],
+            [['DEMO', 'A1', '坏价格', '', '', 'NaN', '']],
         ]:
             with self.assertRaises(ValueError):
                 self.preview(rows)
-        row = ['安踏儿童', 'A1', '一致', '', '', '', '']
+        row = ['DEMO', 'A1', '一致', '', '', '', '']
         self.assertEqual(self.preview([row, row])['version']['summary']['duplicates'], 1)
 
     def test_missing_optional_column_preserves_prior_value(self):
-        self.commit([['安踏儿童', 'A1', '旧款', '', '', '', '黑色']])
-        source = self.workbook([['安踏儿童', 'A1', '旧款']], headers=['品牌', '货号', '标题'])
+        self.commit([['DEMO', 'A1', '旧款', '', '', '', '黑色']])
+        source = self.workbook([['DEMO', 'A1', '旧款']], headers=['品牌', '货号', '标题'])
         result = catalog.preview(self.database, source, '精简列.xlsx')
         self.assertEqual(result['version']['summary']['unchanged'], 1)
 
     def test_named_images_can_fill_missing_picture_without_guessing(self):
         named = self.root / 'named'
         named.mkdir()
-        path = named / 'ANTA_PRD_V2_A2_TYP-PRODUCT_VIEW-SIDE_0001.png'
+        path = named / 'DEMO_PRD_V2_A2_TYP-PRODUCT_VIEW-SIDE_0001.png'
         Image.new('RGB', (8, 8), 'green').save(path)
-        version = self.commit([['安踏儿童', 'A2', '新款', '', '', '', '']])
+        version = self.commit([['DEMO', 'A2', '新款', '', '', '', '']])
         result = self.run_batch(version, named_dirs=[named], upload=self.upload)
         self.assertEqual(result['tasks'][0]['state'], 'complete')
         metadata = next(r[2] for r in self.image_rows() if r[2]['product_id'] == 'A2')
         self.assertEqual(metadata['view'], 'SIDE')
 
     def test_seasons_and_colors_remain_searchable_after_metadata_sync(self):
-        source = self.workbook([['安踏儿童', 'A1', '外套', '秋冬', '黑色']],
+        source = self.workbook([['DEMO', 'A1', '外套', '秋冬', '黑色']],
                                headers=['品牌', '货号', '标题', '季节', '颜色'])
         result = catalog.preview(self.database, source, '季节.xlsx')
         version = result['version']['id']
@@ -240,7 +240,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
 
     def test_prices_can_update_before_any_vector_index_exists(self):
-        version = self.commit([['安踏儿童', 'A1', '旧款', '', 199, 99, '']])
+        version = self.commit([['DEMO', 'A1', '旧款', '', 199, 99, '']])
         result = catalog.process(self.database, None, self.prices, version, self.root / 'batches')
         states = {r['name']: r['state'] for r in result['steps']}
         self.assertEqual(states['prices'], 'complete')
@@ -250,7 +250,7 @@ class CatalogTests(unittest.TestCase):
     def test_same_url_content_can_be_rechecked_without_reencoding_same_bytes(self):
         source = self.root / 'source.png'
         Image.new('RGB', (8, 8), 'green').save(source)
-        rows = [['安踏儿童', 'A2', '新款', str(source), '', '', '']]
+        rows = [['DEMO', 'A2', '新款', str(source), '', '', '']]
         version = self.commit(rows)
         self.run_batch(version, upload=self.upload)
         Image.new('RGB', (8, 8), 'blue').save(source)
@@ -263,9 +263,9 @@ class CatalogTests(unittest.TestCase):
     def test_replaced_pending_old_picture_is_not_uploaded(self):
         with closing(sqlite3.connect(self.index)) as db, db:
             db.execute('UPDATE images SET dam_asset_id=NULL')
-        version = self.commit([['安踏儿童', 'A1', '旧款', str(self.original), '', '', '']])
+        version = self.commit([['DEMO', 'A1', '旧款', str(self.original), '', '', '']])
         self.run_batch(version)
-        version = self.commit([['安踏儿童', 'A1', '旧款', str(self.blue), '', '', '']])
+        version = self.commit([['DEMO', 'A1', '旧款', str(self.blue), '', '', '']])
         result = self.run_batch(version, upload=self.upload)
         self.assertEqual(len(self.uploads), 1)
         self.assertEqual(result['tasks'][0]['state'], 'complete')

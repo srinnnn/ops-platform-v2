@@ -8,15 +8,15 @@ import (
 
 const reviewFreezeWriteScope = "core.review-freeze.v1"
 
-func afReviewWriteScope(scope SharedTaskScope) bool {
-	return scope.ModuleID == "P4" && scope.BrandID == anfToolkitBrand &&
-		scope.ApplicationID == anfHcoToolkitApp && scope.Report == "" && scope.TaskID != ""
+func primaryReviewWriteScope(scope SharedTaskScope) bool {
+	return scope.ModuleID == "P4" && scope.BrandID == reviewProfiles["primary"].BrandID &&
+		scope.ApplicationID == reviewProfiles["primary"].ApplicationID && scope.Report == "" && scope.TaskID != ""
 }
 
 // Writers hold the binding lock until commit. Recovery takes the same lock
 // before inserting the marker, so even a request started earlier must recheck.
 func reviewWriteFrozen(tx *gorm.DB, binding serviceTaskBinding) (bool, error) {
-	if !afReviewWriteScope(binding.SharedTaskScope) || binding.ExecutionID == "" {
+	if !primaryReviewWriteScope(binding.SharedTaskScope) || binding.ExecutionID == "" {
 		return false, nil
 	}
 	var marker IdempotencyRecord
@@ -38,7 +38,7 @@ func checkReviewWrite(tx *gorm.DB, binding serviceTaskBinding) error {
 // Employee uploads carry a task ID but do not use the service credential.
 func (a *App) checkReviewUpload(tx *gorm.DB, fields map[string]string) error {
 	scope := SharedTaskScope{ModuleID: fields["module_id"], BrandID: fields["brand_id"], ApplicationID: fields["application_id"], TaskID: fields["task_id"]}
-	if !afReviewWriteScope(scope) {
+	if !primaryReviewWriteScope(scope) {
 		return nil
 	}
 	var service string

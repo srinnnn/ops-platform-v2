@@ -20,7 +20,7 @@ parser.add_argument("--admin-upgrade-core", type=Path, help="Next build for the 
 parser.add_argument("--renew-core", type=Path, help="Subsequent build for a source-only SIT release")
 parser.add_argument("--pg-bin", required=True, type=Path)
 parser.add_argument("--result", required=True, type=Path)
-parser.add_argument("--initialize-brands", action="store_true", help="Include the authorized brand import in the SIT renewal")
+parser.add_argument("--initialize-brands", action="store_true", help="Check that a renewal requiring unavailable project data fails without writes")
 args = parser.parse_args()
 if args.initialize_brands and not args.renew_core:
     parser.error("--initialize-brands requires --renew-core")
@@ -235,20 +235,23 @@ try:
             invalid = run(cli("bee-start", "-listen", f"127.0.0.1:{freeport()}"))
             assert invalid.returncode and sql(source_query) == next_sha
             if args.initialize_brands:
-                assert sql("select count(*) from brands") == "0"
-                authorization = renew_marker + "|jm000001"
-                env["OPS_CORE_SIT_SOURCE_RENEW"] = renew_marker + "|jm000002"
-                expect_failure("bee-start", "PERMISSION_DENIED")
-                assert sql(source_query) == next_sha and sql("select count(*) from brands") == "0"
+                def import_snapshot():
+                    return enrollment_snapshot() + [
+                        sql(f"select xmin::text, row_to_json(t)::text from {table} t order by 2")
+                        for table in ("brands", "brand_search_claims", "brand_memberships", "module_memberships",
+                                      "brand_applications", "grants", "roles", "ha_contracts", "audit_events",
+                                      "idempotency_records")]
+
                 sql("""insert into brands(id,name,status,epoch,revision,aliases,verification_status)
-                    values ('fixture_conflict','Fixture conflict','ACTIVE',1,1,'["Nike"]','VERIFIED')""")
-                env["OPS_CORE_SIT_SOURCE_RENEW"] = authorization
-                expect_failure("bee-start", "BRAND_INITIALIZATION_CONFLICT")
-                assert sql(source_query) == next_sha and sql("select count(*) from brands") == "1"
-                assert sql("select count(*) from idempotency_records") == "0"
-                sql("delete from brands where id='fixture_conflict'")
-                sql("""insert into brands(id,name,status,epoch,revision,aliases,verification_status)
-                    values ('fixture_existing','Rituals','ACTIVE',1,1,'[]','PENDING')""")
+                    values ('fixture_existing','Example','INACTIVE',2,3,'[]','PENDING')""")
+                original = import_snapshot()
+                for approver in ("jm000002", "jm000001"):
+                    env["OPS_CORE_SIT_SOURCE_RENEW"] = renew_marker + "|" + approver
+                    expect_failure("bee-start", "BRAND_INITIALIZATION_CANDIDATES_UNAVAILABLE")
+                    assert sql(source_query) == next_sha and import_snapshot() == original
+
+                # Ordinary renewal must still be atomic if writing its audit fails.
+                env["OPS_CORE_SIT_SOURCE_RENEW"] = renew_marker
                 admin_sql("""create function injection.fail_renewal() returns trigger language plpgsql as $$
                     begin
                         if new.action = 'deployment.source.renew' then
@@ -259,11 +262,8 @@ try:
                     create trigger inject_renewal before insert on audit_events
                     for each row execute function injection.fail_renewal()""")
                 expect_failure("bee-start", "SOURCE_RENEW_TRANSACTION_FAILED")
-                assert sql(source_query) == next_sha and sql("select count(*) from brands") == "1"
-                assert sql("select count(*) from idempotency_records") == "0"
-                assert sql("select count(*) from audit_events where action='deployment.brand.initialize'") == "0"
+                assert sql(source_query) == next_sha and import_snapshot() == original
                 admin_sql("drop trigger inject_renewal on audit_events")
-                renew_marker = authorization
             env["OPS_CORE_SIT_SOURCE_RENEW"] = renew_marker
             with ThreadPoolExecutor(2) as pool:
                 renewed = list(pool.map(lambda _: serve(), range(2)))
@@ -274,27 +274,16 @@ try:
             assert sql(source_query) == renew_sha and enrollment_snapshot() == before
             assert sql("select count(*) from audit_events where action='deployment.source.renew'") == "1"
             if args.initialize_brands:
-                assert sql("select count(*) from brands where status='ACTIVE' and verification_status='VERIFIED'") == "26"
-                assert sql("select id from brands where name='Rituals'") == "fixture_existing"
-                assert sql("""select string_agg(name, '|' order by name) from brands
-                    where aliases::jsonb ? 'AF&HCO'""") == "Abercrombie & Fitch|Hollister"
-                assert sql("select count(*) from idempotency_records") == "1"
-                assert sql("""select actor_id || '/' || (details::jsonb->>'approved_by_employee_id') from audit_events
-                    where action='deployment.brand.initialize'""") == "bee-sit-release/jm000001"
-                for table in ("brand_memberships", "module_memberships", "brand_applications", "grants", "roles"):
-                    assert sql(f"select count(*) from {table}") == "0", table
-
-                # A restart with the still-valid marker must honor later edits.
-                sql("update brands set status='INACTIVE',revision=revision+1 where id='fixture_existing'")
-                proc, branded_ready = serve()
-                proc.terminate()
-                assert proc.communicate(timeout=10)[0].decode().strip() == "SOURCE_ALREADY_RENEWED"
+                assert sql("select count(*) from brands") == "1"
                 assert sql("select status from brands where id='fixture_existing'") == "INACTIVE"
-                assert sql("select count(*) from audit_events where action='deployment.brand.initialize'") == "1"
-                evidence.update(brands_initialized=26, branded_restart_readiness=branded_ready,
-                                existing_brand_id_preserved=True, unauthorized_approver_rejected=True,
-                                alias_conflict_rolled_back=True, brand_permissions_preserved=True,
-                                later_brand_edit_preserved=True, late_renewal_failure_rolled_back=True)
+                assert sql("select count(*) from audit_events where action='deployment.brand.initialize'") == "0"
+                renewed_snapshot = import_snapshot()
+                env["OPS_CORE_SIT_SOURCE_RENEW"] = renew_marker + "|jm000001"
+                expect_failure("bee-start", "BRAND_INITIALIZATION_CANDIDATES_UNAVAILABLE")
+                assert sql(source_query) == renew_sha and import_snapshot() == renewed_snapshot
+                evidence.update(brands_initialized=0, dependent_renewal_refused=True,
+                                prior_brand_preserved=True, same_version_import_refused=True,
+                                ordinary_renewal_rollback=True)
             env.pop("OPS_CORE_SIT_SOURCE_RENEW")
             updated = sql(snapshot_query)
             _, status = serve()

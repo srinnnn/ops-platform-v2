@@ -1,1 +1,1 @@
-"""Six tools remain owned by module P4 regardless of the hosting repository name."""
+"""Local P4 coordinator and shared archive contracts. No business tools are registered."""

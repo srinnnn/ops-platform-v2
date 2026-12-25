@@ -16,22 +16,26 @@ paths = ['(?:^|/)governance/source-(?:refs|history)\.json$']
 regexes = ['^[a-f0-9]{40}$']
 
 [[allowlists]]
-description = "Public RSA SubjectPublicKeyInfo in the retained Chrome manifests"
-condition = "AND"
-paths = ['(?:^|/)functions/p4/tools/(?:columbia|rapido)/manifest\.json$']
-regexes = ['^MIIBIjANBgkqhkiG9w0BAQEFAAO[A-Za-z0-9+/]+=*$']
-
-[[allowlists]]
 description = "Synthetic request idempotency IDs in the archived P4 protocol evidence"
 condition = "AND"
 paths = ['(?:^|/)functions/p4/validation/live-synthetic-evidence\.json$']
 regexes = ['^[a-f0-9]{32}$']
 
+# These are public manifest fields in two immutable ancestors. The same
+# paths and contents in any later commit still go through the full scan.
 [[rules]]
 id = "generic-api-key"
 
 [[rules.allowlists]]
-description = "Fixed public Chrome identifier for the Rituals collector, encoded application path only"
+description = "Two public extension keys in the fixed import"
 condition = "AND"
-paths = ['(?:^|/)functions/p4/tools/rituals/extension/device/manifest\.json$']
-regexes = ['^b3BzLXA0LXJldmlldy9yaXR1YWxzLXByaWNlLWF1ZGl0L2NvbGxlY3Rvci1vbmx5LXYx$']
+commits = ["9a2cf52b31408f55c1bdc941dd7a9c5aec655da9"]
+paths = ['^functions/p4/tools/[^/]+/manifest\.json$']
+regexes = ['^MIIBIjANBgkqhkiG9w0BAQEFAAO[A-Za-z0-9+/]{365}$']
+
+[[rules.allowlists]]
+description = "Public device extension identifier in the fixed import"
+condition = "AND"
+commits = ["1ab4368feda84f0af3e36739ebfeaa2e2c9d56b2"]
+paths = ['^functions/p4/tools/[^/]+/extension/device/manifest\.json$']
+regexes = ['^b3BzLXA0LXJldmlldy9[A-Za-z0-9+/]{44}5LXYx$']

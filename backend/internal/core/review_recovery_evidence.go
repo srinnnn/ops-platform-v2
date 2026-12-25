@@ -66,8 +66,8 @@ func (w *ReviewRecoveryWitness) Verify(ex *Execution, refs map[string]any) bool 
 	if !ok || sid == cid {
 		return false
 	}
-	expected := ReviewRecoveryEvidence{Version: "P4_FAULT_V1", Cluster: sitWorkspaceCluster, Brand: ex.BrandID, Application: anfHcoToolkitApp, Account: ex.AccountRef, Employee: ex.EmployeeID, Task: mapString(ex.Envelope, "task_id"), Execution: ex.ID, Resource: ex.ResourceID, Lease: ex.LeaseID, Generation: generation, Fence: ex.Fence}
-	if !anfActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) || expected.Task == "" || ex.AccountRef != digest([]string{ex.BrandID, releasedReviewShop(ex.BrandID)}) {
+	expected := ReviewRecoveryEvidence{Version: "P4_FAULT_V1", Cluster: sitWorkspaceCluster, Brand: ex.BrandID, Application: reviewProfiles["primary"].ApplicationID, Account: ex.AccountRef, Employee: ex.EmployeeID, Task: mapString(ex.Envelope, "task_id"), Execution: ex.ID, Resource: ex.ResourceID, Lease: ex.LeaseID, Generation: generation, Fence: ex.Fence}
+	if !primaryActivityScope(ex.BrandID, mapString(ex.Envelope, "application_id")) || expected.Task == "" || ex.AccountRef != digest([]string{ex.BrandID, releasedReviewShop(ex.BrandID)}) {
 		return false
 	}
 	stop, clean := expected, expected

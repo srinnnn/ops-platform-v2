@@ -62,9 +62,6 @@ func (c Config) validate() error {
 	if err := c.validatePlatformValidation(); err != nil {
 		return err
 	}
-	if err := c.validateAntaImages(); err != nil {
-		return err
-	}
 	if err := c.validateTaskDashboard(); err != nil {
 		return err
 	}
@@ -349,7 +346,7 @@ func NewApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider) (*A
 }
 
 func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bridge *haBridge) (*App, error) {
-	c = c.withDefaults()
+	c = c.withDefaults().withReviewSnapshot()
 	if e := c.validate(); e != nil {
 		return nil, e
 	}
@@ -387,7 +384,6 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 	a.runtimeObservation = newRuntimeObservation(c)
 	a.DB = db.Session(&gorm.Session{Logger: runtimeObservationLogger{a.runtimeObservation}})
 	db = a.DB
-	a.legacyBAPEToolkit = useLegacyBAPEToolkit(c, os.Getenv("OPS_CORE_SIT_BAPE_COLLECTOR_SHA256"))
 	if c.FieldDictionary.postgresStore() {
 		var version SchemaMigration
 		if err := db.First(&version, "version = ?", FieldDictionarySchemaVersion).Error; err != nil {
@@ -508,13 +504,6 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 	a.registerSharedWorkload()
 	a.registerServiceArchive()
 	a.registerFiles()
-	if err := a.registerAntaImages(); err != nil {
-		return nil, err
-	}
-	a.registerSortCollections()
-	a.registerCombinedDaily()
-	a.registerBAPEPriceWorkspace()
-	a.registerRapidoPromotionWorkspace()
 	a.registerTaskWorkspaces()
 	a.registerAuditing()
 	a.registerReviewCollectionReads()

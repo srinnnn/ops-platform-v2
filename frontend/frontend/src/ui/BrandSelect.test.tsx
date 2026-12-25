@@ -4,26 +4,31 @@ import {afterEach,expect,it,vi} from 'vitest';
 import BrandSelect from './BrandSelect';
 
 afterEach(cleanup);
-const names=['Coach','Nike','Loro Piana','Calvin Klein','爱茉莉','Swisse','Tommy Hilfiger','博世','Columbia','罗森','Vans','Nespresso','Rituals','Armani','Crocs','香港迪士尼','Rapido','DESCENTE（迪桑特）','Hollister','AAPE','BAPE','Thom Browne','PNS','Abercrombie & Fitch','华润零售','碧柔','安踏'];
+const names=['West','North','Lake View','示例门店','𠮷店',...Array.from({length:22},(_,i)=>'示例 '+(i+1))];
 const options=[{value:'',label:'全部品牌'},...names.map((label,index)=>({value:String(index),label}))];
 function Picker(){const [value,setValue]=useState('');return <><BrandSelect aria-label="品牌范围" value={value} onChange={setValue} options={options}/><output>{value}</output></>;}
 
-it('shows original artwork and brand names for every current brand without altering their values',()=>{
+it('shows a local mark for each authorized display name without loading images or altering values',()=>{
  render(<Picker/>);
  fireEvent.click(screen.getByRole('combobox',{name:'品牌范围'}));
  const list=screen.getByRole('listbox',{name:'品牌范围'}),items=within(list).getAllByRole('option');
  expect(items).toHaveLength(28);
- for(const name of names){expect(within(list).getByRole('option',{name}).querySelector('svg image')).not.toBeNull();}
- fireEvent.click(within(list).getByRole('option',{name:'Loro Piana'}));
+ for(const [index,name] of names.entries()){
+   const option=items[index+1];
+   expect(option.textContent).toContain(name);
+   expect(option.querySelector('img,image')).toBeNull();
+   expect(option.querySelector('.brand-logo-monogram')?.textContent).toBe(['We','No','LV','示例','𠮷店'][index]??'示'+String(index-4)[0]);
+ }
+ fireEvent.click(within(list).getByRole('option',{name:'Lake View'}));
  expect(screen.queryByRole('listbox')).toBeNull();
- expect(screen.getByRole('combobox').textContent).toContain('Loro Piana');
+ expect(screen.getByRole('combobox').textContent).toContain('Lake View');
  expect(screen.getByRole('status').textContent).toBe('2');
 });
 
 it('supports keyboard selection, typeahead, escape and outside dismissal',()=>{
  render(<Picker/>);const input=screen.getByRole('combobox');input.focus();
  fireEvent.keyDown(input,{key:'ArrowDown'});fireEvent.keyDown(input,{key:'n'});fireEvent.keyDown(input,{key:'Enter'});
- expect(input.textContent).toContain('Nike');expect(document.activeElement).toBe(input);
+ expect(input.textContent).toContain('North');expect(document.activeElement).toBe(input);
  fireEvent.keyDown(input,{key:'ArrowDown'});fireEvent.keyDown(input,{key:'Home'});fireEvent.keyDown(input,{key:'Enter'});
  expect(input.textContent).toContain('全部品牌');
  fireEvent.click(input);fireEvent.keyDown(input,{key:'Escape'});expect(screen.queryByRole('listbox')).toBeNull();

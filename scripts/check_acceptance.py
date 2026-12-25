@@ -234,6 +234,8 @@ def run(args):
             print(c["id"], c["check"])
         return
     regressions = known_regressions(root, data)
+    if args.action != "fingerprint":
+        require(args.evidence, "请用 --evidence 指定本次验收证据")
     if args.action == "diagnose":
         issues = evaluate(data, read(root / args.evidence)["observations"])
         print("反向检查，不构成放行依据")
@@ -289,8 +291,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("freeze", "plan", "diagnose", "fingerprint", "review-target", "release", "ci", "verify"))
     parser.add_argument("--root", default=".")
-    parser.add_argument("--contract", default="governance/afhco-acceptance/ACCEPTANCE.yaml")
-    parser.add_argument("--evidence", default="acceptance/afhco/ci.json")
+    parser.add_argument("--contract", required=True)
+    parser.add_argument("--evidence", help="本次验收提供的实际证据文件")
     parser.add_argument("--receipt")
     parser.add_argument("--lock")
     parser.add_argument("--candidate")

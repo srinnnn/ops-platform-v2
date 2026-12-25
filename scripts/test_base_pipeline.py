@@ -20,14 +20,15 @@ class BasePipelineContractTests(unittest.TestCase):
         self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.legacy_functions",workflow)
         self.assertIn('run: bash tests/system/run-linux.sh',workflow)
 
-    def test_default_pipeline_does_not_require_afhco_receipts(self):
+    def test_default_pipeline_does_not_require_project_receipts(self):
         source = (ROOT / ".github/workflows/migration.yml").read_text(encoding="utf-8")
-        for marker in ("acceptance_ci.py", "governance/afhco-acceptance", "acceptance/afhco/"):
+        self.assertNotRegex(source, r"governance/[^/\s]+-acceptance(?:/|\b)")
+        for marker in ("acceptance_ci.py", "acceptance/"):
             self.assertNotIn(marker, source)
 
     def test_retired_evidence_directory_stays_out_of_git(self):
-        tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "acceptance/afhco"], cwd=ROOT)
-        self.assertFalse(tracked, "Keep AF/HCO evidence outside Git.")
+        tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "acceptance"], cwd=ROOT)
+        self.assertFalse(tracked, "Keep project evidence outside Git.")
 
     def test_core_base_checks_are_not_empty_or_packaging_substitutes(self):
         script=(ROOT/'scripts/ci-target.sh').read_text(encoding='utf-8')

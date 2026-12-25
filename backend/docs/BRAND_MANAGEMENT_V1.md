@@ -35,7 +35,7 @@ AGENT_MODE=MULTI_AGENT（Skill ref20明确要求独立子任务实际委派）�
 | ID | Gate | 动作与期望 | 必备证据 |
 |---|---|---|---|
 | A1 | G1 | Skill固定身份、真实main/PR7/中央文档、并行范围隔离 | 原validator/162项Skill测试、Git与本记录 |
-| A2 | G2 | 26条候选/Schema，独立ID，无妮维雅，无第三个组合品牌 | TestBrandCandidates* |
+| A2 | G2 | 旧版候选和 Schema 各 26 条，独立 ID，排除未批准条目，不增加组合品牌 | TestBrandCandidates* |
 | A3 | G2 | 字段、空值、归一化名称/别名唯一、组合精确映射、API/OpenAPI一致 | TestBrandMaster*与OpenAPI对比 |
 | A4 | G3 | 普通/委托拒绝写，跨品牌隐藏/隔离，停用拒绝新授权，DB错误脱敏 | 权限负例及原管理回归 |
 | A5 | G4 | 创建/详情/搜索/更新/停用、revision并发、审计完整、事务失败回滚 | Go全量与定向测试 |
@@ -71,7 +71,7 @@ AGENT_MODE=MULTI_AGENT：root负责R1（app.go仅请求入口一行、core.go响
 | 增量验收 | Gate | 必须结果 | 证据 |
 |---|---|---|---|
 | R1 | G3/G4 | 每HTTP请求服务端一次生成，同步Header/错误Envelope/品牌审计；忽略客户端伪造；错误结构/事务不变 | TestRequestID*，修复前失败与修复后日志 |
-| R2 | G2/G4 | 华润零售增加华润、Columbia增加哥伦比亚；26条其他数据/组合关系不变；缺别名Schema拒绝；四名称命中各自同ID无重复 | TestBrandCandidates*及别名搜索 |
+| R2 | G2/G4 | 两项历史别名经确认后加入，保持其余数据及组合关系不变。缺少必填别名时校验失败，展示名和别名检索各自返回唯一原 ID。[原候选范围](https://github.com/srinnnn/ops-platform-v2/blob/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/backend/docs/BRAND_MANAGEMENT_V1.md#L74) | TestBrandCandidates*及别名搜索 |
 | R3 | G2/G3/G5 | 实际key_hash为唯一单列主键；缺失/错误唯一、缺owner索引/品牌列/迁移拒绝；不自动DDL修复 | Schema故障负例与锁定三驱动源码核对 |
 | V1 | G1/G4/G5 | 固定commit干净archive复验、全部Go/定向/schema测试、vet/modverify、Win/Linux CGO0构建、OpenAPI/Envelope/未授权文件字节、敏感扫描、原PR9更新 | 本轮artifact原始命令/退出码/源码hash |
 

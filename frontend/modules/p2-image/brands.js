@@ -1,7 +1,11 @@
 // Every page carries its own brand; changing another tab cannot redirect a task.
 (() => {
   const page = new URL(location.href);
-  const selected = (page.searchParams.get('brand') || 'ANTA').toUpperCase();
+  const codes = page.searchParams.getAll('brand');
+  if (codes.length !== 1 || !/^[a-z][a-z0-9]{1,15}$/i.test(codes[0])) {
+    throw new Error('请从工作台打开对应品牌');
+  }
+  const selected = codes[0].toUpperCase();
   page.searchParams.set('brand', selected);
   history.replaceState(null, '', page);
   window.currentBrandCode = selected;
@@ -96,7 +100,9 @@
     try{
       const response=await fetch('/api/brands/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-Workbench-Token':token},body:JSON.stringify({code})});
       const data=await response.json();if(!response.ok)throw new Error(data.error||'品牌操作失败');
-      switchBrand(action==='enable'?code:'ANTA');
+      const next = action === 'enable' ? code : brands.find(item => item.code !== code)?.code;
+      if (!next) throw new Error('当前品牌已停用，请从工作台打开可用品牌');
+      switchBrand(next);
     }catch(error){el('brand-dialog-status').textContent=error.message;button.disabled=false;}
   }
   el('brand-disable').onclick=()=>lifecycle('disable',selected,el('brand-disable'));

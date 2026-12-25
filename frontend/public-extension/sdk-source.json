@@ -1,0 +1,11 @@
+{
+  "commit": "e2a6cd1122eb92c6913b8679761f422104d8c695",
+  "files": {
+    "connection.mjs": "27a9d880e3478e0139b0259a1fd16f6cf45a20b70f005f3269a0d10e9c6c748a",
+    "index.mjs": "bf37db953e74065278876eafeb296c6609e0a6f39f12f1d15f2ddde3299ad811",
+    "portal.js": "3d30477b5afe279b12de5d8eb1852c772b7fe666a5e53abcc5761af7ffef41bd",
+    "release.mjs": "f5d8291ab7e5d8bd79dba2e45c9c0182d6f8e0ca1f345dad3050b45cabe8d65c",
+    "vault.mjs": "312eb70c79b06832b10d781777461ddbe098f9e131e9e31dca551b7dea4396ae",
+    "worker.mjs": "515dd9f7c01071dd8c3808558886141a89767a4568982147e19223688b56ec97"
+  }
+}

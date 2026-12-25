@@ -62,14 +62,14 @@ func queuePGRace(t *testing.T, a *App, ids [2]string, posts [2]queuePGPost) [2]m
 }
 
 func TestDispatchQueuePostgres(t *testing.T) {
-	af, hc := queuePair(t)
-	dispatchPGFixture(t, af.a, "queue")
-	pool, err := af.a.DB.DB()
+	primary, hc := queuePair(t)
+	dispatchPGFixture(t, primary.a, "queue")
+	pool, err := primary.a.DB.DB()
 	if err != nil {
 		t.Fatal(err)
 	}
 	pool.SetMaxOpenConns(5)
-	clients := [2]startClient{af, af.bindClient(t)}
+	clients := [2]startClient{primary, primary.bindClient(t)}
 	var ids, proofs [2]string
 	var polls [2]queuePGPost
 	for i, c := range clients {
@@ -78,7 +78,7 @@ func TestDispatchQueuePostgres(t *testing.T) {
 		proofs[i] = portableTestProof(t)
 		polls[i] = queuePGPost{c.path, c.token, map[string]any{"code_challenge": reviewProofDigest(proofs[i])}}
 	}
-	offered := queuePGRace(t, af.a, ids, polls)
+	offered := queuePGRace(t, primary.a, ids, polls)
 	winner := 0
 	if offered[1]["available"] == true {
 		winner = 1
@@ -94,14 +94,14 @@ func TestDispatchQueuePostgres(t *testing.T) {
 	hc.device = clients[loser].device
 	ids[loser] = hc.enqueueReview(t, "other-brand")
 	if next := clients[loser].poll(t, proofs[loser], true); next["execution_id"] != ids[loser] {
-		t.Fatal("occupied AF blocked HCO")
+		t.Fatal("occupied PRIMARY blocked PARTNER")
 	}
 	var claims [2]queuePGPost
 	for i, c := range clients {
 		grant := c.send(t, "POST", recoveryRedeem, "", "", recoveryBody(proofs[i]), 200)
 		claims[i] = queuePGClaim(t, c, grant)
 	}
-	results := queuePGRace(t, af.a, ids, claims)
+	results := queuePGRace(t, primary.a, ids, claims)
 	for i, c := range clients {
 		assignment, ok := results[i]["assignment"].(map[string]any)
 		if !ok || assignment["execution_id"] != ids[i] {
@@ -119,8 +119,8 @@ func TestDispatchQueuePostgres(t *testing.T) {
 		r.assertOwnership(t, ids[i], "BUSY")
 		c.poll(t, portableTestProof(t), false)
 	}
-	if ex := dispatchRead(t, af, blocked); ex.State != "QUEUED" || ex.Fence != 0 || ex.LeaseID != "" || ex.ResourceID != "" {
-		t.Fatal("blocked AF was claimed")
+	if ex := dispatchRead(t, primary, blocked); ex.State != "QUEUED" || ex.Fence != 0 || ex.LeaseID != "" || ex.ResourceID != "" {
+		t.Fatal("blocked PRIMARY was claimed")
 	}
 }
 
@@ -136,7 +136,7 @@ func queuePGClaim(t *testing.T, c startClient, grant map[string]any) queuePGPost
 // different executions of one shop. The account fence must serialize these
 // claims independently of the newer device offer check.
 func TestDispatchQueuePostgresSameShopClaims(t *testing.T) {
-	c := startFixture(t, anfToolkitBrand)
+	c := startFixture(t, "11111111111111111111111111111111")
 	dispatchPGFixture(t, c.a, "queue")
 	pool, err := c.a.DB.DB()
 	if err != nil {
@@ -148,7 +148,7 @@ func TestDispatchQueuePostgresSameShopClaims(t *testing.T) {
 	for i, task := range []string{"left", "right"} {
 		ids[i] = c.queue(t, task)
 		proof := portableTestProof(t)
-		c.send(t, "POST", "/automation/my-review-session-grants", c.login, "", map[string]any{"brand_id": c.brand, "application_id": anfHcoToolkitApp, "task_id": task, "code_challenge": reviewProofDigest(proof)}, 200)
+		c.send(t, "POST", "/automation/my-review-session-grants", c.login, "", map[string]any{"brand_id": c.brand, "application_id": "p4-paired-review", "task_id": task, "code_challenge": reviewProofDigest(proof)}, 200)
 		grant := c.send(t, "POST", recoveryRedeem, "", "", recoveryBody(proof), 200)
 		claims[i] = queuePGClaim(t, c, grant)
 	}

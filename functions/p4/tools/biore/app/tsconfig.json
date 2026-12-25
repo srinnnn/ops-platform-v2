@@ -1,1 +1,0 @@
-{"compilerOptions":{"target":"ES2022","lib":["ES2022","DOM"],"module":"ESNext","moduleResolution":"Bundler","jsx":"react-jsx","strict":true,"noEmit":true,"skipLibCheck":true,"types":["chrome","node","vite/client"]},"include":["frontend/src","extension/src","frontend/vite.config.ts","tests-ts"]}

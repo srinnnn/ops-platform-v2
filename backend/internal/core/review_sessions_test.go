@@ -13,25 +13,27 @@ import (
 )
 
 func TestPortableReviewSessions(t *testing.T) {
-	for _, appID := range []string{"p4-anf-hco-review", "p4-bape-price-verification", "p4-rapido-review", "p4-columbia-review"} {
+	for _, appID := range []string{"p4-paired-review", "p4-export-price-verification", "p4-coupon-review", "p4-workbook-review"} {
 		t.Run(appID, func(t *testing.T) { testPortableReviewSession(t, appID, false) })
 	}
 }
 
-func TestHCORegisteredShopClosure(t *testing.T) {
-	testPortableReviewSession(t, hcoClosureApplication, true)
+func TestPartnerRegisteredShopClosure(t *testing.T) {
+	testPortableReviewSession(t, "p4-paired-review", true)
 }
 
-func testPortableReviewSession(t *testing.T, appID string, hco bool) {
+func testPortableReviewSession(t *testing.T, appID string, partner bool) {
 	const prefix = "/api/core/v1/automation/"
 	const approve = prefix + "my-review-session-grants"
 	const redeem = prefix + "review-session-grants/redeem"
 	seed := testApp(t)
-	brand := anfToolkitBrand
-	if hco {
-		brand = hcoToolkitBrand
-	} else if appID == bapeToolkitApp {
-		brand = bapeToolkitBrand
+	brand := "11111111111111111111111111111111"
+	if partner {
+		brand = "22222222222222222222222222222222"
+	} else if appID == "p4-export-price-verification" {
+		// This suite exercises generic closure-only sessions and arbitrary
+		// account locks. Registered shop sessions have a fixed account.
+		brand = "fixture-session-project"
 	}
 	if err := seed.DB.Create(&Brand{ID: brand, Name: "Synthetic review brand", Status: "ACTIVE", Epoch: 1, Revision: 1}).Error; err != nil {
 		t.Fatal(err)
@@ -52,12 +54,12 @@ func testPortableReviewSession(t *testing.T, appID string, hco bool) {
 		ReviewPilots: []ReviewPilotScope{{BrandID: brand, ApplicationID: appID}}}
 	workload := portableTestProof(t)
 	vault := &MemoryVault{Values: map[string]string{"sign-ref": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("K", 32))), "verify-ref": textHash(workload)}}
-	hcoToken := portableTestProof(t)
-	registration := HAContract{ID: "core", ConfigDigest: textHash("synthetic-hco-contract")}
-	if anfActivityScope(brand, appID) {
-		vault.Values["fixture-workspace"] = textHash(hcoToken)
+	partnerToken := portableTestProof(t)
+	registration := HAContract{ID: "core", ConfigDigest: textHash("synthetic-partner-contract")}
+	if primaryActivityScope(brand, appID) {
+		vault.Values["fixture-workspace"] = textHash(partnerToken)
 	}
-	if hco {
+	if partner {
 		if err := seed.DB.Create(&registration).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -76,7 +78,7 @@ func testPortableReviewSession(t *testing.T, appID string, hco bool) {
 	if err := Migrate(seed.DB); err != nil {
 		t.Fatal(err)
 	}
-	if anfActivityScope(brand, appID) {
+	if primaryActivityScope(brand, appID) {
 		cfg.SharedWorkload.WorkspaceScopes = []TaskWorkspaceScope{{ModuleID: "P4", BrandID: brand, ApplicationID: appID, VerifierRef: "fixture-workspace"}}
 		if err := MigrateTaskWorkspaces(seed.DB); err != nil {
 			t.Fatal(err)
@@ -87,15 +89,15 @@ func testPortableReviewSession(t *testing.T, appID string, hco bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if hco {
+		if partner {
 			if err := a.requirePortableReviewTrust(brand, appID); err == nil {
-				t.Fatal("unregistered HCO session enabled")
+				t.Fatal("unregistered PARTNER session enabled")
 			}
-			a.hcoAdmission = &hcoAdmission{contract: registration, accepting: true}
+			a.partnerAdmission = &partnerAdmission{contract: registration, accepting: true}
 		} else {
-			// The enrolled historical review must work while HCO is draining and
+			// The enrolled historical review must work while PARTNER is draining and
 			// requires an unrelated shop/workspace registration on the same instance.
-			a.hcoAdmission = &hcoAdmission{contract: registration, accepting: false}
+			a.partnerAdmission = &partnerAdmission{contract: registration, accepting: false}
 		}
 		return a
 	}
@@ -151,16 +153,16 @@ func testPortableReviewSession(t *testing.T, appID string, hco bool) {
 		}
 		delete(req, "required_worker_version")
 		execution := send(a, "POST", prefix+"my-review-executions", firstLogin, "", true, req, 202)["execution_id"].(string)
-		if hco {
-			summary := map[string]any{"brand_id": brand, "application_id": appID, "shop_id": hcoClosureShop, "task_id": taskID, "employee_id": "user", "execution_id": execution}
+		if partner {
+			summary := map[string]any{"brand_id": brand, "application_id": appID, "shop_id": "PARTNER0S01", "task_id": taskID, "employee_id": "user", "execution_id": execution}
 			obj := createWorkspaceRequest{TaskID: taskID, EmployeeID: "user", IdempotencyKey: taskID, RequestSHA256: textHash(taskID), Payload: mustJSON(map[string]any{"task": summary}), Summary: mustJSON(summary)}
-			archiveTestRequest(t, a, "POST", "/service-task-workspaces/P4/"+appID+"/"+brand+"/tasks", hcoToken, bytes.NewReader(mustJSON(obj)), nil, 201)
+			archiveTestRequest(t, a, "POST", "/service-task-workspaces/P4/"+appID+"/"+brand+"/tasks", partnerToken, bytes.NewReader(mustJSON(obj)), nil, 201)
 		}
 		return execution
 	}
-	if anfActivityScope(brand, appID) {
+	if primaryActivityScope(brand, appID) {
 		t.Run("scoped-activity", func(t *testing.T) {
-			checkActivitySession(t, a, b, brand, appID, workload, hcoToken, firstLogin, send)
+			checkActivitySession(t, a, b, brand, appID, workload, partnerToken, firstLogin, send)
 		})
 	}
 	other := queue("older-review", "account")
@@ -188,13 +190,13 @@ func testPortableReviewSession(t *testing.T, appID string, hco bool) {
 	a.SharedTaskTrust = nil
 	send(a, "POST", approve, firstLogin, "", true, newApproval(p1), 503)
 	a.SharedTaskTrust = trust
-	if hco {
-		a.hcoAdmission.accepting = false
+	if partner {
+		a.partnerAdmission.accepting = false
 		send(a, "POST", approve, firstLogin, "", true, newApproval(p1), 503)
 		if send(a, "GET", resources, firstLogin, "", false, nil, 200)["portable_review_available"] != false {
-			t.Fatal("draining pod advertised new HCO session")
+			t.Fatal("draining pod advertised new PARTNER session")
 		}
-		a.hcoAdmission.accepting = true
+		a.partnerAdmission.accepting = true
 		scope := workspaceScope{service: cfg.SharedWorkload.ServiceID, module: "P4", app: appID, brand: brand}
 		row, err := findWorkspace(seed.DB, scope, "chosen-review")
 		if err != nil {
@@ -204,12 +206,12 @@ func testPortableReviewSession(t *testing.T, appID string, hco bool) {
 		if err := json.Unmarshal([]byte(row.Summary), &wrong); err != nil {
 			t.Fatal(err)
 		}
-		wrong["shop_id"] = "ANF0S01"
+		wrong["shop_id"] = "PRIMARY0S01"
 		if err := seed.DB.Model(&row).Update("summary", string(mustJSON(wrong))).Error; err != nil {
 			t.Fatal(err)
 		}
 		send(a, "POST", approve, firstLogin, "", true, newApproval(p1), 403)
-		wrong["shop_id"] = hcoClosureShop
+		wrong["shop_id"] = "PARTNER0S01"
 		if err := seed.DB.Model(&row).Update("summary", string(mustJSON(wrong))).Error; err != nil {
 			t.Fatal(err)
 		}

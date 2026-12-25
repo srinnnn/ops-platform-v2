@@ -21,7 +21,7 @@ version: V1
 | backend/ | ops-core | main |
 | functions/ | ops-p1-data | master |
 
-默认目标不变。本次负责人已批准的五品牌联合服务交付仅额外复用`ops-p1-data`既有分支`codex/af-hco-p4-n13-15e7683`和原应用、构建任务，不开放任意分支。来源及公司对象、逐文件保全、构建与镜像证据仍由`scripts/check_delivery_source.py`核对；专用服务排除项必须基于已批准移除后的真实基线，canonical源码与历史保留，不新增删除豁免。
+默认目标不变。历史联合服务仅限[原授权记录](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/governance/zh-CN/remote-delivery-policy.md)指定的 `ops-p1-data` 既有分支、应用和构建任务。禁止扩大范围。`scripts/check_delivery_source.py` 仍核对来源、公司对象、逐文件保全、构建与镜像证据。专用服务排除项必须基于已批准移除后的真实基线，保留原始源码与历史，不新增删除豁免。
 
 按文件映射合并到各仓已核验的实时基线，保留公司独有资产、公司历史及可回退版本。禁止用完整 Monorepo 覆盖组件仓。Portal 保留公司仓根构建、Node 24、pnpm 11.19.0、Nginx、SIT 与镜像参数；同时审核 P2 静态资源及 P2/P3 同源路由。Core 保全已登记的 50 个公司独有路径、SIT 配置与发布文件，保留仓根上下文，采用共享节点镜像清理修正。Functions 保留 P4 试点，分别核验 P1 离线依赖、P2 正式依赖与工作台装配、P3 默认关闭及 Core 授权。将 `p4-only`、`sit-pilots`、四域 integration 和正式四域交付分别记录。
 

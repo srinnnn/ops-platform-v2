@@ -7,6 +7,10 @@ cd "$root"
 sha=$(git rev-parse HEAD)
 [[ "$sha" == "${EXPECTED_SOURCE_SHA:?pin the full feature commit}" && -z "$(git status --porcelain)" ]] ||
   { echo 'Expected a clean checkout at the pinned source commit'; exit 1; }
+[[ -f functions/Dockerfile.integration ]] || {
+  echo 'The all-in-one business test belongs to the archived revision. See functions/delivery/p4/README.md.' >&2
+  exit 1
+}
 run=$(mktemp -d "${RUNNER_TEMP:-/tmp}/ops-system.XXXXXXXX")
 id=${run##*/}
 id=${id,,}

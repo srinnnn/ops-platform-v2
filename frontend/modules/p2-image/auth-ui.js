@@ -1,5 +1,7 @@
 (async () => {
-  const brand = new URL(location.href).searchParams.get('brand') || 'ANTA';
+  const codes = new URL(location.href).searchParams.getAll('brand');
+  if (codes.length !== 1 || !/^[a-z][a-z0-9]{1,15}$/i.test(codes[0])) return;
+  const brand = codes[0].toUpperCase();
   const login = '/login?brand=' + encodeURIComponent(brand);
   const identity = (async () => {
     const response = await fetch('/auth/me?brand=' + encodeURIComponent(brand), {cache:'no-store'});

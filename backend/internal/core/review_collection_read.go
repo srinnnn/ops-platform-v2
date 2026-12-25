@@ -67,19 +67,19 @@ func (a *App) reviewCollectionScope(db *gorm.DB, p Principal, q reviewCollection
 	key := taskWorkspaceScopeKey{"P4", q.app, q.brand}
 	grant, ok := a.taskWorkspaceGrants[key]
 	c := a.Config.SharedWorkload
-	registered := q.app == ritualsPriceAuditApp && a.registeredPilotScope(q.brand, q.app)
+	registered := q.app == reviewProfiles["document"].ApplicationID && a.registeredPilotScope(q.brand, q.app)
 	if c != nil {
-		if contains([]string{"p4-bape-price-verification", "p4-rapido-review", "p4-columbia-review"}, q.app) {
+		if contains([]string{reviewProfiles["export"].ApplicationID, reviewProfiles["coupon"].ApplicationID, reviewProfiles["workbook"].ApplicationID}, q.app) {
 			for _, s := range c.ReviewPilots {
 				registered = registered || s == (ReviewPilotScope{q.brand, q.app})
 			}
 		}
 		for _, s := range c.WorkspaceScopes {
-			registered = registered || q.app == "p4-columbia-review" && s.ModuleID == "P4" && s.BrandID == q.brand && s.ApplicationID == q.app
+			registered = registered || q.app == reviewProfiles["workbook"].ApplicationID && s.ModuleID == "P4" && s.BrandID == q.brand && s.ApplicationID == q.app
 		}
-		registered = registered || c.RapidoCollection != nil && *c.RapidoCollection == (ReviewPilotScope{q.brand, q.app})
+		registered = registered || c.CouponCollection != nil && *c.CouponCollection == (ReviewPilotScope{q.brand, q.app})
 	}
-	if !ok || !registered {
+	if !ok || !registered || registeredPilotPair(q.brand, q.app) && a.registeredPilot(q.brand, q.app) == nil {
 		return empty, false, nil
 	}
 	service, _, err := a.sharedTrust()
@@ -114,12 +114,18 @@ func (a *App) reviewCollectionRows(db *gorm.DB, p Principal, q reviewCollectionQ
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
 		}
-		item := projectReviewCollection(row, scope, bound)
+		item := a.projectReviewCollection(row, scope, bound)
+		if registeredPilotPair(scope.brand, scope.app) && item.SourceState != "AVAILABLE" {
+			continue
+		}
 		var ex Execution
 		if item.BindingState == "BOUND" && binding.ExecutionID != "" {
 			err := db.Take(&ex, "id = ?", binding.ExecutionID).Error
 			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
+			}
+			if err == nil && scope.requiresShop() && !a.registeredExecutionAccount(ex) {
+				continue
 			}
 			if err != nil || !binding.matchesExecution(ex) {
 				item.BindingState = "CONFLICT"
@@ -135,13 +141,13 @@ func (a *App) reviewCollectionRows(db *gorm.DB, p Principal, q reviewCollectionQ
 		if err := verifyReviewArchive(db, scope, &item); err != nil {
 			return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
 		}
-		if (scope.app == ritualsPriceAuditApp || item.chromeBape || item.chromeCoupon) && item.executionID != "" {
-			if item.chromeBape {
-				if err := projectBapePickupExpiry(db, &ex); err != nil {
+		if (scope.app == reviewProfiles["document"].ApplicationID || item.chromeExport || item.chromeCoupon) && item.executionID != "" {
+			if item.chromeExport {
+				if err := projectExportPickupExpiry(db, &ex); err != nil {
 					return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
 				}
 			}
-			if _, err := a.reconcileRitualsReview(db, ex, &item); err != nil {
+			if _, err := a.reconcileDocumentReview(db, ex, &item); err != nil {
 				return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
 			}
 		}
@@ -172,7 +178,7 @@ func reviewCollectionResponse(body any) Result {
 	return Result{Status: http.StatusOK, Headers: map[string]string{"Cache-Control": "no-store"}, Body: body}
 }
 func (a *App) reviewCollections(db *gorm.DB, r *http.Request, p Principal) (any, error) {
-	if r.URL.Query().Get("application_id") == anfHcoToolkitApp {
+	if r.URL.Query().Get("application_id") == reviewProfiles["primary"].ApplicationID {
 		return a.readReviewCollections(true)(db, r, p)
 	}
 	ctx, cancel := auditQueryContext(r)
@@ -228,7 +234,7 @@ func (a *App) reviewCollections(db *gorm.DB, r *http.Request, p Principal) (any,
 	return reviewCollectionResponse(map[string]any{"source_state": state, "items": items, "next_cursor": next}), nil
 }
 func (a *App) reviewCollectionDetail(db *gorm.DB, r *http.Request, p Principal) (any, error) {
-	if r.URL.Query().Get("application_id") == anfHcoToolkitApp {
+	if r.URL.Query().Get("application_id") == reviewProfiles["primary"].ApplicationID {
 		return a.readReviewCollections(true)(db, r, p)
 	}
 	ctx, cancel := auditQueryContext(r)
@@ -287,7 +293,7 @@ func (a *App) reviewCollectionSummary(db *gorm.DB, r *http.Request, p Principal)
 	}
 	states := map[string]int{}
 	outcomes := map[string]int{"PASS": 0, "FAIL": 0, "UNKNOWN": 0}
-	if q.app == ritualsPriceAuditApp {
+	if q.app == reviewProfiles["document"].ApplicationID {
 		outcomes["INCOMPLETE"] = 0
 	}
 	complete, incomplete, unknown, results, exceptions := 0, 0, 0, 0, 0
@@ -312,7 +318,7 @@ func (a *App) reviewCollectionSummary(db *gorm.DB, r *http.Request, p Principal)
 		} else {
 			incomplete++
 		}
-		if row.chromeBape && row.State == "EXPIRED" || row.Outcome == "FAIL" || row.Outcome == "INCOMPLETE" || row.ReviewResult != nil && row.Outcome == "UNKNOWN" || contains([]string{"FAILED", "INCOMPLETE", "AUTH_EXPIRED"}, row.State) || row.Collection != nil && contains([]string{"FAILED", "INCOMPLETE", "AUTH_EXPIRED"}, row.Collection.State) {
+		if row.chromeExport && row.State == "EXPIRED" || row.Outcome == "FAIL" || row.Outcome == "INCOMPLETE" || row.ReviewResult != nil && row.Outcome == "UNKNOWN" || contains([]string{"FAILED", "INCOMPLETE", "AUTH_EXPIRED"}, row.State) || row.Collection != nil && contains([]string{"FAILED", "INCOMPLETE", "AUTH_EXPIRED"}, row.Collection.State) {
 			exceptions++
 		}
 	}

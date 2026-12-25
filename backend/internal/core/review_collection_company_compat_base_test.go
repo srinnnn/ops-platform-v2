@@ -16,22 +16,22 @@ func companyMonitorAdmin(t *testing.T, a *App, csrf string) string {
 	return login
 }
 
-func TestCompanyAFMonitorRemainsReadableAlongsideRegisteredPilots(t *testing.T) {
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+func TestCompanyPrimaryMonitorRemainsReadableAlongsideRegisteredPilots(t *testing.T) {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		t.Run(brand, func(t *testing.T) {
 			f := newReleasedReviewFixture(t, brand)
 			f.queue(t, "company-monitor-task")
-			path := "/me/review-collections/company-monitor-task?brand_id=" + brand + "&application_id=" + anfHcoToolkitApp
+			path := "/me/review-collections/company-monitor-task?brand_id=" + brand + "&application_id=" + "p4-paired-review"
 			result := f.send(t, "GET", path, f.login, "", nil, 200)
 			if result["task_id"] != "company-monitor-task" || result["employee_id"] != "user" {
 				t.Fatal("original employee projection changed task ownership")
 			}
 			facts := result["review_result"].(map[string]any)
 			if facts["producer"] == "FUNCTIONS" {
-				t.Fatal("AF result was confused with the three-brand result contract")
+				t.Fatal("PRIMARY result was confused with the three-brand result contract")
 			}
 			admin := companyMonitorAdmin(t, f.a, "fixture-csrf")
-			adminPath := "/admin/review-collections/company-monitor-task?brand_id=" + brand + "&application_id=" + anfHcoToolkitApp
+			adminPath := "/admin/review-collections/company-monitor-task?brand_id=" + brand + "&application_id=" + "p4-paired-review"
 			adminResult := f.send(t, "GET", adminPath, admin, "", nil, 200)
 			if adminResult["task_id"] != result["task_id"] || adminResult["review_result"].(map[string]any)["producer"] == "FUNCTIONS" {
 				t.Fatal("admin URL selected the wrong response contract")
@@ -39,7 +39,7 @@ func TestCompanyAFMonitorRemainsReadableAlongsideRegisteredPilots(t *testing.T) 
 			f.send(t, "GET", adminPath, f.login, "", nil, 403)
 		})
 	}
-	for _, tool := range []string{"bape", "rapido", "columbia"} {
+	for _, tool := range []string{"export", "coupon", "workbook"} {
 		t.Run(tool, func(t *testing.T) {
 			f := newP4RegisteredFixture(t, tool)
 			const task = "registered-monitor-task"

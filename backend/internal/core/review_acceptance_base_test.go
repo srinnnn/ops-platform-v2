@@ -9,15 +9,15 @@ import (
 )
 
 func TestReviewAcceptanceExactTaskInputAndDefault(t *testing.T) {
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		t.Run(brand, func(t *testing.T) {
 			f := newReleasedReviewFixture(t, brand)
 			ex := f.queue(t, "acceptance")
-			g := reviewSessionGrant{TaskID: "acceptance", ExecutionID: ex, EmployeeID: "user", BrandID: brand, ApplicationID: anfHcoToolkitApp}
+			g := reviewSessionGrant{TaskID: "acceptance", ExecutionID: ex, EmployeeID: "user", BrandID: brand, ApplicationID: "p4-paired-review"}
 			if source, err := f.a.reviewAcceptanceSource(f.a.DB, g); err != nil || source != nil {
 				t.Fatal("default selected synthetic input", source, err)
 			}
-			row, ok := f.a.releasedReviewWorkspace(f.a.DB, brand, anfHcoToolkitApp, g.TaskID, "user")
+			row, ok := f.a.releasedReviewWorkspace(f.a.DB, brand, "p4-paired-review", g.TaskID, "user")
 			if !ok {
 				t.Fatal("workspace absent")
 			}
@@ -53,13 +53,13 @@ func TestReviewAcceptanceExactTaskInputAndDefault(t *testing.T) {
 			f.a.Config.HA.SourceVersion = live.SourceVersion
 			proof := portableTestProof(t)
 			f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{
-				"brand_id": brand, "application_id": anfHcoToolkitApp, "task_id": g.TaskID, "code_challenge": reviewProofDigest(proof)}, 200)
-			grant := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof, "collection_source_protocol": "af-hco-synthetic-v1"}, 200)
+				"brand_id": brand, "application_id": "p4-paired-review", "task_id": g.TaskID, "code_challenge": reviewProofDigest(proof)}, 200)
+			grant := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof, "collection_source_protocol": "paired-synthetic-v1"}, 200)
 			returned := grant["collection_source"].(map[string]any)
 			if returned["mode"] != reviewAcceptanceMode || returned["execution_id"] != ex {
 				t.Fatal(returned)
 			}
-			replay := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof, "collection_source_protocol": "af-hco-synthetic-v1"}, 200)
+			replay := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof, "collection_source_protocol": "paired-synthetic-v1"}, 200)
 			if replay["resource_id"] != grant["resource_id"] {
 				t.Fatal("retry created another resource")
 			}

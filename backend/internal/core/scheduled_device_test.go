@@ -73,7 +73,7 @@ func TestEmployeeDeviceChromeRenewAndRevoke(t *testing.T) {
 	deviceResponse(t, f.send(t, "GET", path, nil, false, token, "", ""), 401)
 }
 
-func TestEmployeeDeviceChromeBapeDeniedRetainsConnection(t *testing.T) {
+func TestEmployeeDeviceChromeExportDeniedRetainsConnection(t *testing.T) {
 	f := employeeDeviceFixture(t)
 	f.app.registerReviewSessions()
 	refresh, path := enrollChrome(t, f, true)
@@ -81,12 +81,12 @@ func TestEmployeeDeviceChromeBapeDeniedRetainsConnection(t *testing.T) {
 		return deviceResponse(t, f.send(t, "POST", "/api/core/v1/device-bindings/refresh", map[string]string{"refresh_token": refresh}, false, "", "", ""), 200)["device_bearer"].(string)
 	}
 	token := renew()
-	deviceResponse(t, f.send(t, "POST", path+"/review-starts", map[string]any{chromeBapeScope: true, "code_challenge": reviewProofDigest(portableTestProof(t))}, false, token, "", ""), 403)
+	deviceResponse(t, f.send(t, "POST", path+"/review-starts", map[string]any{chromeExportScope: true, "code_challenge": reviewProofDigest(portableTestProof(t))}, false, token, "", ""), 403)
 	heartbeat := map[string]any{"resource_generation": 1, "expected_revision": 1, "event_id": newID(), "runtime_version": "1.0.0", "observed_at": now().UTC().Format(time.RFC3339Nano)}
 	deviceResponse(t, f.send(t, "POST", path+"/heartbeats", heartbeat, false, token, "", ""), 200)
 	state := deviceResponse(t, f.send(t, "GET", path, nil, false, renew(), "", ""), 200)
 	if state["state"] != "READY" {
-		t.Fatal("BAPE denial must not disconnect the Chrome device")
+		t.Fatal("EXPORT denial must not disconnect the Chrome device")
 	}
 }
 

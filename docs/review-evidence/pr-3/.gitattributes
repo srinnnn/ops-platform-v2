@@ -1,2 +1,0 @@
-*.patch -text
-functions/*/build-bee.sh -text

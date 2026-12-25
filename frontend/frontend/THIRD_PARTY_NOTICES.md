@@ -1,14 +1,11 @@
 # Third-party notices
 
-## Brand artwork (2026-11-16)
+## Historical artwork
 
-Brand marks identify brands returned by the authenticated Core catalog. Artwork sources,
-original file hashes and display-only treatments are recorded in
-`src/assets/brands/README.md` and `src/assets/logo-sources.json` in the source repository.
-The marks remain the property of their respective owners. The software licenses below
-do not grant trademark rights. PNS and Vanguard identity mappings were confirmed by
-the project owner. Nespresso uses a documented secondary archive; the other newly
-added marks come from official assets or the company's university-hosted recruitment PDF.
+The original asset sources, display terms and rights notices remain available
+in the repository at commit 7306631645d973796cc2326f08043a47438cc8da.
+All marks remain the property of their respective owners. The software licenses
+below do not grant trademark rights.
 
 The operations overview independently adapts the visual hierarchy of shadcn/ui's dashboard-01 section cards and Tremor's BarList, Card, and Progress Bar examples. The local implementation uses the existing React/CSS stack; no upstream source files, demo data, registry packages, or extra dependencies are bundled by this change. The treemap layout remains the project's own proportional geometry implementation.
 Design references:

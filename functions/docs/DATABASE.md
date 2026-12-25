@@ -10,50 +10,32 @@ applications: "ops-p1-data"
 related_adrs: "见文档中心 ADR_INDEX.md"
 ---
 
-# 数据库边界
+# 数据库边界 / Storage boundaries
 
-RAPIDO 中台候选经 [Core 工作区接口](API_CONTRACT.md#rapido-platform)保存规范化标准、场次目录和复查报告。P4 仅在计算时使用商家原始采集内容。优惠券另沿用原任务的采集归档和逐版复核文件。Functions 无新增库表，原本机标准目录独立保留。
+各域只通过批准的 API 使用其他服务的能力。项目工作区、受控文件和本机合成数据库分开核对。这里的开发配置不授予真实库访问、迁移或删除权限。
 
-## ADR-023 碧柔 P1 单日报
+Use approved APIs across domain boundaries. Verify workspaces, controlled files and synthetic stores independently. Local configuration does not grant access to a live database or authorize migrations or deletion.
 
-Core 工作区保存归属、单日报状态、提交指纹、运行租约、输入清单、冻结字典、结果和待委托审计状态。文件台账随该工作区修订保存，保存文件 ID、版本、大小、SHA-256 和原操作 ID。同任务同文件种类使用固定操作 ID。断点恢复以 Core 已提交的文件为准，仅在核对业务结果后补齐未提交的产物。Core 文件服务保管输入和产物字节。换容器不读取上个容器的 SQLite 或运行目录。旧模式的 SQLite 文件保留作受控清点来源。
+## P1 工作区与文件 / Workspaces and files
 
-## 2026-11-19 P4 本机归档台账
+[日报工作区组件](../p1_platform/workspace.py)核对任务归属、员工、幂等键、请求摘要和修订。文件回执按原任务与类型保存。已有版本变化时拒绝覆盖。恢复时以 Core 已提交记录为准，核实业务结果后再补齐缺失产物。历史应用的租约、字典、原始材料和文件生命周期见[原工作区契约](https://github.com/srinnnn/ops-platform-v2/blob/1675bc5c2379bda4606941863f1b46562d7fa1b1/functions/docs/DATABASE.md#L19)。
 
-碧柔交接在暂存事务内将待处理任务登记到 `biore_archive_jobs`。该表记录尝试次数和下次执行时间，空时间表示待人工恢复。两阶段均已验证后清理调度记录。已保存文件操作 ID 和成功回执随 P4 数据卷保留，旧交接可重发原包进入调度。
+The workspace adapter checks ownership, request identity and revisions. Preserve file receipts and verify the original result before completing missing artifacts.
 
-本地员工端交接新增 `biore_handoff_packages` 表，按任务保存结果摘要、证据包摘要及待确认字节。P4 同事务登记输入和输出阶段。员工端收到稳定的暂存回执后释放自身暂存字节，保留摘要用于回读核验。现有归档表及操作 ID 可继续使用。
+## P2 与 P3 / Assets and previews
 
-P4 合成任务库 `tasks.sqlite` 增加 `task_file_archive` 和 `task_archive_files`，按任务及输入/输出阶段关联原清单与运行，按文件对象记录角色、摘要、Core 操作 ID、幂等键和经校验的文件 ID。旧碧柔台账启动时补齐角色列，已有操作 ID 和文件 ID 保持原值。首次提交前以同一事务保存阶段及暂存字节。员工归档路径在授权回读和回执确认后清空暂存 BLOB。碧柔服务归档路径在核验 Core 已提交回执后清空对应暂存 BLOB。台账更新独立于业务任务 revision。本轮使用隔离合成文件。正式环境的加密暂存、清理期限和磁盘配额待确认。
+P2 按登记范围管理本地工作台、素材文件和索引。启用 Core 授权不代表可以合并不同店铺的存储。公共 P3 只读预览不持久保存标准或任务。需要历史版本时，由相应项目依据已批准的快照或原任务引用读回，不得跨库查询。
 
-2026-11-17：无表、字段、索引或迁移变更。哥伦比亚/Rituals 的 `chrome.storage.local` 增加 `p4.pending.task.<task_id>` 待协调标记，复用既有本地任务/结果与 Core 读回；标记不作为业务事实源或可信身份，重装/外部删除仍可能丢失。超时不自动解除标记，不读写其他应用数据库。
+P2 separates workbench data by registered scope. Public P3 previews persist no standards or tasks. Projects must retrieve the approved version through their own contracts.
 
-2026-11-16 本地启动保护未改变表、字段或迁移。任务指标所需的可信首次创建时间仍不存在；不得从日志或文件时间猜测回填。
+## P4 本机任务与归档 / Local tasks and archives
 
-本次启动租约修复无表、字段或迁移变更；仍使用本地任务状态 UNKNOWN 和既有 revision。
+[任务存储](../p4/platform.py)在指定目录创建 `tasks.sqlite`。任务表以 `owner` 和 `key` 的组合防重复。相同键的请求摘要不符时拒绝，更新须匹配 `revision`。未登记的工具不能通过本机请求创建或派发任务。
 
-## 2026-11-13 P4 完成态约束
+[归档台账](../p4/file_archive.py)用 `task_file_archive` 记录任务和输入、输出阶段，用 `task_archive_files` 记录对象、角色、大小、摘要、操作号、上传键和文件编号。旧台账缺少角色列时补齐，保留原操作号与文件编号。暂存时在事务内核实文件，传输确认后保存文件编号并清空对应暂存字节。两阶段均核实后归档才可标记为已验证。归档状态独立于业务结论。
 
-没有表或迁移变更。继续使用P4任务原state、revision、review_outcome、observed_outcome、local_result及result_sha256字段；Core完成确认失败时保存UNKNOWN及原观察结论，不覆盖已落盘结果，不写P1或Core数据库。
+新建本机库不再创建专项队列表。打开旧库保留原数据。不得从浏览器标记、日志或文件时间推断受信身份、任务归属、首次创建时间和执行成功。生产暂存的加密、期限及配额仍需按授权另验。
 
-## 2026-11-11 P4 本地专项
+The synthetic task store checks owner, key, digest and revision. Preserve original IDs when opening earlier ledgers. Reconcile staged input and output files independently of any business result. Do not infer identity, creation time or completion from local markers.
 
-p4/platform.py 在用户指定独立目录创建 tasks.sqlite，只保存本地 P4 合成任务、结果引用、标准摘要、revision 及审计待交载荷/回执。owner+key 唯一约束防重复，事务与 revision 检查防旧版本覆盖。原始工具证据仍按原目录留本机，不写 Core 业务库，不修改 P1 数据库。SQLite 本机共用目录仅用于本地实验，不能代表远程 Agent 与服务端的生产数据访问方案。
-
-规划数据库：`ops_p1_db`。仅本后端读写；跨应用 STANDARD_API_ONLY。
-
-本轮未创建数据库、表、迁移、账号或连接配置；未连接生产数据库。MySQL 服务归属、申请、版本、备份和恢复待运维确认。
-
-本轮无业务写入，金额精度/空值/唯一键/事务与幂等契约不适用；后续按真实业务确认，不猜测。
-
-## 碧柔网页任务持久层
-
-`biore_web` 通过 Core 工作区接口读写支持撤换进程的持久状态。每个任务保存独立工作区，`task` 保存归属、状态、进度及原表引用，`preview` 保存当前预览及冻结计划，`result` 保存结果和回执，`archive` 保存两阶段的 Core 文件 ID、元数据及操作 ID。原表与结果包字节由 Core 文件服务单独保存。Core 以员工和幂等键限制重复创建，应用更新携带预期修订号，并由独立于归档的工作区凭据授权。列表只读轻量摘要，详情再取完整状态。
-
-隔离模式保留 `tasks.sqlite`、`web_uploads`、`web_manifests`、`web_results` 和归档台账。导入存量时使用只读快照核对任务归属、预览与归档回执。公司数据切换仍按批准的备份、导入及复核步骤执行。
-
-P4 跨电脑候选继续由 Core 管理员工授权、资源和任务租约。P4 本轮没有新增数据库表。员工端原恢复日志按任务和资源分别保存，短期授权凭据仅驻留进程内存。
-
-P4 停止证明通过 Core 的任务级服务接口提交摘要。P4 继续复用原工作区和文件回执，未新增数据库表。
-
-BAPE 短期授权侧车在员工机专用运行目录保存本次任务、请求摘要、V24 批次和停止回执。记录在启动核价前写入，签名提交前稳定保存。同一任务凭原绑定读回。启动时若发现未确认停止的旧运行，侧车暂停并保留记录供核对。服务端数据库表和 V24 原核价库结构无变化。
+专项示例、旧版实现及当时的验收范围见[历史原件 / Historical source](https://github.com/srinnnn/ops-platform-v2/blob/1675bc5c2379bda4606941863f1b46562d7fa1b1/functions/docs/DATABASE.md)。历史结果不代表当前候选通过。 / Refer to the linked revision for project examples and test scope. Recheck the current candidate independently.

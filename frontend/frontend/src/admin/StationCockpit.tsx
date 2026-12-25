@@ -134,7 +134,7 @@ function CockpitPage({user,section}: {user:CoreEmployee;section:Page}) {
         <option>全部</option><option value="ACTIVE">有效</option><option value="INACTIVE">停用</option>
       </select>
     </div>}/>;
-  const businessOperations=(summary:DispatchSummaryView)=><BusinessOperations actorId={user.employee_id} summary={summary} scopeLabel={scopeLabel} detailsDisabled={!ready}
+  const businessOperations=(summary:DispatchSummaryView)=><BusinessOperations summary={summary} scopeLabel={scopeLabel} detailsDisabled={!ready}
     scope={ready ? {brand:selected,...dispatchDates(range,start,end)} : undefined}/>;
   return <CockpitRefreshContext.Provider value={refreshEpoch}><DigitalWorkspaceShell kind="admin" user={user} current={page.label} groups={adminGroups(params)} toolsLabel="管理入口"
     extraLinks={adminTools(params)}

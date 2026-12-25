@@ -1,12 +1,33 @@
 package main
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/srinnnn/ops-core/internal/core"
 )
+
+func TestBrandMasterInitializationCommandFailure(t *testing.T) {
+	const missing = "BRAND_INITIALIZATION_CANDIDATES_UNAVAILABLE"
+	if brandInitializationResult(nil) != nil {
+		t.Fatal("success incorrectly reported as failure")
+	}
+	if got := stderrCode(brandInitializationResult(&core.APIError{Code: missing, Status: 503, Outcome: "NOT_APPLIED"})); got != missing {
+		t.Fatal("missing roster not explained")
+	}
+	for _, err := range []error{
+		errors.New(missing),
+		errors.New("private diagnostic"),
+		&core.APIError{Code: missing, Status: 503, Outcome: "UNKNOWN"},
+		&core.APIError{Code: "private diagnostic", Status: 503, Outcome: "NOT_APPLIED"},
+	} {
+		if got := stderrCode(brandInitializationResult(err)); got != "OPERATION_FAILED" {
+			t.Fatal("untrusted or ambiguous result exposed")
+		}
+	}
+}
 
 func TestFirstReleaseWindow(t *testing.T) {
 	before := sourceCommit

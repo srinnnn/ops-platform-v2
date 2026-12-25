@@ -36,7 +36,7 @@ type reviewCollectionResult struct {
 }
 
 // A confirmed mismatch remains FAIL even when other rows are inconclusive.
-func (result *reviewCollectionResult) ritualsConclusion() bool {
+func (result *reviewCollectionResult) documentConclusion() bool {
 	return result != nil && (result.Outcome == "FAIL" ||
 		result.Outcome == "PASS" && result.Complete ||
 		result.Outcome == "INCOMPLETE" && !result.Complete)
@@ -47,7 +47,7 @@ type reviewCollectionTiming struct {
 	DeliveryMs  *int64 `json:"deliveryMs"`
 }
 type reviewCollectionPublic struct {
-	ChromeCoupon        bool                     `json:"chrome_rapido_coupon,omitempty"`
+	ChromeCoupon        bool                     `json:"chrome_coupon,omitempty"`
 	ExportConfirmed     bool                     `json:"export_confirmed,omitempty"`
 	ExecutionID         string                   `json:"execution_id"`
 	FileArchive         *reviewCollectionArchive `json:"file_archive"`
@@ -66,7 +66,7 @@ type reviewCollectionPublic struct {
 }
 type reviewCollectionItem struct {
 	chromeCoupon        bool                     `json:"-"`
-	chromeBape          bool                     `json:"-"`
+	chromeExport        bool                     `json:"-"`
 	TaskID              string                   `json:"task_id"`
 	EmployeeID          string                   `json:"employee_id"`
 	BrandID             string                   `json:"brand_id"`
@@ -88,14 +88,14 @@ type reviewCollectionItem struct {
 	DeliveryFinishedAt  *time.Time               `json:"deliveryFinishedAt"`
 	FileArchive         *reviewCollectionArchive `json:"file_archive"`
 	Trace               map[string]any           `json:"trace,omitempty"`
-	ritualsCandidate    *reviewCollectionResult  `json:"-"`
+	documentCandidate   *reviewCollectionResult  `json:"-"`
 	Recovery            *reviewRecoverySummary   `json:"recovery,omitempty"`
 	DetailExecutionID   string                   `json:"execution_id,omitempty"`
 	executionID         string
 	TraceState          string `json:"trace_state"`
 }
 
-func projectReviewCollection(row serviceTaskWorkspace, scope workspaceScope, binding *serviceTaskBinding) reviewCollectionItem {
+func (a *App) projectReviewCollection(row serviceTaskWorkspace, scope workspaceScope, binding *serviceTaskBinding) reviewCollectionItem {
 	out := reviewCollectionItem{TaskID: row.TaskID, EmployeeID: row.EmployeeID, BrandID: scope.brand, ApplicationID: scope.app, Revision: row.Revision, SourceState: "UNKNOWN", BindingState: "NOT_BOUND", State: "UNKNOWN", Outcome: "UNKNOWN", TraceState: "NOT_CONNECTED"}
 	if binding != nil {
 		out.BindingState = "BOUND"
@@ -112,36 +112,37 @@ func projectReviewCollection(row serviceTaskWorkspace, scope workspaceScope, bin
 		return out
 	}
 	id := data.Identity
+	if registeredPilotPair(scope.brand, scope.app) {
+		entry := a.registeredPilot(scope.brand, scope.app)
+		if !exactPilotKeys([]byte(row.Summary), "identity") || !entry.matches(id.ShopID, id.Tool, id.Operation) || scope.service != a.Config.SharedWorkload.ServiceID || scope.module != "P4" || scope.report != "" {
+			return out
+		}
+	} else {
+		// Legacy collection-only monitoring does not enroll a pilot for dispatch.
+		expectedTool := "coupon"
+		if scope.app == reviewProfiles["export"].ApplicationID {
+			expectedTool = "export"
+		}
+		if scope.app == reviewProfiles["workbook"].ApplicationID {
+			expectedTool = "workbook"
+		}
+		if id.Tool != expectedTool || scope.app == reviewProfiles["document"].ApplicationID {
+			return out
+		}
+	}
 	if data.ChromeCoupon {
-		shop, _ := registeredPilotShop(scope.brand, scope.app)
-		if !couponScope(scope.brand, scope.app) || id.Operation != "coupon" || id.ShopID != shop || !ritualsTaskID.MatchString(id.TaskID) {
+		if !couponScope(scope.brand, scope.app) || id.Operation != "coupon" || !documentTaskID.MatchString(id.TaskID) {
 			return out
 		}
 		out.chromeCoupon = true
 	}
-	expectedTool := "rapido"
-	if scope.app == bapeToolkitApp {
-		if data.ExportConfirmed {
-			shop, _ := registeredPilotShop(scope.brand, scope.app)
-			if shop == "" || shop != id.ShopID || id.Operation != "price_review" || !ritualsTaskID.MatchString(id.TaskID) {
-				return out
-			}
-			out.chromeBape = true
-		}
-
-		expectedTool = "bape"
-	}
-	if scope.app == "p4-columbia-review" {
-		expectedTool = "columbia"
-	}
-	if scope.app == ritualsPriceAuditApp {
-		shop, tool := registeredPilotShop(scope.brand, scope.app)
-		if shop == "" || !ritualsTaskID.MatchString(id.TaskID) || id.ShopID != shop || id.Operation != "price" {
+	if data.ExportConfirmed {
+		if !exportScope(scope.brand, scope.app) || id.Operation != "price_review" || !documentTaskID.MatchString(id.TaskID) {
 			return out
 		}
-		expectedTool = tool
+		out.chromeExport = true
 	}
-	if id.Tool != expectedTool {
+	if scope.app == reviewProfiles["document"].ApplicationID && (!documentTaskID.MatchString(id.TaskID) || id.Operation != "price") {
 		return out
 	}
 	if id.TaskID != row.TaskID || id.EmployeeID != row.EmployeeID || id.BrandID != scope.brand || id.ApplicationID != scope.app || !validID(id.ShopID) || !validID(id.Tool) || !validID(id.Operation) {
@@ -149,7 +150,7 @@ func projectReviewCollection(row serviceTaskWorkspace, scope workspaceScope, bin
 	}
 	out.SourceState = "AVAILABLE"
 	out.FileArchive = data.FileArchive
-	if validID(data.State) && !((scope.app == ritualsPriceAuditApp || out.chromeBape || out.chromeCoupon) && (data.State == "COMPLETED" || data.State == "INCOMPLETE")) {
+	if validID(data.State) && !((scope.app == reviewProfiles["document"].ApplicationID || out.chromeExport || out.chromeCoupon) && (data.State == "COMPLETED" || data.State == "INCOMPLETE")) {
 		out.State = data.State
 	}
 	out.Operation, out.ShopID, out.Tool = id.Operation, id.ShopID, id.Tool
@@ -166,7 +167,7 @@ func projectReviewCollection(row serviceTaskWorkspace, scope workspaceScope, bin
 			c.State = "UNKNOWN"
 		}
 		c.IdentitySource, c.ContextKind, c.CouponShopScope, c.CouponBrandScope = "", "", "", ""
-		if id.Tool == "rapido" && id.Operation == "coupon" {
+		if id.Tool == "coupon" && id.Operation == "coupon" {
 			if data.Collection.IdentitySource == "COLLECTOR_OBSERVED" {
 				c.IdentitySource = "COLLECTOR_OBSERVED"
 			}
@@ -187,21 +188,21 @@ func projectReviewCollection(row serviceTaskWorkspace, scope workspaceScope, bin
 	}
 	// The authenticated workspace scope establishes provenance; this string alone never does.
 	result := data.ReviewResult
-	captured := out.Collection != nil && (out.Collection.Complete != nil && *out.Collection.Complete && out.Collection.State == "COMPLETE" || out.Collection.State == "NOT_REQUIRED" && scope.app == "p4-columbia-review" && id.Tool == "columbia" && contains([]string{"fixed-price", "legacy", "fixed-price-custom", "membership", "direct"}, id.Operation))
+	captured := out.Collection != nil && (out.Collection.Complete != nil && *out.Collection.Complete && out.Collection.State == "COMPLETE" || out.Collection.State == "NOT_REQUIRED" && scope.app == reviewProfiles["workbook"].ApplicationID && id.Tool == "workbook" && contains([]string{"fixed-price", "legacy", "fixed-price-custom", "membership", "direct"}, id.Operation))
 	validConclusion := result != nil && result.Complete && contains([]string{"PASS", "FAIL", "UNKNOWN"}, result.Outcome)
-	if scope.app == ritualsPriceAuditApp || out.chromeBape || out.chromeCoupon {
-		conclusion := result != nil && result.ritualsConclusion()
-		if out.chromeBape {
+	if scope.app == reviewProfiles["document"].ApplicationID || out.chromeExport || out.chromeCoupon {
+		conclusion := result != nil && result.documentConclusion()
+		if out.chromeExport {
 			conclusion = result != nil && (result.Complete && (result.Outcome == "PASS" || result.Outcome == "FAIL") || !result.Complete && result.Outcome == "UNKNOWN")
 		}
 		validConclusion = binding.ExecutionID != "" && binding.ExecutionID == data.ExecutionID && conclusion &&
 			(data.State == "COMPLETED" && result.Complete || data.State == "INCOMPLETE" && !result.Complete)
 	}
 	if validConclusion && result.Producer == "FUNCTIONS" && captured && validSHA256(result.ResultSHA256) && validSHA256(data.StandardSHA256) && validSHA256(data.CaptureSHA256) && result.StandardSHA256 == data.StandardSHA256 && result.CaptureSHA256 == data.CaptureSHA256 {
-		if scope.app == ritualsPriceAuditApp || out.chromeBape || out.chromeCoupon {
+		if scope.app == reviewProfiles["document"].ApplicationID || out.chromeExport || out.chromeCoupon {
 			// A Functions result can precede both the archive and device stop.
 			// Keep it private until the bound execution and receipt are reconciled.
-			out.ritualsCandidate = result
+			out.documentCandidate = result
 		} else {
 			out.ReviewResult = result
 			out.Outcome = result.Outcome

@@ -1,4 +1,3 @@
-# Historical upstreams remain closed. The explicit AF/HCO target defaults empty.
 location ^~ /api/core/ {
     if ($core_origin = "") { return 503; }
     proxy_pass $core_origin$request_uri;
@@ -12,158 +11,15 @@ location ^~ /api/core/ {
     proxy_redirect off;
     client_max_body_size 21m;
     proxy_request_buffering off;
+    location ~ "^/api/core/v1/[^/]+/((price|verification)-workspaces|price-verifications)(/|$)" {
+        return 503;
+    }
 }
 location ^~ /api/p1/ { return 503; }
 location ^~ /api/p2/ { return 503; }
-# Keep the three legacy domains closed except for this exact set of promotion reads and internal confirmations.
-location ~ "^/api/p3/v1/rapido/standard/(activities|current|template|preview|manual|confirm|history)$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != POST) { return 405; }
-}
-location /api/p3/ { return 503; }
-location ~ "^/api/p4/v1/rapido/(activities|promotion-observation|promotion-history|promotion-reader/(claim|complete|fail|status))$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != POST) { return 405; }
-}
-# Only the explicitly enrolled consumers use this read route. Keep the historical
-# AF task-list method closed; the service still authorizes every scoped read.
-set $collector_read_scope 0;
-if ($args ~ "^(brand_id=b3fcfcc319ba669fae2a92780cc62601&application_id=p4-bape-price-verification|application_id=p4-bape-price-verification&brand_id=b3fcfcc319ba669fae2a92780cc62601)(&cursor=[0-9]+)?$") { set $collector_read_scope 1; }
-if ($args ~ "^(brand_id=842552234f8c9496f6c55ba2359ae221&application_id=p4-rapido-review|application_id=p4-rapido-review&brand_id=842552234f8c9496f6c55ba2359ae221)(&cursor=[0-9]+)?$") { set $collector_read_scope 1; }
-if ($args ~ "^(brand_id=44fb5b8cf9f4700a8ca57bd06605377e&application_id=p4-columbia-review|application_id=p4-columbia-review&brand_id=44fb5b8cf9f4700a8ca57bd06605377e)(&cursor=[0-9]+)?$") { set $collector_read_scope 1; }
-if ($args ~ "^(brand_id=6fda585d42e1e842fcdc26a34888c3be&application_id=rituals-price-audit|application_id=rituals-price-audit&brand_id=6fda585d42e1e842fcdc26a34888c3be)(&cursor=[0-9]+)?$") { set $collector_read_scope 1; }
-location ~ "^/api/p4/v1/rituals/pdf-(inspection|confirmation)$" {
-    if ($request_method != POST) { return 405; }
-    if ($arg_brand_id != "6fda585d42e1e842fcdc26a34888c3be") { return 503; }
-    if ($arg_shop_id != "sit-rituals-review") { return 503; }
-    if ($af_hco_origin = "") { return 503; }
-    client_max_body_size 52m;
-    proxy_pass $af_hco_origin$request_uri;
-    proxy_http_version 1.1;
-    proxy_set_header Connection "";
-    proxy_set_header Host $portal_server_name;
-    proxy_set_header X-Forwarded-Host $portal_server_name;
-    proxy_set_header X-Forwarded-Proto https;
-    proxy_set_header X-Forwarded-For $remote_addr;
-    proxy_next_upstream off;
-    proxy_redirect off;
-    proxy_request_buffering off;
-    proxy_read_timeout 100s;
-}
-location ~ "^/api/p4/v1/rituals/tasks/[a-f0-9]{32}/(resume|device-plan|device-captures)$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != POST) { return 405; }
-}
-location ~ "^/api/p4/v1/rituals/tasks/[a-f0-9]{32}/(input|collector-result|pdf-sources/[a-f0-9]{64}/pages/[1-9][0-9]*)$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != GET) { return 405; }
-}
-location = /api/p4/v1/tasks {
-    include /etc/nginx/af-hco-proxy.location;
-    set $task_collection_method "$request_method:$collector_read_scope";
-    if ($task_collection_method !~ "^(POST:[01]|GET:1)$") { return 405; }
-}
-location = /api/p4/v1/pilot-shops {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != GET) { return 405; }
-    if ($collector_read_scope != 1) { return 503; }
-}
-location ~ "^/api/p4/v1/bape/price-verifications(/inspection)?$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != POST) { return 405; }
-}
-location ~ "^/api/p4/v1/bape/price-verifications/[A-Za-z0-9_-]{1,160}$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != GET) { return 405; }
-}
-location ~ "^/api/p4/v1/(rapido/tasks|columbia/(preview|tasks))$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != POST) { return 405; }
-}
-location ~ "^/api/p4/v1/(rapido|columbia)/tasks/[A-Za-z0-9_-]{1,160}/(resume|dispatch|captures|collector-captures)$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != POST) { return 405; }
-}
-location ~ "^/api/p4/v1/rapido/tasks/[A-Za-z0-9_-]{1,160}/(coupon-reviews|collector-coupon-reviews|generate-products|issue-handling)$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != POST) { return 405; }
-}
-location ~ "^/api/p4/v1/(rapido|columbia)/tasks/[A-Za-z0-9_-]{1,160}/(collector-context|collector-result)$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != GET) { return 405; }
-}
-location ~ "^/api/p4/v1/tasks/[A-Za-z0-9_-]{1,160}/bape-capture$" {
-    if ($request_method != PUT) { return 405; }
-    if ($af_hco_origin = "") { return 503; }
-    client_max_body_size 65m;
-    proxy_pass $af_hco_origin$request_uri;
-    proxy_http_version 1.1;
-    proxy_set_header Connection "";
-    proxy_set_header Host $portal_server_name;
-    proxy_set_header X-Forwarded-Host $portal_server_name;
-    proxy_set_header X-Forwarded-Proto https;
-    proxy_set_header X-Forwarded-For $remote_addr;
-    proxy_next_upstream off;
-    proxy_redirect off;
-    proxy_request_buffering off;
-    proxy_read_timeout 120s;
-}
-location ~ "^/api/p4/v1/tasks/[a-f0-9]{32}/(bape|coupon)-archive/retry$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != POST) { return 405; }
-}
-location ~ "^/api/p4/v1/tasks/[A-Za-z0-9_-]{1,160}/bape-result$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != GET) { return 405; }
-}
-location ~ "^/api/p4/v1/tasks/[A-Za-z0-9_-]{1,160}/files/[A-Za-z0-9_-]{1,160}/access-authorizations$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != POST) { return 405; }
-}
-location ~ "^/api/p4/v1/tasks/[A-Za-z0-9_-]{1,160}/files/[A-Za-z0-9_-]{1,160}$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != GET) { return 405; }
-}
-location ~ "^/api/p4/v1/anf/(workbook-inspections|workbook-filter-values|workbook-previews)$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != POST) { return 405; }
-}
-location = /api/p4/v1/anf/browser-comparisons {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method !~ ^(GET|POST)$) { return 405; }
-}
-location = /api/p4/v1/anf/task-preparations {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != GET) { return 405; }
-}
-location = /api/p4/v1/anf/workbook-preparations {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method !~ ^(GET|POST)$) { return 405; }
-}
-location ~ "^/api/p4/v1/anf/workbook-preparations/[A-Za-z0-9_-]{1,128}/freeze$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != POST) { return 405; }
-}
-location ~ "^/api/p4/v1/tasks/[A-Za-z0-9_-]{1,160}(/input(/(content|prepared))?)?$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != GET) { return 405; }
-}
-location ~ "^/api/p4/v1/tasks/[A-Za-z0-9_-]{1,160}/(original|archive/output)$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != PUT) { return 405; }
-}
-location ~ "^/api/p4/v1/tasks/[A-Za-z0-9_-]{1,160}/(dispatch|schedule|progress|results|stop-proof)$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != POST) { return 405; }
-}
-location ~ "^/api/p4/v1/tasks/[A-Za-z0-9_-]{1,160}/stop-credential$" {
-    include /etc/nginx/af-hco-proxy.location;
-    if ($request_method != POST) { return 405; }
-    proxy_cache off;
-    proxy_hide_header Cache-Control;
-    add_header Cache-Control "no-store" always;
-}
-location /api/p4/ { return 503; }
+# No service override may enable domain APIs in the shared image.
+location ^~ /api/p3/ { add_header Cache-Control "no-store" always; return 503; }
+location ^~ /api/p4/ { add_header Cache-Control "no-store" always; return 503; }
 location = /p1 { return 503; }
 location ^~ /p1/ { return 503; }
 location = /p2 { return 503; }
@@ -171,11 +27,6 @@ location ^~ /p2/ { return 503; }
 location = /p3 { return 503; }
 location ^~ /p3/ { return 503; }
 location = /p4 { return 503; }
-location = /p4/connect {
-    if ($af_hco_origin = "") { return 503; }
-    try_files /index.html =404;
-    add_header Cache-Control "no-store" always;
-}
 location ^~ /p4/ { return 503; }
 location = /workbench { return 503; }
 location ^~ /workbench/ { return 503; }

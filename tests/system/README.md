@@ -1,14 +1,14 @@
-# 同一提交的系统集成验收 / Same-commit system integration
+# 系统集成验收范围 / System integration scope
 
-从干净的功能分支提交运行。使用具备 Git、Docker BuildKit、Go 1.26、Python 3、OpenSSL、Chrome、ChromeDriver 和 sudo/nsenter 的隔离 Linux 验收节点。标准 GitHub Linux runner 通过 PR 作业执行同一命令。
+当前候选未装配旧业务组合镜像，入口脚本会拒绝运行。P1 夹具使用独立的只读测试应用，按店铺、模块和应用核对员工权限及平台任务隔离，不启动专用日报进程，不提供其服务凭据。P3 单独登记只读测试范围，匿名与已授权访问未登记路由均须拒绝。保留[原组合测试要求](https://github.com/srinnnn/ops-platform-v2/blob/bf8927f8fe72a16fd1b1b549c8dee833def3c327/tests/system/verify.py)。未启动完整组合时不能记为通过。
 
-Run on an isolated Linux acceptance host with the tools above. The PR job checks out the exact feature head, then executes:
+夹具登记两条已取消的执行记录，先核对员工能查到两条，再按模块、店铺、应用分别及组合筛选，逐项匹配唯一记录。复查草稿创建后再次核对。缺少成员确认或授权有效期迁移时拒绝准备测试数据。
 
-```sh
-EXPECTED_SOURCE_SHA="$(git rev-parse HEAD)" bash tests/system/run-linux.sh
-```
+The archived all-in-one image is unavailable on this candidate. The P1 fixture checks scoped Core access using two cancelled executions without a report worker. P3 checks the denial of unregistered previews with and without a grant. The entry script must fail until the full integration environment is available.
 
-三个应用镜像由同一提交构建。Portal 是唯一 HTTPS 入口，路径为 `https://localhost:18443`。Core 服务与 Functions 各业务监听器使用共享网络命名空间的回环接口，三个容器仍有独立文件系统和进程。运行期间容器所在网络与外界隔离。验收开始及结束时读取各容器 ID、镜像 ID、进程、启动状态、重启次数和源码标签，核对整个过程中未替换容器。
+## 历史组合的验收条件
+
+以下针对[历史装配](https://github.com/srinnnn/ops-platform-v2/tree/7cb5276b7ccb335e95204a676e12ec134943dd4c/tests/system)，旧版检查结果不能作为当前候选回执。
 
 Portal, Core and Functions are built from the same commit. The containers share an isolated loopback network namespace. Filesystems and processes are independent. Only the Portal HTTPS origin is used for employee requests. Before/after inspection binds the live container identities and image IDs to the source revision.
 

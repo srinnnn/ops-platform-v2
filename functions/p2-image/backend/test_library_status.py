@@ -15,9 +15,10 @@ class LibraryStatusTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root/'brands.json').write_text(json.dumps({'version':1,'brands':[
-            {'code':'ANTA','name':'安踏','aliases':[]},
-            {'code':'GELUNBIYA','name':'哥伦比亚','aliases':[]}]}), encoding='utf-8')
-        folder = self.root/'vector_indexes'; folder.mkdir()
+            {'code':'DEMO','name':'示例甲','aliases':[]},
+            {'code':'RIVER','name':'示例乙','aliases':[]}]}), encoding='utf-8')
+        self.data = self.root/'brands'/'DEMO'/'data'
+        folder = self.data/'vector_indexes'; folder.mkdir(parents=True)
         self.path = folder/'images_test.sqlite'
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('CREATE TABLE config(key TEXT PRIMARY KEY,value TEXT)')
@@ -25,9 +26,9 @@ class LibraryStatusTests(unittest.TestCase):
                 ('vector_updated_at','2026-10-14T10:00:00+08:00'),
                 ('metadata_updated_at','2026-10-15T10:00:00+08:00')])
             db.execute('CREATE TABLE images(filename TEXT,dam_asset_id TEXT,metadata_json TEXT,vector BLOB)')
-            db.execute('INSERT INTO images VALUES (?,?,?,?)', ('ANTA_PRD_V2_A1_0001.jpg','100',
-                       json.dumps({'brand_code':'ANTA','product_id':'A1'}),array('f',[1,0]).tobytes()))
-        (self.root/'active_vector_db.txt').write_text(self.path.name)
+            db.execute('INSERT INTO images VALUES (?,?,?,?)', ('DEMO_PRD_V2_A1_0001.jpg','100',
+                       json.dumps({'brand_code':'DEMO','product_id':'A1'}),array('f',[1,0]).tobytes()))
+        (self.data/'active_vector_db.txt').write_text(self.path.name)
 
     def test_real_counts_and_empty_brand_and_read_only(self):
         before = hashlib.sha256(self.path.read_bytes()).hexdigest()
@@ -55,7 +56,7 @@ class LibraryStatusTests(unittest.TestCase):
         self.assertEqual(first['checks']['invalid_metadata'],1)
 
     def test_missing_selected_database_is_warning_not_unbuilt(self):
-        (self.root/'active_vector_db.txt').write_text('missing.sqlite')
+        (self.data/'active_vector_db.txt').write_text('missing.sqlite')
         first = library_status(self.root)['brands'][0]
         self.assertEqual(first['state'],'warning')
         self.assertIsNone(first['count'])
@@ -68,14 +69,14 @@ class LibraryStatusTests(unittest.TestCase):
         self.assertIsNone(first['vectorUpdated'])
 
     def test_product_association_uses_current_catalog(self):
-        with closing(sqlite3.connect(self.root/'product_catalog.sqlite')) as db, db:
+        with closing(sqlite3.connect(self.data/'product_catalog.sqlite')) as db, db:
             db.execute('CREATE TABLE products(brand TEXT,sku TEXT)')
-            db.execute("INSERT INTO products VALUES ('ANTA','A2')")
+            db.execute("INSERT INTO products VALUES ('DEMO','A2')")
         first = library_status(self.root)['brands'][0]
         self.assertEqual(first['checks']['missing_product'],1)
 
     def test_selected_database_does_not_switch_to_newer_file(self):
-        (self.root/'vector_indexes'/'images_new.sqlite').write_bytes(b'broken')
+        (self.data/'vector_indexes'/'images_new.sqlite').write_bytes(b'broken')
         self.assertEqual(library_status(self.root)['brands'][0]['state'],'good')
 
     def test_update_timestamp_is_transactional_and_metadata_preserves_vector_time(self):

@@ -200,8 +200,8 @@ func TestWorkflowTemplateCanUseMatchesP4UploadRequirement(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	add(&workflowTemplate{ID: "tool", Visibility: "company", BrandID: bioreToolkitBrand, ApplicationID: bioreToolkitApp, ModuleID: "P4", CreatedAt: now()})
-	add(&Grant{ID: "exec", EmployeeID: "user", BrandID: bioreToolkitBrand, ApplicationID: bioreToolkitApp, ModuleID: "P4", Actions: []string{"execute"}, StartsAt: syntheticGrantStart(), Epoch: 1, Status: "ACTIVE"})
+	add(&workflowTemplate{ID: "tool", Visibility: "company", BrandID: "77777777777777777777777777777777", ApplicationID: "p4-legacy-review", ModuleID: "P4", CreatedAt: now()})
+	add(&Grant{ID: "exec", EmployeeID: "user", BrandID: "77777777777777777777777777777777", ApplicationID: "p4-legacy-review", ModuleID: "P4", Actions: []string{"execute"}, StartsAt: syntheticGrantStart(), Epoch: 1, Status: "ACTIVE"})
 	check := func(use bool, reason string) {
 		t.Helper()
 		v := mgRequest(t, a, "GET", "/me/workflow-templates", "user", "", nil, 200)
@@ -212,6 +212,6 @@ func TestWorkflowTemplateCanUseMatchesP4UploadRequirement(t *testing.T) {
 		}
 	}
 	check(false, "NO_EXECUTE_PERMISSION")
-	add(&Grant{ID: "upload", EmployeeID: "user", BrandID: bioreToolkitBrand, ApplicationID: bioreToolkitApp, ModuleID: "P4", Actions: []string{"file.upload"}, StartsAt: syntheticGrantStart(), Epoch: 1, Status: "ACTIVE"})
+	add(&Grant{ID: "upload", EmployeeID: "user", BrandID: "77777777777777777777777777777777", ApplicationID: "p4-legacy-review", ModuleID: "P4", Actions: []string{"file.upload"}, StartsAt: syntheticGrantStart(), Epoch: 1, Status: "ACTIVE"})
 	check(true, "NOT_RELEASED")
 }

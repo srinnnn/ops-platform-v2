@@ -16,6 +16,8 @@ output="dist/bee/$BUILD_NUMBER-$GIT_COMMIT"
 test -d "$output"
 test ! -L "$output"
 test ! -e "$output/image-result.txt"
+plugin_path=$(python3 -I -B tools/bee-build-assets.py)
+test -n "$plugin_path"
 printf 'source_commit=%s\nbase_image=%s\nprofile=base-platform\n' "$GIT_COMMIT" "$base" > "$output/image-inputs.txt"
 docker version --format '{{.Server.Version}}'
 docker pull "$base"
@@ -103,7 +105,7 @@ test "$(docker exec "$container" cat /tmp/check-body)" = ok
 check_http /p1/fixture/daily/api/health 503
 check_http /workbench/p2/auth/me 503
 check_http /workbench/p2/dam/api/health 503
-for old in /workbench/p2/ /workbench/p2/healthz /workbench/p2/login /workbench/p2/auth/me.js /workbench/anf/index.html /workbench/anf-sort/index.html /workbench/bape/index.html /p1/fixture/daily/ /p1/fixture/daily/static/daily.js; do
+for old in /workbench/p2/ /workbench/p2/healthz /workbench/p2/login /workbench/p2/auth/me.js /workbench/fixture/index.html /workbench/fixture-sort/index.html /workbench/other/index.html /p1/fixture/daily/ /p1/fixture/daily/static/daily.js; do
     check_http "$old" 404
 done
 check_http /admin 200
@@ -117,6 +119,14 @@ test -n "$asset"
 check_http "/assets/$asset" 200
 docker exec "$container" grep -qi 'immutable' /tmp/check-headers
 check_http /assets/missing-file.js 404
+check_http /downloads 200
+docker exec "$container" cmp /tmp/check-body /opt/portal/index.html
+check_http "$plugin_path" 200
+docker exec "$container" cmp /tmp/check-body "/opt/portal$plugin_path"
+check_http /review-extension.json 200
+docker exec "$container" cmp /tmp/check-body /opt/portal/review-extension.json
+docker exec "$container" grep -qi 'cache-control: no-store' /tmp/check-headers
+check_http /assets/employee-client/old/manifest.json 404
 check_http /.env 404
 check_http /api 503
 docker exec "$container" grep -qi 'content-type: application/json' /tmp/check-headers
@@ -223,39 +233,34 @@ test "$(docker exec "$container" cat /tmp/check-body)" = rscsiyu-sit.baozun.com
 check_http /api/p4/v1/tasks 503
 stop_gracefully
 
-# Exercise the optional AF/HCO transport with the image's own configuration.
-# The isolated fixture is not a merchant service or a business execution test.
+# Domain services must remain unreachable even with historical overrides set.
 container=$(docker run -d --network "$network" --env ENV_ORIGIN=sit \
     --env CORE_SIT_SERVICE=core-fixture.sit.svc.cluster.local:8000 \
-    --env AF_HCO_SIT_SERVICE=core-fixture.sit.svc.cluster.local:8000 \
+    --env P4_SIT_SERVICE=core-fixture.sit.svc.cluster.local:8000 \
+    --env FUNCTIONS_SIT_SERVICE=core-fixture.sit.svc.cluster.local:8000 \
     --env PORTAL_SIT_SERVER_NAME=portal.fixture.invalid "$image_id")
 wait_ready
-check_http /p4/connect 200
-docker exec "$container" cmp /tmp/check-body /opt/portal/index.html
-actual=$(docker exec "$container" curl --silent --show-error --max-time 5 \
-    --request POST --output /tmp/check-body --write-out '%{http_code}' \
-    http://127.0.0.1:8080/api/p4/v1/anf/workbook-inspections)
-test "$actual" = 200
+check_http /api/core/v1/me 200
 test "$(docker exec "$container" cat /tmp/check-body)" = CORE_SYNTHETIC
-check_http /api/p4/v1/anf/workbook-inspections 405
-for entry in 'POST /api/p4/v1/anf/workbook-preparations' 'GET /api/p4/v1/anf/workbook-preparations' 'POST /api/p4/v1/anf/workbook-preparations/task-fixture/freeze' 'GET /api/p4/v1/tasks/task-fixture/input/prepared'; do
+for path in /api/p4/v2/standards /api/p4/v1/fixture/tasks /api/p4/v1/fixture/activity-lists /p4/old-entry /p4/connect; do
+    check_http "$path" 503
+done
+for entry in 'POST /api/p3/v1/fixture/standard/activities' 'POST /api/p4/v1/fixture/workbook-inspections' 'POST /api/p4/v1/fixture/workbook-preparations' 'GET /api/p4/v1/fixture/workbook-preparations' 'POST /api/p4/v1/fixture/workbook-preparations/task-fixture/freeze' 'GET /api/p4/v1/tasks/task-fixture/input/prepared'; do
     set -- $entry
     actual=$(docker exec "$container" curl --silent --show-error --max-time 5 \
         --request "$1" --output /tmp/check-body --write-out '%{http_code}' \
         "http://127.0.0.1:8080$2")
-    test "$actual" = 200
-    test "$(docker exec "$container" cat /tmp/check-body)" = CORE_SYNTHETIC
+    test "$actual" = 503
 done
-for path in /api/p4/v2/standards /api/p4/v1/bape/tasks /api/p4/v1/anf/activity-lists /p4/old-entry; do
-    check_http "$path" 503
-done
-sha256sum deploy/af-hco-proxy.location | cut -d ' ' -f 1 > "$output/af-hco-proxy-source.sha256"
-test "$(docker exec "$container" sha256sum /etc/nginx/af-hco-proxy.location | cut -d ' ' -f 1)" = "$(cat "$output/af-hco-proxy-source.sha256")"
+sha256sum deploy/core-base.location | cut -d ' ' -f 1 > "$output/core-proxy-source.sha256"
+test "$(docker exec "$container" sha256sum /etc/nginx/core-sit.location | cut -d ' ' -f 1)" = "$(cat "$output/core-proxy-source.sha256")"
 stop_gracefully
-printf 'af_hco_optional_transport_unmasked=PASS\naf_hco_connect_original_spa=PASS\nhistorical_routes_closed=PASS\n' >> "$output/image-smoke.txt"
+printf 'core_transport_unmasked=PASS\nhistorical_routes_closed=PASS\n' >> "$output/image-smoke.txt"
 
 # Save the verified image so a separate authorized release can reuse these bytes.
-python3 tools/test-af-hco-original-size.py "$image_id" | tee "$output/original-size-smoke.txt"
+python3 tools/test-core-original-size.py "$image_id" | tee "$output/original-size-smoke.txt"
+python3 tools/test-base-nginx.py "$image_id" | tee "$output/base-nginx-smoke.txt"
+python3 tools/test-core-nginx.py "$image_id" | tee "$output/core-nginx-smoke.txt"
 image_archive="$output/image-verified.tar.gz"
 docker image save "$image_id" | gzip -n > "$image_archive.tmp"
 gzip -t "$image_archive.tmp"

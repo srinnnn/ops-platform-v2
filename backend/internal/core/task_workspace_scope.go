@@ -6,7 +6,16 @@ import (
 	"unicode"
 )
 
-const anfHcoDailyWorkspaceApp = "p1-anf-hco-daily-report"
+const pairedDailyWorkspaceApp = "p1-paired-daily-report"
+
+// These identifiers remain part of the historical HA profiles. Verifying a
+// previous profile must not make its report handlers callable again.
+func retiredReportApplication(id string) bool {
+	// Historical daily reports may still have rows after their deployment
+	// registration is removed. Keep that namespace closed on every read path.
+	id = strings.ToLower(id)
+	return strings.HasPrefix(id, "p1-") && strings.HasSuffix(id, "-daily-report")
+}
 
 // TaskWorkspaceScope binds one independent verifier to one brand, module and app.
 // Report is fixed for a P1 scope that participates in Core report task bindings.
@@ -27,26 +36,27 @@ func (s TaskWorkspaceScope) scopeKey() taskWorkspaceScopeKey {
 }
 
 type taskWorkspaceGrant struct {
-	verifier string
-	report   string
+	registration *reviewPilotGrant
+	verifier     string
+	report       string
 }
 
-var bioreWorkspaceScope = taskWorkspaceScopeKey{"P4", bioreToolkitApp, bioreToolkitBrand}
+var legacyWorkspaceScope = taskWorkspaceScopeKey{"P4", reviewProfiles["legacy"].ApplicationID, reviewProfiles["legacy"].BrandID}
 
 func (c *SharedWorkloadConfig) WorkspaceEnabled() bool {
 	return c != nil && (c.WorkspaceVerifierRef != "" || len(c.WorkspaceScopes) != 0)
 }
 
 func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPilotScope]bool) error {
-	rapido := c.RapidoCollection
-	if rapido != nil && (!validID(rapido.BrandID) || !validID(rapido.ApplicationID) ||
-		rapido.BrandID == "UNVERIFIED" || rapido.ApplicationID == "UNVERIFIED" ||
-		rapido.ApplicationID == bioreToolkitApp || additionalReviewApplication(rapido.ApplicationID)) {
-		return errors.New("INVALID_RAPIDO_COLLECTION_SCOPE")
+	coupon := c.CouponCollection
+	if coupon != nil && (!validID(coupon.BrandID) || !validID(coupon.ApplicationID) ||
+		coupon.BrandID == "UNVERIFIED" || coupon.ApplicationID == "UNVERIFIED" ||
+		coupon.ApplicationID == reviewProfiles["legacy"].ApplicationID || additionalReviewApplication(coupon.ApplicationID)) {
+		return errors.New("INVALID_COUPON_COLLECTION_SCOPE")
 	}
 	if len(c.WorkspaceScopes) == 0 {
-		if rapido != nil {
-			return errors.New("RAPIDO_COLLECTION_WORKSPACE_REQUIRED")
+		if coupon != nil {
+			return errors.New("COUPON_COLLECTION_WORKSPACE_REQUIRED")
 		}
 		return nil
 	}
@@ -54,13 +64,13 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 	if c.VerifierRef == "" || len(c.WorkspaceScopes) > 12 {
 		return invalid
 	}
-	seenScopes := map[taskWorkspaceScopeKey]bool{bioreWorkspaceScope: true}
-	var rapidoMatched bool
+	seenScopes := map[taskWorkspaceScopeKey]bool{legacyWorkspaceScope: true}
+	var couponMatched bool
 	seenRefs := map[string]bool{c.VerifierRef: true, c.SigningKeyRef: true, c.WorkspaceVerifierRef: true}
 	for _, scope := range c.WorkspaceScopes {
 		key := scope.scopeKey()
 		ref := scope.VerifierRef
-		if !validID(scope.BrandID) || seenScopes[key] || seenRefs[ref] ||
+		if !validID(scope.BrandID) || !validID(scope.ApplicationID) || seenScopes[key] || seenRefs[ref] ||
 			!beeSecretReference.MatchString(ref) || strings.HasPrefix(ref, "oauth-") || strings.HasPrefix(ref, "session-") {
 			return invalid
 		}
@@ -68,10 +78,10 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 		case "P4":
 			pair := ReviewPilotScope{BrandID: scope.BrandID, ApplicationID: scope.ApplicationID}
 			devicePilot := reviewPilots[pair]
-			rapidoCollection := rapido != nil && *rapido == pair
-			rapidoMatched = rapidoMatched || rapidoCollection
-			collectionApp := scope.ApplicationID == ritualsPriceAuditApp || scope.ApplicationID == columbiaSITApplication
-			if scope.Report != "" || (!devicePilot && !collectionApp && !rapidoCollection) {
+			couponCollection := coupon != nil && *coupon == pair
+			couponMatched = couponMatched || couponCollection
+			collectionApp := scope.ApplicationID == reviewProfiles["document"].ApplicationID || scope.ApplicationID == reviewProfiles["workbook"].ApplicationID
+			if scope.Report != "" || (!devicePilot && !collectionApp && !couponCollection) {
 				return invalid
 			}
 		case "P1":
@@ -84,19 +94,21 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 		seenScopes[key] = true
 		seenRefs[ref] = true
 	}
-	if rapido != nil && !rapidoMatched {
-		return errors.New("RAPIDO_COLLECTION_WORKSPACE_REQUIRED")
+	if coupon != nil && !couponMatched {
+		return errors.New("COUPON_COLLECTION_WORKSPACE_REQUIRED")
 	}
 	return nil
 }
 
+// Validate the exact prior scope for configuration digests and recovery only.
+// Runtime grants and service credentials are checked independently.
 func (s TaskWorkspaceScope) validP1Workspace() bool {
 	switch s.ApplicationID {
-	case bioreDailyApp:
-		return s.BrandID == bioreToolkitBrand && len(s.Report) <= 200 &&
+	case legacyDailyApp:
+		return s.BrandID == reviewProfiles["legacy"].BrandID && len(s.Report) <= 200 &&
 			strings.TrimSpace(s.Report) == s.Report && strings.IndexFunc(s.Report, unicode.IsControl) < 0
-	case anfHcoDailyWorkspaceApp:
-		return (s.BrandID == anfToolkitBrand || s.BrandID == hcoToolkitBrand) && s.Report == ""
+	case pairedDailyWorkspaceApp:
+		return (s.BrandID == reviewProfiles["primary"].BrandID || s.BrandID == reviewProfiles["partner"].BrandID) && s.Report == ""
 	default:
 		return false
 	}
@@ -104,14 +116,17 @@ func (s TaskWorkspaceScope) validP1Workspace() bool {
 
 func loadWorkspaceGrants(c *SharedWorkloadConfig, vault SecretStore, archiveFingerprint string) (map[taskWorkspaceScopeKey]taskWorkspaceGrant, error) {
 	grants := make(map[taskWorkspaceScopeKey]taskWorkspaceGrant, len(c.WorkspaceScopes)+1)
-	bioreVerifier, err := loadWorkspaceVerifier(c, vault, archiveFingerprint)
+	legacyVerifier, err := loadWorkspaceVerifier(c, vault, archiveFingerprint)
 	if err != nil {
 		return nil, err
 	}
 	seen := map[string]bool{archiveFingerprint: true}
-	if bioreVerifier != "" {
-		grants[bioreWorkspaceScope] = taskWorkspaceGrant{verifier: bioreVerifier}
-		seen[bioreVerifier] = true
+	if legacyVerifier != "" {
+		if _, ok := reviewProfiles["legacy"]; !ok {
+			return nil, errors.New("TASK_WORKSPACE_VERIFIER_UNAVAILABLE")
+		}
+		grants[legacyWorkspaceScope] = taskWorkspaceGrant{verifier: legacyVerifier}
+		seen[legacyVerifier] = true
 	}
 	for _, scope := range c.WorkspaceScopes {
 		verifier, err := vault.Get(scope.VerifierRef)
@@ -120,6 +135,21 @@ func loadWorkspaceGrants(c *SharedWorkloadConfig, vault SecretStore, archiveFing
 		}
 		grants[scope.scopeKey()] = taskWorkspaceGrant{verifier: verifier, report: scope.Report}
 		seen[verifier] = true
+	}
+	// Bind a private snapshot to the verified grant, never to a request or a task.
+	for _, entry := range c.ReviewRegistrations {
+		key := taskWorkspaceScopeKey{"P4", entry.ApplicationID, entry.BrandID}
+		grant, ok := grants[key]
+		if !ok || grant.registration != nil || grant.report != "" {
+			return nil, errors.New("INVALID_REVIEW_REGISTRATION")
+		}
+		entry.Operations = append([]string(nil), entry.Operations...)
+		workspace, valid := c.reviewWorkspace(entry.ReviewPilotScope)
+		if !valid {
+			return nil, errors.New("INVALID_REVIEW_REGISTRATION")
+		}
+		grant.registration = &reviewPilotGrant{entry, workspace, c.ServiceID, c.VerifierRef, c.SigningKeyRef}
+		grants[key] = grant
 	}
 	return grants, nil
 }

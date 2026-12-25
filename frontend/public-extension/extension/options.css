@@ -1,0 +1,84 @@
+/* Match the workspace tokens in layout/digital-workspace.css. */
+:root {
+  color-scheme: light;
+  --dw-bg: #f7f8fa;
+  --dw-white: #fff;
+  --dw-ink: #17191d;
+  --dw-ink-2: #3c424d;
+  --dw-muted: #5b6472;
+  --dw-line: #e7eaf0;
+  --dw-border: #d8dde6;
+  --dw-link: #245fcc;
+  --dw-link-hover: #194fae;
+  --dw-blue-soft: #eaf2ff;
+  --dw-red: #a82e2e;
+  --dw-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+* { box-sizing: border-box; }
+body {
+  width: 540px;
+  max-width: 100vw;
+  margin: 0 auto;
+  color: var(--dw-ink);
+  background: var(--dw-white);
+  font: 14px/1.55 var(--dw-sans);
+  font-variant-numeric: tabular-nums;
+}
+header, main { padding: 16px 20px; }
+header { border-bottom: 1px solid var(--dw-line); }
+h1, h2, dd, dl, p { margin: 0; }
+h1 { font-size: 18px; }
+h2 { font-size: 16px; overflow-wrap: anywhere; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+dl { margin-top: 12px; }
+dl .row + .row { margin-top: 8px; }
+dl, p { font-size: 13px; color: var(--dw-muted); }
+dd { color: var(--dw-ink-2); }
+p:not(:empty) { margin-top: 12px; }
+button {
+  width: 100%;
+  min-height: 36px;
+  margin-top: 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--dw-link);
+  color: var(--dw-white);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--dw-link-hover); }
+button:active:not(:disabled) { box-shadow: inset 0 0 0 2px var(--dw-ink-2); }
+button:focus-visible { outline: 2px solid var(--dw-link); outline-offset: 3px; }
+button:disabled { background: var(--dw-muted); cursor: wait; }
+
+header span { color: var(--dw-muted); font-size: 12px; }
+#device p:not(:empty) { margin-top: 6px; }
+#device-info dd { max-width: 74%; text-align: right; overflow-wrap: anywhere; }
+#actions, form { display: flex; flex-wrap: wrap; gap: 8px; }
+#actions button, form button {
+  width: auto;
+  padding-inline: 10px;
+  min-height: 34px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+#actions button { flex: 1 0 auto; }
+#actions button, form button {
+  color: var(--dw-link);
+  background: var(--dw-bg);
+  border: 1px solid var(--dw-border);
+}
+#actions .danger, form .danger { color: var(--dw-red); }
+#actions button:hover:not(:disabled), form button:hover:not(:disabled) {
+  background: var(--dw-blue-soft);
+  border-color: var(--dw-link);
+}
+#actions button:disabled {
+  color: var(--dw-muted);
+  background: var(--dw-bg);
+  cursor: default;
+}
+dialog { max-width: 90%; border: 1px solid var(--dw-line); border-radius: 12px; color: var(--dw-ink); }
+dialog::backdrop { background: rgb(23 25 29 / 35%); }
+form { justify-content: flex-end; }

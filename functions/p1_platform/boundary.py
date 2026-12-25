@@ -8,7 +8,6 @@ import json
 import os
 import re
 import sqlite3
-from base64 import urlsafe_b64decode, urlsafe_b64encode
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -146,19 +145,8 @@ class CoreBoundary:
         storage = os.getenv("P1_WORKSPACE_STORAGE", "local")
         if storage == "local":
             return cls(core, public, brand, app, state_root)
-        if storage != "core" or app != "p1-biore-daily-report":
-            raise ValueError("Unsupported P1 workspace configuration")
-        secret = os.getenv("OPS_P1_BIORE_WORKSPACE_SECRET", "")
-        if (not re.fullmatch(r"[A-Za-z0-9_-]{43}", secret)
-                or urlsafe_b64encode(urlsafe_b64decode(secret + "=")).decode().rstrip("=") != secret):
-            raise ValueError("CORE_P1_WORKSPACE_SECRET_MISSING_OR_INVALID")
-        from platform_task_workspace import TaskWorkspaceClient
-        from .workspace import DailyWorkspaces
-
-        http = httpx.Client(base_url=origin(core, internal=True) + CORE_PREFIX + "/",
-                            timeout=15, trust_env=False, follow_redirects=False)
-        workspace = DailyWorkspaces(TaskWorkspaceClient(http, "P1", app, brand, lambda: secret))
-        return cls(core, public, brand, app, state_root, workspace=workspace)
+        # A remote workspace requires an explicitly wired client. Never fall back to local storage.
+        raise ValueError("Unsupported P1 workspace configuration")
 
     @staticmethod
     def _session(request: Request) -> str:

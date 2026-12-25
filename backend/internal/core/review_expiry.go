@@ -21,15 +21,15 @@ func (a *App) ReconcileReviewLeases(ctx context.Context) error {
 		accounts = append(accounts, account)
 		scopes[account] = scope
 	}
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
-		if a.releasedReviewScope(brand, anfHcoToolkitApp) {
-			include(ReviewPilotScope{BrandID: brand, ApplicationID: anfHcoToolkitApp}, releasedReviewShop(brand))
+	for _, brand := range []string{reviewProfiles["primary"].BrandID, reviewProfiles["partner"].BrandID} {
+		if a.releasedReviewScope(brand, reviewProfiles["primary"].ApplicationID) {
+			include(ReviewPilotScope{BrandID: brand, ApplicationID: reviewProfiles["primary"].ApplicationID}, releasedReviewShop(brand))
 		}
 	}
 	if shared := a.Config.SharedWorkload; shared != nil {
 		for _, scope := range shared.ReviewPilots {
 			if a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
-				shop, _ := registeredPilotShop(scope.BrandID, scope.ApplicationID)
+				shop, _ := a.registeredPilotShop(scope.BrandID, scope.ApplicationID)
 				include(scope, shop)
 			}
 		}

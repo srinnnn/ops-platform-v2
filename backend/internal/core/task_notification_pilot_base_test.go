@@ -67,7 +67,7 @@ func pilotNotificationFinish(t *testing.T, f p4RegisteredFixture, id string, ser
 	} else {
 		scope := SharedTaskScope{BrandID: f.brand, ModuleID: "P4", ApplicationID: f.app, TaskID: tid}
 		token := f.send(t, "POST", "/service-credentials", "", f.workload, scope, 200)["access_token"].(string)
-		name := map[string]string{"bape": "bape-verification.zip", "rapido": "rapido-review.json", "columbia": "columbia-review.json"}[f.tool]
+		name := map[string]string{"export": "export-verification.zip", "coupon": "coupon-review.json", "workbook": "workbook-review.json"}[f.tool]
 		output = archiveTestRequest(t, f.a, "PUT", "/service-file-uploads/result-"+tid, token, strings.NewReader("out"), map[string]string{
 			"Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=" + name, "X-File-Role": "result", "X-File-SHA256": textHash("out"), "X-File-Size": "3",
 		}, 201)
@@ -90,7 +90,7 @@ func pilotNotificationFinish(t *testing.T, f p4RegisteredFixture, id string, ser
 	doc["capture_sha256"] = textHash("capture")
 	doc["state"] = "COMPLETED"
 	doc["execution_id"] = id
-	if f.tool == "bape" {
+	if f.tool == "export" {
 		doc["result_receipt"] = map[string]any{"result_id": tid, "task_id": tid, "execution_id": id, "result_sha256": textHash("synthetic-business-result")}
 	}
 	ar := doc["file_archive"].(map[string]any)
@@ -104,7 +104,7 @@ func pilotNotificationFinish(t *testing.T, f p4RegisteredFixture, id string, ser
 			t.Fatal(err)
 		}
 		payload["archive"].(map[string]any)["output"] = map[string]any{"state": "VERIFIED", "files": []any{map[string]any{
-			"file_id": output["file_id"], "sha256": textHash("out"), "operation_id": "result-" + tid, "name": "columbia-review.json", "size": 3,
+			"file_id": output["file_id"], "sha256": textHash("out"), "operation_id": "result-" + tid, "name": "workbook-review.json", "size": 3,
 		}}}
 		mrUpdate(t, f.a, &serviceTaskWorkspace{}, "task_id = ?", tid, map[string]any{"payload": string(mustJSON(payload))})
 		changes := map[string]any{"state": "EXECUTION_COMPLETED", "result_ref": output["file_id"]}
@@ -113,11 +113,11 @@ func pilotNotificationFinish(t *testing.T, f p4RegisteredFixture, id string, ser
 }
 
 func TestPilotResultDelivery(t *testing.T) {
-	for _, tool := range []string{"bape", "rapido", "columbia", "server"} {
+	for _, tool := range []string{"export", "coupon", "workbook", "server"} {
 		t.Run(tool, func(t *testing.T) {
 			server := tool == "server"
 			if server {
-				tool = "columbia"
+				tool = "workbook"
 			}
 			f, id, b := pilotNotificationFixture(t, tool, server)
 			path := "/me/executions/" + id + "/notifications"
@@ -162,7 +162,7 @@ func TestPilotResultDelivery(t *testing.T) {
 func TestPilotResultGuards(t *testing.T) {
 	for _, bad := range []string{"binding", "actor", "closure", "ref", "owner", "permission", "receipt", "expired", "pending", "replaced", "changed-digest", "missing-proof", "system", "failed", "cancelled", "incomplete", "unknown"} {
 		t.Run(bad, func(t *testing.T) {
-			f, id, b := pilotNotificationFixture(t, "rapido", false)
+			f, id, b := pilotNotificationFixture(t, "coupon", false)
 			path := "/me/executions/" + id + "/notifications"
 			workspaceExecutionHTTP(t, f, "POST", path, "save", taskNotificationInput{RecipientID: b.ID, IncludeResult: true}, 200, true)
 			pilotNotificationFinish(t, f, id, false)
@@ -201,7 +201,7 @@ func TestPilotResultGuards(t *testing.T) {
 				if bad == "replaced" {
 					scope := SharedTaskScope{BrandID: f.brand, ModuleID: "P4", ApplicationID: f.app, TaskID: row.TaskID}
 					token := f.send(t, "POST", "/service-credentials", "", f.workload, scope, 200)["access_token"].(string)
-					output := archiveTestRequest(t, f.a, "PUT", "/service-file-uploads/updated-output", token, strings.NewReader("new"), map[string]string{"Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=rapido-review.json", "X-File-Role": "result", "X-File-SHA256": textHash("new"), "X-File-Size": "3"}, 201)
+					output := archiveTestRequest(t, f.a, "PUT", "/service-file-uploads/updated-output", token, strings.NewReader("new"), map[string]string{"Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=coupon-review.json", "X-File-Role": "result", "X-File-SHA256": textHash("new"), "X-File-Size": "3"}, 201)
 					doc["file_archive"].(map[string]any)["output"] = map[string]any{"state": "VERIFIED", "files": []any{map[string]any{"file_id": output["file_id"], "sha256": textHash("new")}}}
 					doc["review_result"].(map[string]any)["outcome"] = "PASS"
 				} else if bad == "changed-digest" {
@@ -231,7 +231,7 @@ func TestPilotResultGuards(t *testing.T) {
 }
 
 func TestPilotResultPrimaryMustBeOwnerEvenForAdministrator(t *testing.T) {
-	f, id, b := pilotNotificationFixture(t, "bape", false)
+	f, id, b := pilotNotificationFixture(t, "export", false)
 	path := "/me/executions/" + id + "/notifications"
 	other := addSelfTarget(t, f.a, peerBinding)
 	request := taskNotificationInput{RecipientID: other.ID, IncludeResult: true}
@@ -265,11 +265,11 @@ func TestPilotResultPrimaryMustBeOwnerEvenForAdministrator(t *testing.T) {
 }
 
 func TestPilotResultEmployeeDirectory(t *testing.T) {
-	for _, tool := range []string{"bape", "rapido", "columbia", "revoked", "admin", "changed-scope"} {
+	for _, tool := range []string{"export", "coupon", "workbook", "revoked", "admin", "changed-scope"} {
 		t.Run(tool, func(t *testing.T) {
 			brandTool := tool
 			if tool == "revoked" || tool == "admin" || tool == "changed-scope" {
-				brandTool = "bape"
+				brandTool = "export"
 			}
 			f, id, b := pilotNotificationFixture(t, brandTool, false)
 			peer := addSelfTarget(t, f.a, peerBinding)

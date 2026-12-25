@@ -141,7 +141,7 @@ func TestCurrentUnknownOperationsIsCurrentNotHistoricalOrGuessedScope(t *testing
 
 func activityAudit(t *testing.T, a *App, id, task, action, state, actor string, at time.Time) {
 	t.Helper()
-	row := AuditEvent{ID: id, EventID: id, Source: "ops-core", Category: "MANAGEMENT", Status: "success", ActorID: actor, BrandID: anfToolkitBrand,
+	row := AuditEvent{ID: id, EventID: id, Source: "ops-core", Category: "MANAGEMENT", Status: "success", ActorID: actor, BrandID: "11111111111111111111111111111111",
 		Action: action, Details: map[string]any{"execution_id": "ex-" + task, "state": state}, OccurredAt: at.UTC(), ReceivedAt: now()}
 	if err := a.DB.Create(&row).Error; err != nil {
 		t.Fatal(err)
@@ -153,9 +153,9 @@ func TestCoreBusinessActivityUsesOperationTimeAndExcludesSyntheticAndNonBusiness
 	today := now().In(auditShanghai)
 	start := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, auditShanghai)
 	created := start.Add(-time.Hour)
-	managementReviewFact(t, a, anfToolkitBrand, "actual", "", "RUNNING", created, time.Time{})
-	managementReviewFact(t, a, anfToolkitBrand, "synthetic", "", "RUNNING", created, time.Time{})
-	grant := reviewSessionGrant{EmployeeID: "user", BrandID: anfToolkitBrand, ApplicationID: anfHcoToolkitApp, TaskID: "synthetic", ExecutionID: "ex-synthetic"}
+	managementReviewFact(t, a, "11111111111111111111111111111111", "actual", "", "RUNNING", created, time.Time{})
+	managementReviewFact(t, a, "11111111111111111111111111111111", "synthetic", "", "RUNNING", created, time.Time{})
+	grant := reviewSessionGrant{EmployeeID: "user", BrandID: "11111111111111111111111111111111", ApplicationID: "p4-paired-review", TaskID: "synthetic", ExecutionID: "ex-synthetic"}
 	proof := reviewSourceReceipt{Version: 1, EmployeeID: grant.EmployeeID, BrandID: grant.BrandID,
 		ApplicationID: grant.ApplicationID, TaskID: grant.TaskID, ExecutionID: grant.ExecutionID,
 		ResourceID: grant.ResourceID, Mode: reviewAcceptanceMode, DatasetID: reviewAcceptanceDataset, StandardSHA256: textHash("synthetic")}

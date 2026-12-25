@@ -9,7 +9,7 @@ version: 1.0
 
 ## Source decisions
 
-The [source register](../source-refs.json) identifies selected branches and open PRs. The [history register](../source-history.json) lists remote branches and tags, local branch tips at different revisions, and source PR heads at inventory time. Original authors and parent history remain in the source Git objects. Retrieve the exact commit in its original repository or local audit mirror. Original release archives, operational settings and business data stay in their controlled locations.
+The [source register](../source-refs.json) identifies selected branches and open PRs. The [history register](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/governance/source-history.json) lists remote branches and tags, local branch tips at different revisions, and source PR heads at inventory time. Original authors and parent history remain in the source Git objects. Retrieve the exact commit in its original repository or local audit mirror. Original release archives, operational settings and business data stay in their controlled locations.
 
 | Source | V2 disposition |
 | --- | --- |
@@ -21,7 +21,7 @@ The [source register](../source-refs.json) identifies selected branches and open
 | ops-p3-config | KEEP the original design and documentation baseline. The executable preview candidate originates in the shared repository. |
 | ops-p4-review | KEEP the original design and documentation baseline. The executable review application originates in the shared repository. |
 
-The ANF/HCO daily reporting candidate from shared-source PR 16 is retained under `functions/p1_anf_daily/`. Four synthetic workspace tests passed. Runtime credentials, Core grants for both brands and Portal routing require verification. Earlier ANTA, Rituals and Columbia branches contain reverted code or depend on external runtime inputs and are preserved by original SHA. The ANTA catalog derived from the official input workbook and the packaged plugin remain at their controlled source locations.
+The daily report from shared-source PR 16 and the other projects remain available through the [original inventory](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/governance/en-US/source-selection.md). Four synthetic tests passed on the earlier version. Credentials, store grants and routing require separate verification. Controlled catalogs and plugin packages remain at their original locations.
 
 <a id="rollback"></a>
 

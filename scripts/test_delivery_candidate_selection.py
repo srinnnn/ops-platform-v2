@@ -17,8 +17,9 @@ class FixedCandidateSelectionTests(unittest.TestCase):
         root = Path(self.temp.name).resolve()
         self.p4 = root / 'p4-three-brand-candidate.json'
         self.dictionary = root / 'tencent-platform-dictionary-candidate.json'
-        self.af = root / 'af-hco-candidate.json'
-        self.rituals = root / 'rituals-review-candidate.json'
+        self.first, self.second = checker.PROJECT_PATHS
+        self.first_path = root / checker.PROJECT_PATHS[self.first].name
+        self.second_path = root / checker.PROJECT_PATHS[self.second].name
         self.current = {'backend/app.go': ('100644', '1' * 40),
                         'frontend/app.ts': ('100644', '2' * 40),
                         'functions/app.py': ('100644', '3' * 40)}
@@ -27,21 +28,21 @@ class FixedCandidateSelectionTests(unittest.TestCase):
         self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.object(checker, 'CANDIDATE_PATH', self.p4))
         self.stack.enter_context(patch.object(checker, 'DICTIONARY_CANDIDATE_PATH', self.dictionary))
-        self.stack.enter_context(patch.object(checker, 'AF_HCO_CANDIDATE_PATH', self.af))
-        self.stack.enter_context(patch.object(checker, 'RITUALS_CANDIDATE_PATH', self.rituals))
+        self.stack.enter_context(patch.dict(checker.PROJECT_PATHS, {
+            self.first: self.first_path, self.second: self.second_path}, clear=True))
         self.stack.enter_context(patch.object(checker, 'tree', side_effect=self.tree))
         self.stack.enter_context(patch.object(checker, 'git_object', side_effect=self.object))
         self.record = checker.candidate_record('HEAD')
         self.old_record = checker.candidate_record('b' * 40)
         self.dictionary_record = checker.candidate_record('HEAD', checker.DICTIONARY_CANDIDATE_KIND)
 
-    def test_rituals_uses_its_own_pinned_candidate_without_replacing_af(self):
-        af = checker.candidate_record('b' * 40, checker.AF_HCO_CANDIDATE_KIND)
-        self.save(self.af, af)
-        selected = checker.candidate_record('a' * 40, checker.RITUALS_CANDIDATE_KIND)
-        self.save(self.rituals, selected)
+    def test_each_project_uses_its_own_pinned_candidate(self):
+        previous = checker.candidate_record('b' * 40, self.first)
+        self.save(self.first_path, previous)
+        selected = checker.candidate_record('a' * 40, self.second)
+        self.save(self.second_path, selected)
         self.assertEqual(checker.select_candidate(self.current)[0], selected)
-        self.assertEqual(json.loads(self.af.read_text()), af)
+        self.assertEqual(json.loads(self.first_path.read_text()), previous)
         self.assertEqual(selected['release_state'], 'PENDING')
         self.validate(selected)
 
@@ -85,27 +86,27 @@ class FixedCandidateSelectionTests(unittest.TestCase):
                 self.assertEqual({name: component['target_branch'] for name, component in original['components'].items()},
                     {'core': 'main', 'portal': 'build/portal-bee-static-build', 'functions': 'master'})
                 record = deepcopy(original)
-                record['components']['functions']['target_branch'] = 'codex/af-hco-p4-n13-15e7683'
+                record['components']['functions']['target_branch'] = checker.APPROVED_FUNCTIONS_BRANCH
                 self.assertEqual(self.validate(record), 3)
 
     def test_functions_branch_allowance_is_exact_and_does_not_apply_to_other_components(self):
         for original in (self.record, self.dictionary_record):
-            for branch in ('arbitrary', 'codex/af-hco-p4-n13-15e7683-extra',
-                           'codex/af-hco-p4-n13-15e768', 'refs/heads/codex/af-hco-p4-n13-15e7683',
-                           'codex/AF-HCO-p4-n13-15e7683', 'codex/af-hco-p4-n13-15e7683\n', None):
+            exact = checker.APPROVED_FUNCTIONS_BRANCH
+            for branch in ('arbitrary', exact + '-extra', exact[:-1], 'refs/heads/' + exact,
+                           exact.split('/')[0] + '/' + exact.split('/', 1)[1].upper(), exact + '\n', None):
                 record = deepcopy(original)
                 record['components']['functions']['target_branch'] = branch
                 with self.subTest(kind=original['kind'], branch=branch), self.assertRaisesRegex(ValueError, 'target mismatch: functions'):
                     self.validate(record)
             for name in ('core', 'portal'):
                 record = deepcopy(original)
-                record['components'][name]['target_branch'] = 'codex/af-hco-p4-n13-15e7683'
+                record['components'][name]['target_branch'] = checker.APPROVED_FUNCTIONS_BRANCH
                 with self.subTest(kind=original['kind'], component=name), self.assertRaisesRegex(ValueError, 'target mismatch: ' + name):
                     self.validate(record)
 
     def test_approved_functions_branch_does_not_bypass_source_or_mapping_tampering(self):
         approved = deepcopy(self.dictionary_record)
-        approved['components']['functions']['target_branch'] = 'codex/af-hco-p4-n13-15e7683'
+        approved['components']['functions']['target_branch'] = checker.APPROVED_FUNCTIONS_BRANCH
         for field, value in (('source_prefix', 'backend'), ('target_repository', 'other-repo'), ('source_tree_id', '0' * 40)):
             record = deepcopy(approved)
             record['components']['functions'][field] = value
@@ -123,7 +124,7 @@ class FixedCandidateSelectionTests(unittest.TestCase):
 
     def test_approved_functions_branch_cannot_claim_builds_or_skip_release_evidence(self):
         record = deepcopy(self.dictionary_record)
-        record['components']['functions']['target_branch'] = 'codex/af-hco-p4-n13-15e7683'
+        record['components']['functions']['target_branch'] = checker.APPROVED_FUNCTIONS_BRANCH
         args = (record, self.current, self.current, self.object(record['source_commit'] + '^{tree}'),
                 {name: value['source_tree_id'] for name, value in record['components'].items()})
         with self.assertRaisesRegex(ValueError, 'RELEASE_PENDING'):
@@ -183,13 +184,13 @@ class FixedCandidateSelectionTests(unittest.TestCase):
                 checker.subprocess, 'check_output', return_value=''), redirect_stdout(io.StringIO()):
             checker.candidate_main(prepare=True, **kwargs)
 
-    def test_af_hco_preparation_preserves_both_historical_records(self):
+    def test_single_project_preparation_preserves_both_historical_records(self):
         self.save(self.p4, self.old_record)
         self.save(self.dictionary, self.dictionary_record)
         originals = [path.read_bytes() for path in (self.p4, self.dictionary)]
-        self.prepare(candidate_kind=checker.AF_HCO_CANDIDATE_KIND)
+        self.prepare(candidate_kind=self.first)
         self.assertEqual(originals, [path.read_bytes() for path in (self.p4, self.dictionary)])
-        self.assertEqual(json.loads(self.af.read_text())['kind'], checker.AF_HCO_CANDIDATE_KIND)
+        self.assertEqual(json.loads(self.first_path.read_text())['kind'], self.first)
 
     def test_dictionary_prepare_does_not_write_p4_and_defaults_still_prepare_p4(self):
         self.save(self.p4, self.old_record)

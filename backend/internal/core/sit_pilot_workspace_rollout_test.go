@@ -46,7 +46,7 @@ func TestSITPilotWorkspaceProfilesPreserveDeployedContract(t *testing.T) {
 	if _, err := sitPilotWorkspaceContracts(base, bad, store, pilotStore); err == nil {
 		t.Fatal("approved an unrelated change")
 	}
-	pilotStore.values["bee-pilot-anf"] = store.values["bee-biore-workspace-verifier-v1"]
+	pilotStore.values["bee-pilot-primary"] = store.values["bee-legacy-workspace-verifier-v1"]
 	if _, err := sitPilotWorkspaceContracts(base, pilots, store, pilotStore); err == nil {
 		t.Fatal("approved a verifier shared with the legacy workspace")
 	}

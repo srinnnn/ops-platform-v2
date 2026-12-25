@@ -110,8 +110,8 @@ func platformExecutionState(ex Execution, at time.Time) string {
 
 // Apply only to a local copy. Reading a missed pickup never updates a task
 // or releases a shop. Platform views retain their normal execution expiry.
-func projectBapePickupExpiry(db *gorm.DB, ex *Execution) error {
-	expired, err := expiredBapePickups(db, []Execution{*ex}, now())
+func projectExportPickupExpiry(db *gorm.DB, ex *Execution) error {
+	expired, err := expiredExportPickups(db, []Execution{*ex}, now())
 	if err == nil && expired[ex.ID] {
 		ex.State = "EXPIRED"
 	}
@@ -121,12 +121,12 @@ func projectBapePickupExpiry(db *gorm.DB, ex *Execution) error {
 // Both immediate and scheduled Chrome tasks have an execution expiry. Only
 // confirmed Chrome appointments have the additional pickup deadline.
 // Read in batches before counts and filtering, leaving the stored execution intact.
-func expiredBapePickups(db *gorm.DB, rows []Execution, at time.Time) (map[string]bool, error) {
+func expiredExportPickups(db *gorm.DB, rows []Execution, at time.Time) (map[string]bool, error) {
 	expired := map[string]bool{}
 	candidates := map[string]Execution{}
 	keys := []string{}
 	for _, e := range rows {
-		if e.SourceApplication == "ops-p4-review" && e.Kind == "EMPLOYEE_AGENT" && e.State == "QUEUED" && e.ResourceID == "" && e.LeaseID == "" && e.Fence == 0 && bapeScope(e.BrandID, mapString(e.Envelope, "application_id")) {
+		if e.SourceApplication == "ops-p4-review" && e.Kind == "EMPLOYEE_AGENT" && e.State == "QUEUED" && e.ResourceID == "" && e.LeaseID == "" && e.Fence == 0 && exportScope(e.BrandID, mapString(e.Envelope, "application_id")) {
 			key := reviewSourceKeyFor(reviewStartScope, e.ID)
 			keys = append(keys, key)
 			candidates[key] = e
@@ -196,7 +196,7 @@ func scanPlatformExecutions(db *gorm.DB, q url.Values, cursor Execution, visit f
 	}
 	at := now()
 	for {
-		page := db.Session(&gorm.Session{}).Select("id, employee_id, source_application, brand_id, envelope, state, created_at, kind, expires_at, resource_id, lease_id, fence")
+		page := db.Session(&gorm.Session{}).Select("id, employee_id, source_application, brand_id, envelope, state, created_at, kind, expires_at, resource_id, lease_id, fence, account_ref")
 		if cursor.ID != "" {
 			page = page.Where("created_at < ? OR (created_at = ? AND id < ?)", cursor.CreatedAt, cursor.CreatedAt, cursor.ID)
 		}
@@ -208,7 +208,7 @@ func scanPlatformExecutions(db *gorm.DB, q url.Values, cursor Execution, visit f
 		for i, row := range rows {
 			ids[i] = row.ID
 		}
-		expired, err := expiredBapePickups(db, rows, at)
+		expired, err := expiredExportPickups(db, rows, at)
 		if err != nil {
 			return err
 		}
@@ -242,7 +242,10 @@ func scanPlatformExecutions(db *gorm.DB, q url.Values, cursor Execution, visit f
 	}
 }
 func platformReviewScope(module, app string) bool {
-	return module == "P4" && (app == "p4-biore-review" || additionalReviewApplication(app))
+	if app == "" {
+		return false
+	}
+	return module == "P4" && (app == reviewProfiles["legacy"].ApplicationID || additionalReviewApplication(app))
 }
 func (a *App) platformTasks(db *gorm.DB, r *http.Request, p Principal) (any, error) {
 	if p.Kind != "employee" {

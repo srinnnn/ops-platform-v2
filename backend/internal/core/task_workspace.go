@@ -160,7 +160,7 @@ func (a *App) authorizedWorkspace(w http.ResponseWriter, r *http.Request) (works
 		a.error(w, fail("UNAUTHENTICATED", 401))
 		return scope, false
 	}
-	if !authorized {
+	if !authorized || retiredReportApplication(requested.application) {
 		a.error(w, fail("PERMISSION_DENIED", 403))
 		return scope, false
 	}
@@ -207,7 +207,20 @@ func (a *App) registerTaskWorkspaces() {
 	a.Mux.HandleFunc("PUT /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}", a.replaceTaskWorkspace)
 	a.registerWorkspaceFiles()
 	a.registerWorkspaceExecutions()
-	a.Mux.HandleFunc("GET /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/report-rules", a.readBioreReportRules)
+	a.Mux.HandleFunc("GET /api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/report-rules", a.denyRetiredReportRules)
+}
+
+// A workspace key is stable across re-enrolment. The current scope cannot
+// read a previous shop's drafts, including by replaying an owner key.
+func (s workspaceScope) requiresShop() bool {
+	return s.module == "P4" && registeredPilotPair(s.brand, s.app)
+}
+
+func (a *App) workspaceMatchesShop(s workspaceScope, row serviceTaskWorkspace, owner string) bool {
+	return !s.requiresShop() || row.EmployeeID == owner &&
+		row.TaskKey == s.key("task", row.TaskID) && row.EmployeeScope == s.key("employee", owner) &&
+		row.OwnerKey == s.key("request", owner, row.IdempotencyKey) &&
+		a.registeredPilotMatches(row.Summary, row.Payload, s, row.TaskID, owner)
 }
 
 func (a *App) createTaskWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -244,10 +257,16 @@ func (a *App) createTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 		if err := a.checkReleasedWorkspaceCreate(tx, scope, in); err != nil {
 			return err
 		}
+		if scope.requiresShop() && a.registeredPilot(scope.brand, scope.app) == nil {
+			return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
+		}
 		// Keep the binding/workspace lock order consistent with replacement. A
 		// concurrent owner-key winner is rechecked without mutating its record.
 		err := tx.Take(&stored, "owner_key = ?", row.OwnerKey).Error
 		if err == nil {
+			if !a.workspaceMatchesShop(scope, stored, in.EmployeeID) {
+				return fail("PERMISSION_DENIED", 403)
+			}
 			if stored.RequestSHA256 != in.RequestSHA256 {
 				return fail("TASK_WORKSPACE_IDEMPOTENCY_CONFLICT", 409)
 			}
@@ -269,17 +288,13 @@ func (a *App) createTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		if !a.workspaceMatchesShop(scope, stored, in.EmployeeID) {
+			return fail("PERMISSION_DENIED", 403)
+		}
 		if stored.RequestSHA256 != in.RequestSHA256 {
 			return fail("TASK_WORKSPACE_IDEMPOTENCY_CONFLICT", 409)
 		}
-		if err := scope.checkBinding(tx, stored, false); err != nil {
-			return err
-		}
-		if scope.bioreDaily() && stored.CreationNonce == row.CreationNonce {
-			_, err := pinBioreReportRules(tx, stored.TaskKey, false)
-			return err
-		}
-		return nil
+		return scope.checkBinding(tx, stored, false)
 	})
 	if err != nil {
 		a.error(w, err)
@@ -326,13 +341,21 @@ func (a *App) listTaskWorkspaces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var rows []serviceTaskWorkspace
+	var next *string
 	ctx, cancel := context.WithTimeout(r.Context(), uploadDBTimeout)
 	defer cancel()
 	err = coreTransaction(a.DB.WithContext(ctx), func(tx *gorm.DB) error {
 		if err := scope.authorize(tx, employee, "view"); err != nil {
 			return err
 		}
-		query := tx.Select("sequence_id", "task_id", "employee_id", "idempotency_key", "request_sha256", "revision", "summary").
+		columns := []string{"sequence_id", "task_id", "employee_id", "idempotency_key", "request_sha256", "revision", "summary"}
+		if scope.requiresShop() {
+			if a.registeredPilot(scope.brand, scope.app) == nil {
+				return fail("PERMISSION_DENIED", 403)
+			}
+			columns = append(columns, "task_key", "employee_scope", "owner_key", "payload")
+		}
+		query := tx.Model(&serviceTaskWorkspace{}).Select(columns).
 			Where("employee_scope = ?", scope.key("employee", employee))
 		if idem != "" {
 			query = query.Where("owner_key = ?", scope.key("request", employee, idem))
@@ -340,13 +363,43 @@ func (a *App) listTaskWorkspaces(w http.ResponseWriter, r *http.Request) {
 		if cursor != 0 {
 			query = query.Where("sequence_id < ?", cursor)
 		}
-		return query.Order("sequence_id DESC").Limit(workspacePageSize + 1).Find(&rows).Error
+		query = query.Order("sequence_id DESC").Limit(workspacePageSize + 1)
+		if !scope.requiresShop() {
+			return query.Find(&rows).Error
+		}
+		// Check summary and payload together, retaining only summaries. Advance
+		// the cursor across filtered rows as well so a sparse page cannot stall.
+		stream, err := query.Rows()
+		if err != nil {
+			return err
+		}
+		defer stream.Close()
+		var last int64
+		for i := 0; stream.Next(); i++ {
+			if i == workspacePageSize {
+				value := strconv.FormatInt(last, 10)
+				next = &value
+				break
+			}
+			var row serviceTaskWorkspace
+			if err := tx.ScanRows(stream, &row); err != nil {
+				return err
+			}
+			last = row.SequenceID
+			if a.workspaceMatchesShop(scope, row, employee) {
+				row.Payload = ""
+				rows = append(rows, row)
+			}
+		}
+		if err := stream.Err(); err != nil {
+			return err
+		}
+		return stream.Close()
 	})
 	if err != nil {
 		a.error(w, err)
 		return
 	}
-	var next *string
 	if len(rows) > workspacePageSize {
 		rows = rows[:workspacePageSize]
 		value := strconv.FormatInt(rows[len(rows)-1].SequenceID, 10)
@@ -411,6 +464,9 @@ func (a *App) readTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 		if err := scope.authorize(tx, row.EmployeeID, "view"); err != nil {
 			return err
 		}
+		if !a.workspaceMatchesShop(scope, row, row.EmployeeID) {
+			return fail("PERMISSION_DENIED", 403)
+		}
 		return scope.checkBinding(tx, row, false)
 	})
 	if err != nil {
@@ -460,6 +516,9 @@ func (a *App) replaceTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 		}
 		if err = a.checkReleasedWorkspaceReplace(tx, scope, row, in); err != nil {
 			return err
+		}
+		if scope.requiresShop() && a.registeredPilot(scope.brand, scope.app) == nil {
+			return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
 		}
 		result := tx.Model(&serviceTaskWorkspace{}).Where("sequence_id = ? AND revision = ?", row.SequenceID, in.ExpectedRevision).
 			Updates(map[string]any{"revision": gorm.Expr("revision + 1"), "payload": string(in.Payload), "summary": string(in.Summary)})

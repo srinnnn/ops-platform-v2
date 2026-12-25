@@ -12,7 +12,7 @@ related_adrs: "ADR-019、ADR-020（APPROVED）"
 
 # M8 综合验收准备与当前门禁
 
-CURRENT_SYNC_BASE_SHA=`b182037186d702e1d18daaa96475f190dd16b096`；BRANCH=feature/ops-core-comprehensive-acceptance-v1；OLD_PR16_HEAD=`fbce30da064e8796e697ebc50246afc1ecbe7076`。中央main36c12d5067af2f6288642bb99a25ab9dc4f5daf9仍DEVELOPMENT/GRANTED、RELEASE未授权。当前PR8–15均已合并且head/merge位于此main祖先链，PR16自身仍OPEN/DRAFT/UNMERGED。逐PR实读SHA和范围见[当前总控报告](CORE_COMPLETE_DELIVERY_REPORT.md)。PR9品牌/请求ID及后续自动化UNKNOWN request_id修复也已进入main。
+CURRENT_SYNC_BASE_SHA=`b182037186d702e1d18daaa96475f190dd16b096`；BRANCH=feature/ops-core-comprehensive-acceptance-v1；OLD_PR16_HEAD=`fbce30da064e8796e697ebc50246afc1ecbe7076`。中央main `36c12d5067af2f6288642bb99a25ab9dc4f5daf9` 仍DEVELOPMENT/GRANTED、RELEASE未授权。当前PR8–15均已合并且head/merge位于此main祖先链，PR16自身仍OPEN/DRAFT/UNMERGED。逐PR实读SHA和范围见[当前总控报告](CORE_COMPLETE_DELIVERY_REPORT.md)。PR9品牌/请求ID及后续自动化UNKNOWN request_id修复也已进入main。
 
 M7仅权限提案和拒绝回归合并，CONTRACT_DRAFT、IMPLEMENTATION=NOT_IMPLEMENTED、PERMISSION_OWNER_APPROVAL=PENDING；不将其合并解释为DELEGATED_PERMISSION_APPROVAL=PASS。新动作/scope/历史/有效期/撤权/Cursor并发语义仍需正式确认，现有超管边界不变。
 

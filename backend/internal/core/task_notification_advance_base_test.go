@@ -9,7 +9,7 @@ import (
 )
 
 func TestReleasedReviewAdvanceSubmission(t *testing.T) {
-	f := newReleasedReviewFixture(t, hcoToolkitBrand)
+	f := newReleasedReviewFixture(t, "22222222222222222222222222222222")
 	a := seedNotificationFixture(t, f.a)
 	receipt := f.prepareSchedule(t, "scheduled-owner", now().Add(2*time.Minute))
 	var count int64

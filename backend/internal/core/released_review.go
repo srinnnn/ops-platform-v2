@@ -13,39 +13,60 @@ import (
 	"gorm.io/gorm"
 )
 
-const releasedReviewContract = "af-hco-review-v1"
+const releasedReviewContract = "paired-review-v1"
 
-var ritualsTaskID = regexp.MustCompile("^[0-9a-f]{32}$")
+var documentTaskID = regexp.MustCompile("^[0-9a-f]{32}$")
 
-// The enrolled collectors use their existing Functions projection,
-// never the AF/HCO execution contract. Configuration alone grants no employee access.
-func registeredPilotShop(brand, app string) (string, string) {
-	switch {
-	case brand == bapeToolkitBrand && app == bapeToolkitApp:
-		return "22", "bape"
-	case brand == rapidoSITBrand && app == rapidoSITApplication:
-		return "sit-rapido-review", "rapido"
-	case brand == ritualsPriceAuditBrand && app == ritualsPriceAuditApp:
-		return "sit-rituals-review", "rituals"
-	case brand == columbiaSITBrand && app == columbiaSITApplication:
-		return "sit-columbia-review", "columbia"
+// Legacy closure-only sessions and independent archive readers do not opt in
+// to task dispatch. An enrolled workspace must never fall back to that path.
+func (a *App) needsPilotRegistration(brand, app string) bool {
+	if !registeredPilotPair(brand, app) {
+		return false
+	}
+	key := taskWorkspaceScopeKey{"P4", app, brand}
+	if basePlatformDelivery || a.taskWorkspaceGrants[key].registration != nil {
+		return true
+	}
+	c := a.Config.SharedWorkload
+	return c != nil && a.Config.PortableReviewSessions && slices.ContainsFunc(c.WorkspaceScopes, func(s TaskWorkspaceScope) bool {
+		return s.scopeKey() == key
+	})
+}
+
+func (a *App) registeredPilot(brand, app string) *ReviewPilotRegistration {
+	pair := ReviewPilotScope{brand, app}
+	c := a.Config.SharedWorkload
+	if c == nil || c.VerifierRef == "" || !a.portableReviewScope(brand, app) || !slices.Contains(c.ReviewPilots, pair) {
+		return nil
+	}
+	grant := a.taskWorkspaceGrants[taskWorkspaceScopeKey{"P4", app, brand}]
+	entry := grant.registration
+	if entry == nil || entry.ReviewPilotScope != pair || grant.verifier == "" || grant.report != "" || !c.retainsRegistration(entry) {
+		return nil
+	}
+	if _, _, err := a.sharedTrust(); err != nil {
+		return nil
+	}
+	return &entry.ReviewPilotRegistration
+}
+
+func (a *App) registeredPilotShop(brand, app string) (string, string) {
+	if entry := a.registeredPilot(brand, app); entry != nil {
+		return entry.ShopID, entry.Tool
 	}
 	return "", ""
 }
 
+func (a *App) registeredExecutionAccount(ex Execution) bool {
+	app := mapString(ex.Envelope, "application_id")
+	entry := a.registeredPilot(ex.BrandID, app)
+	return entry != nil && mapString(ex.Envelope, "brand_id") == ex.BrandID &&
+		ex.AccountRef == digest([]string{ex.BrandID, entry.ShopID}) &&
+		mapString(ex.Envelope, "target_account_ref") == ex.AccountRef
+}
+
 func (a *App) registeredPilotScope(brand, app string) bool {
-	shop, _ := registeredPilotShop(brand, app)
-	c := a.Config.SharedWorkload
-	if !basePlatformDelivery || shop == "" || c == nil || c.VerifierRef == "" || !a.portableReviewScope(brand, app) ||
-		!slices.Contains(c.ReviewPilots, ReviewPilotScope{brand, app}) {
-		return false
-	}
-	grant, ok := a.taskWorkspaceGrants[taskWorkspaceScopeKey{"P4", app, brand}]
-	if !ok || grant.verifier == "" || grant.report != "" {
-		return false
-	}
-	_, _, err := a.sharedTrust()
-	return err == nil
+	return basePlatformDelivery && a.registeredPilot(brand, app) != nil
 }
 
 func (a *App) hasRegisteredPilotScope() bool {
@@ -74,7 +95,30 @@ type registeredPilotTask struct {
 	State           string `json:"state"`
 }
 
-func registeredPilotMatches(summary, payload workspaceJSON, scope workspaceScope, task, owner string) bool {
+// Go matches struct fields without regard to case. External consumers use
+// exact JSON keys, so never accept a second spelling for an authority field.
+func exactPilotKeys(raw []byte, child string) bool {
+	if !strictReceiptJSON(raw) {
+		return false
+	}
+	keys := []string{"task", "identity", "task_id", "employee_id", "brand_id", "application_id", "shop_id", "tool", "operation",
+		"execution_contract", "pilot", "state", "standard_sha256", "export_confirmed", "summary_version", "review_result", "_chrome_coupon_binding", "chrome_coupon"}
+	exact := func(fields map[string]json.RawMessage) bool {
+		for key := range fields {
+			for _, name := range keys {
+				if key != name && strings.EqualFold(key, name) {
+					return false
+				}
+			}
+		}
+		return fields != nil
+	}
+	var outer, inner map[string]json.RawMessage
+	return json.Unmarshal(raw, &outer) == nil && exact(outer) &&
+		json.Unmarshal(outer[child], &inner) == nil && exact(inner)
+}
+
+func (a *App) registeredPilotMatches(summary, payload workspaceJSON, scope workspaceScope, task, owner string) bool {
 	var doc struct {
 		Task struct {
 			registeredPilotTask
@@ -83,12 +127,13 @@ func registeredPilotMatches(summary, payload workspaceJSON, scope workspaceScope
 	}
 	var view struct {
 		registeredPilotTask
-		ChromeCoupon bool                     `json:"chrome_rapido_coupon"`
+		ChromeCoupon bool                     `json:"chrome_coupon"`
 		Version      string                   `json:"summary_version"`
 		Identity     reviewCollectionIdentity `json:"identity"`
 		Result       *reviewCollectionResult  `json:"review_result"`
 	}
-	if json.Unmarshal([]byte(payload), &doc) != nil || json.Unmarshal([]byte(summary), &view) != nil {
+	if !exactPilotKeys([]byte(payload), "task") || !exactPilotKeys([]byte(summary), "identity") ||
+		json.Unmarshal([]byte(payload), &doc) != nil || json.Unmarshal([]byte(summary), &view) != nil {
 		return false
 	}
 	t := doc.Task.registeredPilotTask
@@ -97,38 +142,49 @@ func registeredPilotMatches(summary, payload workspaceJSON, scope workspaceScope
 	}
 	// Public state may advance from immutable archive facts before payload state.
 	view.registeredPilotTask.State = t.State
-	shop, tool := registeredPilotShop(scope.brand, scope.app)
+	entry := a.registeredPilot(scope.brand, scope.app)
+	if !entry.matches(t.ShopID, t.Tool, t.Operation) || scope.module != "P4" ||
+		scope.report != "" || scope.service != a.Config.SharedWorkload.ServiceID {
+		return false
+	}
 	if view.Result == nil {
 		return false
 	}
-	if t.ExportConfirmed && (!bapeScope(scope.brand, scope.app) || !ritualsTaskID.MatchString(task) || t.Operation != "price_review") {
+	if t.ExportConfirmed && (!exportScope(scope.brand, scope.app) || !documentTaskID.MatchString(task) || t.Operation != "price_review") {
 		return false
 	}
 	outcome := view.Result.Outcome
 	validOutcome := contains([]string{"PASS", "FAIL", "UNKNOWN"}, outcome)
-	if scope.app == ritualsPriceAuditApp {
-		if !ritualsTaskID.MatchString(task) || t.Operation != "price" {
+	if scope.app == reviewProfiles["document"].ApplicationID {
+		if !documentTaskID.MatchString(task) || t.Operation != "price" {
 			return false
 		}
-		validOutcome = view.Result.ritualsConclusion() || !view.Result.Complete && outcome == "UNKNOWN"
+		validOutcome = view.Result.documentConclusion() || !view.Result.Complete && outcome == "UNKNOWN"
 	}
-	return shop != "" && t == view.registeredPilotTask && t.Pilot == 1 && t.Contract == "" && validID(task) && validID(owner) &&
+	return t == view.registeredPilotTask && t.Pilot == 1 && t.Contract == "" && validID(task) && validID(owner) &&
 		t.TaskID == task && t.EmployeeID == owner && t.BrandID == scope.brand && t.ApplicationID == scope.app &&
-		t.ShopID == shop && t.Tool == tool && validID(t.Operation) && validID(t.State) && validSHA256(t.StandardSHA256) &&
-		view.Version == reviewCollectionVersion && view.Identity == (reviewCollectionIdentity{task, owner, scope.brand, scope.app, shop, tool, t.Operation}) &&
+		validID(t.State) && validSHA256(t.StandardSHA256) &&
+		view.Version == reviewCollectionVersion && view.Identity == (reviewCollectionIdentity{task, owner, scope.brand, scope.app, t.ShopID, t.Tool, t.Operation}) &&
 		validOutcome && view.Result.Producer == "FUNCTIONS" && view.Result.StandardSHA256 == t.StandardSHA256 &&
 		(!view.Result.Complete && view.Result.ResultSHA256 == "" && view.Result.Outcome == "UNKNOWN" || validSHA256(view.Result.ResultSHA256))
 }
 
 func (a *App) registeredPilotWorkspace(db *gorm.DB, brand, app, task, owner string) (serviceTaskWorkspace, bool) {
+	if !basePlatformDelivery {
+		return serviceTaskWorkspace{}, false
+	}
+	return a.registeredTaskOwner(db, brand, app, task, owner)
+}
+
+func (a *App) registeredTaskOwner(db *gorm.DB, brand, app, task, owner string) (serviceTaskWorkspace, bool) {
 	var row serviceTaskWorkspace
-	if !a.registeredPilotScope(brand, app) || !validID(task) {
+	if a.registeredPilot(brand, app) == nil || !validID(task) {
 		return row, false
 	}
 	scope := workspaceScope{service: a.Config.SharedWorkload.ServiceID, module: "P4", app: app, brand: brand}
 	if db.Take(&row, "task_key = ?", scope.key("task", task)).Error != nil || row.TaskID != task ||
 		row.EmployeeScope != scope.key("employee", row.EmployeeID) || row.OwnerKey != scope.key("request", row.EmployeeID, row.IdempotencyKey) ||
-		owner != "" && owner != row.EmployeeID || !registeredPilotMatches(row.Summary, row.Payload, scope, task, row.EmployeeID) ||
+		owner != "" && owner != row.EmployeeID || !a.workspaceMatchesShop(scope, row, row.EmployeeID) ||
 		releasedReviewOwner(db, scope, row.EmployeeID) != nil {
 		return row, false
 	}
@@ -156,7 +212,7 @@ func registeredPilotOriginal(db *gorm.DB, scope workspaceScope, row serviceTaskW
 		return false
 	}
 	f := doc.Archive.Inputs.Files[0]
-	if scope.app == ritualsPriceAuditApp && f.Name != "confirmed-standard.json" {
+	if scope.app == reviewProfiles["document"].ApplicationID && f.Name != "confirmed-standard.json" {
 		return false
 	}
 	if !validID(f.FileID) || !validID(f.OperationID) || f.SHA256 != doc.Task.StandardSHA256 || f.Size <= 0 {
@@ -185,13 +241,13 @@ func (a *App) admittedReviewRequest(db *gorm.DB, body map[string]any, owner stri
 	if a.releasedReviewScope(brand, app) {
 		return a.releasedReviewRequest(db, body, owner)
 	}
-	shop, _ := registeredPilotShop(brand, app)
+	shop, _ := a.registeredPilotShop(brand, app)
 	if !a.registeredPilotScope(brand, app) || mapString(body, "source_application") != "ops-p4-review" || mapString(body, "task_type") != "review" ||
 		!reviewDispatchEnvelope(body) || mapString(body, "target_account_ref") != digest([]string{brand, shop}) {
 		return false
 	}
 	row, ok := a.registeredPilotWorkspace(db, brand, app, task, owner)
-	if ok && app == ritualsPriceAuditApp {
+	if ok && app == reviewProfiles["document"].ApplicationID {
 		if authorizeAccess(db, Principal{Kind: "employee", EmployeeID: row.EmployeeID}, brand, "P4", app, "file.upload", false) != nil {
 			return false
 		}
@@ -241,7 +297,7 @@ func (c Config) validateReleasedReviews() error {
 	}
 	seen := map[ReviewPilotScope]bool{}
 	for _, s := range c.ReleasedReviewScopes {
-		if !anfActivityScope(s.BrandID, s.ApplicationID) || seen[s] ||
+		if !primaryActivityScope(s.BrandID, s.ApplicationID) || seen[s] ||
 			!slices.Contains(c.SharedWorkload.ReviewPilots, s) || !slices.Contains(c.PortableReviewClosureScopes, s) {
 			return invalid
 		}
@@ -265,11 +321,11 @@ func (a *App) releasedReviewScope(brand, app string) bool {
 }
 
 func releasedReviewShop(brand string) string {
-	if brand == anfToolkitBrand {
-		return "ANF0S01"
+	if brand == reviewProfiles["primary"].BrandID {
+		return reviewProfiles["primary"].ShopID
 	}
-	if brand == hcoToolkitBrand {
-		return "HCO0S01"
+	if brand == reviewProfiles["partner"].BrandID {
+		return reviewProfiles["partner"].ShopID
 	}
 	return ""
 }
@@ -446,7 +502,7 @@ func (a *App) admitReleasedReviewRequest(r *http.Request) bool {
 	db := a.DB.WithContext(r.Context())
 	if path == "/api/core/v1/automation/my-review-schedules" {
 		envelope, ok := body["envelope"].(map[string]any)
-		return ok && mapString(envelope, "application_id") != ritualsPriceAuditApp && a.admittedReviewRequest(db, envelope, "")
+		return ok && mapString(envelope, "application_id") != reviewProfiles["document"].ApplicationID && a.admittedReviewRequest(db, envelope, "")
 	}
 	if path == "/api/core/v1/automation/review-session-grants/redeem" {
 		verifier := mapString(body, "code_verifier")
@@ -482,13 +538,13 @@ func (a *App) admitReleasedReviewRequest(r *http.Request) bool {
 }
 
 func (a *App) checkReleasedWorkspaceCreate(db *gorm.DB, scope workspaceScope, in createWorkspaceRequest) error {
-	if a.registeredPilotScope(scope.brand, scope.app) {
-		if releasedReviewOwner(db, scope, in.EmployeeID) != nil || !registeredPilotMatches(workspaceJSON(in.Summary), workspaceJSON(in.Payload), scope, in.TaskID, in.EmployeeID) {
+	if scope.module == "P4" && a.needsPilotRegistration(scope.brand, scope.app) {
+		if releasedReviewOwner(db, scope, in.EmployeeID) != nil || !a.registeredPilotMatches(workspaceJSON(in.Summary), workspaceJSON(in.Payload), scope, in.TaskID, in.EmployeeID) {
 			return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
 		}
 		var previous serviceTaskWorkspace
 		err := db.Take(&previous, "task_key = ?", scope.key("task", in.TaskID)).Error
-		if err == nil && !registeredPilotMatches(previous.Summary, previous.Payload, scope, in.TaskID, in.EmployeeID) {
+		if err == nil && !a.registeredPilotMatches(previous.Summary, previous.Payload, scope, in.TaskID, in.EmployeeID) {
 			return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
 		}
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -542,8 +598,8 @@ func (a *App) checkReleasedWorkspaceCreate(db *gorm.DB, scope workspaceScope, in
 }
 
 func (a *App) checkReleasedWorkspaceReplace(db *gorm.DB, scope workspaceScope, row serviceTaskWorkspace, in replaceWorkspaceRequest) error {
-	if a.registeredPilotScope(scope.brand, scope.app) {
-		if releasedReviewOwner(db, scope, row.EmployeeID) != nil || !registeredPilotMatches(row.Summary, row.Payload, scope, row.TaskID, row.EmployeeID) || !registeredPilotMatches(workspaceJSON(in.Summary), workspaceJSON(in.Payload), scope, row.TaskID, row.EmployeeID) {
+	if scope.module == "P4" && a.needsPilotRegistration(scope.brand, scope.app) {
+		if releasedReviewOwner(db, scope, row.EmployeeID) != nil || !a.registeredPilotMatches(row.Summary, row.Payload, scope, row.TaskID, row.EmployeeID) || !a.registeredPilotMatches(workspaceJSON(in.Summary), workspaceJSON(in.Payload), scope, row.TaskID, row.EmployeeID) {
 			return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
 		}
 		var before, after struct {
@@ -557,16 +613,16 @@ func (a *App) checkReleasedWorkspaceReplace(db *gorm.DB, scope workspaceScope, r
 			return fail("BUSINESS_FUNCTION_NOT_RELEASED", 503)
 		}
 		if couponScope(scope.brand, scope.app) && after.Task.Operation == "coupon" {
-			if err := guardChromeWrite(db, scope, row, workspaceJSON(in.Payload)); err != nil {
+			if err := a.guardChromeWrite(db, scope, row, workspaceJSON(in.Payload)); err != nil {
 				return err
 			}
 		}
-		if bapeScope(scope.brand, scope.app) {
-			if err := guardBapeConfirmation(row.Payload, workspaceJSON(in.Payload)); err != nil {
+		if exportScope(scope.brand, scope.app) {
+			if err := guardExportConfirmation(row.Payload, workspaceJSON(in.Payload)); err != nil {
 				return err
 			}
 			if after.Task.ExportConfirmed {
-				if err := guardChromeWrite(db, scope, row, workspaceJSON(in.Payload)); err != nil {
+				if err := a.guardChromeWrite(db, scope, row, workspaceJSON(in.Payload)); err != nil {
 					return err
 				}
 			}

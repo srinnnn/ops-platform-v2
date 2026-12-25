@@ -4,13 +4,14 @@ import (
 	"errors"
 	"maps"
 	"reflect"
+	"strings"
 
 	"gorm.io/gorm"
 )
 
 const sitPilotWorkspacePredecessor = "3281b3aba7bc5d248d36a7108f0409e958c86fc6"
 
-// SITPilotWorkspaceProfiles derives the existing Bioré runtime and its one
+// SITPilotWorkspaceProfiles derives the existing dedicated runtime and its one
 // approved successor from the same bundled Core image configuration.
 func SITPilotWorkspaceProfiles(bundled Config) (Config, Config, error) {
 	active, err := SITWorkspaceProfile(bundled)
@@ -24,15 +25,34 @@ func SITPilotWorkspaceProfiles(bundled Config) (Config, Config, error) {
 	provider := *pilots.SecretProvider
 	provider.Bindings = maps.Clone(provider.Bindings)
 	workload := *pilots.SharedWorkload
-	scopes := []struct {
+	var scopes []struct {
+		config TaskWorkspaceScope
+		env    string
+	}
+	for _, role := range []string{"primary", "partner", "export"} {
+		profile, ok := reviewProfiles[role]
+		if !ok {
+			return Config{}, Config{}, errors.New("WORKSPACE_ROLLOUT_PROFILE_INVALID")
+		}
+		scope := profile.workspace()
+		if role == "export" {
+			scope.VerifierRef = "bee-pilot-" + strings.ToLower(profile.Code)
+		}
+		scopes = append(scopes, struct {
+			config TaskWorkspaceScope
+			env    string
+		}{scope, profile.Environment})
+	}
+	legacy, ok := reviewProfiles["legacy"]
+	if !ok {
+		return Config{}, Config{}, errors.New("WORKSPACE_ROLLOUT_PROFILE_INVALID")
+	}
+	scopes = append(scopes, struct {
 		config TaskWorkspaceScope
 		env    string
 	}{
-		{TaskWorkspaceScope{ModuleID: "P4", BrandID: "e4df136a99874a164cf5910e8f8921c9", ApplicationID: "p4-anf-hco-review", VerifierRef: "bee-pilot-anf"}, "OPS_CORE_TASK_WORKSPACE_ANF_SECRET_SHA256"},
-		{TaskWorkspaceScope{ModuleID: "P4", BrandID: "ac21743329a6a4f80f7be4438c19c5ef", ApplicationID: "p4-anf-hco-review", VerifierRef: "bee-pilot-hco"}, "OPS_CORE_TASK_WORKSPACE_HCO_SECRET_SHA256"},
-		{TaskWorkspaceScope{ModuleID: "P4", BrandID: "b3fcfcc319ba669fae2a92780cc62601", ApplicationID: "p4-bape-price-verification", VerifierRef: "bee-pilot-bape"}, "OPS_CORE_TASK_WORKSPACE_BAPE_SECRET_SHA256"},
-		{TaskWorkspaceScope{ModuleID: "P1", BrandID: bioreToolkitBrand, ApplicationID: bioreDailyApp, VerifierRef: "bee-pilot-biore-p1"}, "OPS_CORE_TASK_WORKSPACE_BIORE_P1_SECRET_SHA256"},
-	}
+		TaskWorkspaceScope{ModuleID: "P1", BrandID: legacy.BrandID, ApplicationID: legacyDailyApp, VerifierRef: "bee-pilot-" + strings.ToLower(legacy.Code) + "-p1"},
+		"OPS_CORE_TASK_WORKSPACE_" + legacy.Code + "_P1_SECRET_SHA256"})
 	for _, scope := range scopes {
 		if _, exists := provider.Bindings[scope.config.VerifierRef]; exists {
 			return Config{}, Config{}, errors.New("WORKSPACE_ROLLOUT_PROFILE_INVALID")
@@ -123,7 +143,7 @@ func NewSITPilotWorkspaceBridge(bundled, next Config, db *gorm.DB, activeVault, 
 }
 
 // ActivateSITPilotWorkspace advances the source and scope in one renewal.
-// The Bioré workspace and its prerequisites must already be installed.
+// The dedicated workspace and its prerequisites must already be installed.
 func ActivateSITPilotWorkspace(bundled, next Config, db *gorm.DB, vault SecretStore, publish func() error) (string, error) {
 	if db == nil || db.Dialector.Name() != "postgres" {
 		return "WORKSPACE_ROLLOUT_TARGET_MISMATCH", errors.New("unexpected database engine")

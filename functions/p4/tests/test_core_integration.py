@@ -1,17 +1,21 @@
 import datetime as dt,hashlib,secrets
+from contextlib import closing
 import httpx,pytest
 from fastapi.testclient import TestClient
+from p4 import platform
 from p4.platform import CoreClient,create_app
 
 def now():return dt.datetime.now(dt.timezone.utc).isoformat(timespec='microseconds').replace('+00:00','Z')
-def test_identity_management_permissions_and_p4_tasks(core,tmp_path):
+def test_identity_management_permissions_and_p4_tasks(core,tmp_path,monkeypatch):
     r,b=core['req'],core['brand']
     r('GET','/me',actor='missing',expect=401)
     assert r('GET','/me',actor='user')['employee_id']=='user'
     openings=r('GET',f'/brands/{b}/application-openings')
     assert openings['items'][0]['enabled'] is True
-    with TestClient(create_app(core['url'],tmp_path/'p4',{'local-operator':'user'})) as p:
-        body={'tool':'anf','brand_id':b,'shop_id':'synthetic-shop','application_id':'p4-review','operation':'review','standard_sha256':'a'*64}
+    monkeypatch.setattr(platform, "TOOLS", frozenset({"synthetic"}))
+    app=create_app(core['url'],tmp_path/'p4',{'local-operator':'user'})
+    with closing(app.state.store.db), TestClient(app) as p:
+        body={'tool':'synthetic','brand_id':b,'shop_id':'synthetic-shop','application_id':'p4-review','operation':'review','standard_sha256':'a'*64}
         headers={'X-P4-Identity':'local-operator','Idempotency-Key':'same-task'}
         one=p.post('/api/p4/v1/tasks',json=body,headers=headers);assert one.status_code==201,one.text
         assert p.post('/api/p4/v1/tasks',json=body,headers=headers).json()['task_id']==one.json()['task_id']

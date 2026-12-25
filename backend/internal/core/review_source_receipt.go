@@ -7,7 +7,7 @@ import (
 )
 
 const reviewGrantApprovalScope = "core.review-session-grant-approval.v1"
-const reviewSourceProtocol = "af-hco-synthetic-v1"
+const reviewSourceProtocol = "paired-synthetic-v1"
 
 func requireReviewSourceProtocol(source map[string]any, protocol string) error {
 	if source != nil && mapString(source, "mode") == reviewAcceptanceMode && protocol != reviewSourceProtocol {
@@ -66,7 +66,7 @@ func (a *App) confirmReviewSourceApproval(tx *gorm.DB, g reviewSessionGrant, sou
 }
 
 func (a *App) reviewSourceReceiptRequired(g reviewSessionGrant) bool {
-	return g.ApplicationID == anfHcoToolkitApp && a.Config.PublicOrigin == reviewAcceptanceOrigin &&
+	return g.ApplicationID == reviewProfiles["primary"].ApplicationID && a.Config.PublicOrigin == reviewAcceptanceOrigin &&
 		a.Config.HA != nil && a.Config.HA.DeploymentEnvironment == "sit"
 }
 

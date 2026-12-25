@@ -20,21 +20,21 @@ import (
 	"gorm.io/gorm"
 )
 
-const presetAF = "e4df136a99874a164cf5910e8f8921c9"
-const presetHCO = "ac21743329a6a4f80f7be4438c19c5ef"
-const presetApp = "p4-anf-hco-review"
-const presetJSON = `{"kind":"af-hco-review","schema_version":1,"parameters":{"activity_id":"P123","sheets":["活动"],"baseline_sheet":"基准","filters":[{"sheet_name":"活动","price_flags":["RL"],"columns":[{"column_index":0,"values":["s:ANF","s:","n:0","b:1","d:2026-12-07","null:"]}]}],"product_source":"DATA_QUERY"},"column_headers":[{"sheet_name":"活动","column_index":0,"label":"Brand"}]}`
+const presetPRIMARY = "11111111111111111111111111111111"
+const presetPARTNER = "22222222222222222222222222222222"
+const presetApp = "p4-paired-review"
+const presetJSON = `{"kind":"paired-review","schema_version":1,"parameters":{"activity_id":"P123","sheets":["活动"],"baseline_sheet":"基准","filters":[{"sheet_name":"活动","price_flags":["RL"],"columns":[{"column_index":0,"values":["s:PRIMARY","s:","n:0","b:1","d:2026-12-07","null:"]}]}],"product_source":"DATA_QUERY"},"column_headers":[{"sheet_name":"活动","column_index":0,"label":"Brand"}]}`
 
 func presetBody() map[string]any {
 	var preset any
 	_ = json.Unmarshal([]byte(presetJSON), &preset)
-	return map[string]any{"brand_id": presetAF, "application_id": presetApp, "name": "复查参数模板", "scope": "personal", "preset": preset}
+	return map[string]any{"brand_id": presetPRIMARY, "application_id": presetApp, "name": "复查参数模板", "scope": "personal", "preset": preset}
 }
 
 func seedPresetScope(t *testing.T, a *App) {
 	t.Helper()
 	rows := []any{&Employee{ID: "other", Status: "ACTIVE", Revision: 1}, &Application{ID: presetApp, ModuleID: "P4", Active: true, Actions: []string{"view", "execute", "file.upload"}}}
-	for _, brand := range []string{presetAF, presetHCO} {
+	for _, brand := range []string{presetPRIMARY, presetPARTNER} {
 		rows = append(rows, &Brand{ID: brand, Status: "ACTIVE", Epoch: 1}, &BrandApplication{BrandID: brand, ApplicationID: presetApp, Active: true})
 		for _, employee := range []string{"user", "other"} {
 			rows = append(rows, &BrandMembership{EmployeeID: employee, BrandID: brand, Active: true, Confirmed: true, Epoch: 1},
@@ -51,7 +51,7 @@ func seedPresetScope(t *testing.T, a *App) {
 }
 
 func TestWorkflowPresetValidation(t *testing.T) {
-	for _, brand := range []string{presetAF, presetHCO} {
+	for _, brand := range []string{presetPRIMARY, presetPARTNER} {
 		if _, err := parseWorkflowTemplatePreset([]byte(presetJSON), brand, "P4", presetApp); err != nil {
 			t.Fatal(err)
 		}
@@ -73,26 +73,26 @@ func TestWorkflowPresetValidation(t *testing.T) {
 		strings.Replace(presetJSON, `"column_index":0`, `"column_index":-1`, 1),
 		strings.Replace(presetJSON, `"column_index":0`, `"column_index":0.5`, 1),
 		strings.Replace(presetJSON, `"column_index":0,`, ``, 1),
-		strings.Replace(presetJSON, `"s:ANF","s:"`, `"untyped","s:"`, 1),
-		strings.Replace(presetJSON, `"s:ANF","s:"`, `"s:ANF","s:ANF"`, 1),
-		strings.Replace(presetJSON, `"values":["s:ANF","s:","n:0","b:1","d:2026-12-07","null:"]`, `"values":[]`, 1),
+		strings.Replace(presetJSON, `"s:PRIMARY","s:"`, `"untyped","s:"`, 1),
+		strings.Replace(presetJSON, `"s:PRIMARY","s:"`, `"s:PRIMARY","s:PRIMARY"`, 1),
+		strings.Replace(presetJSON, `"values":["s:PRIMARY","s:","n:0","b:1","d:2026-12-07","null:"]`, `"values":[]`, 1),
 		strings.Replace(presetJSON, `"sheet_name":"活动"`, `"sheet_name":"其他"`, 1),
 		strings.Replace(presetJSON, `"label":"Brand"`, `"label":""`, 1),
 		strings.Replace(presetJSON, `"column_headers":[{"sheet_name":"活动","column_index":0,"label":"Brand"}]`, `"column_headers":[]`, 1),
 		strings.Replace(presetJSON, `"label":"Brand"`, `"label":"Brand","token":"reject"`, 1),
-		strings.Replace(presetJSON, `"kind":"af-hco-review"`, `"kind":"af-hco-review","kind":"af-hco-review"`, 1),
+		strings.Replace(presetJSON, `"kind":"paired-review"`, `"kind":"paired-review","kind":"paired-review"`, 1),
 		strings.Replace(presetJSON, `"label":"Brand"`, `"label":"`+strings.Repeat("中", 257)+`"`, 1),
 		presetJSON + strings.Repeat(" ", workflowPresetMaxBytes),
 		string([]byte{0xff}),
 	}
 	for i, raw := range bad {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
-			if _, err := parseWorkflowTemplatePreset([]byte(raw), presetAF, "P4", presetApp); err == nil {
+			if _, err := parseWorkflowTemplatePreset([]byte(raw), presetPRIMARY, "P4", presetApp); err == nil {
 				t.Fatalf("bad preset accepted: %s", raw[:min(150, len(raw))])
 			}
 		})
 	}
-	for _, scope := range [][3]string{{"bape", "P4", presetApp}, {presetAF, "P1", presetApp}, {presetAF, "P4", "other"}} {
+	for _, scope := range [][3]string{{"export", "P4", presetApp}, {presetPRIMARY, "P1", presetApp}, {presetPRIMARY, "P4", "other"}} {
 		if _, err := parseWorkflowTemplatePreset([]byte(presetJSON), scope[0], scope[1], scope[2]); err == nil {
 			t.Fatal("wrong scope accepted")
 		}
@@ -111,7 +111,7 @@ func TestWorkflowPresetOriginalWrappedHeaders(t *testing.T) {
 			t.Fatal(err)
 		}
 		raw := strings.Replace(presetJSON, `"label":"Brand"`, `"label":`+string(encoded), 1)
-		preset, err := parseWorkflowTemplatePreset([]byte(raw), presetAF, "P4", presetApp)
+		preset, err := parseWorkflowTemplatePreset([]byte(raw), presetPRIMARY, "P4", presetApp)
 		if err != nil || preset == nil || preset.ColumnHeaders[0].Label != label {
 			t.Fatalf("original header was rejected or changed: %v", err)
 		}
@@ -119,7 +119,7 @@ func TestWorkflowPresetOriginalWrappedHeaders(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		readback, err := parseWorkflowTemplatePreset(serialized, presetAF, "P4", presetApp)
+		readback, err := parseWorkflowTemplatePreset(serialized, presetPRIMARY, "P4", presetApp)
 		if err != nil || readback.ColumnHeaders[0].Label != label {
 			t.Fatalf("header roundtrip changed: %v", err)
 		}
@@ -130,7 +130,7 @@ func TestWorkflowPresetOriginalWrappedHeaders(t *testing.T) {
 	for _, label := range []string{"\t\r\n", "商品\x00参考", "商品\x1b参考", "商品\x7f参考", "商品\u0085参考", strings.Repeat("中", 257)} {
 		encoded, _ := json.Marshal(label)
 		raw := strings.Replace(presetJSON, `"label":"Brand"`, `"label":`+string(encoded), 1)
-		if _, err := parseWorkflowTemplatePreset([]byte(raw), presetAF, "P4", presetApp); err == nil {
+		if _, err := parseWorkflowTemplatePreset([]byte(raw), presetPRIMARY, "P4", presetApp); err == nil {
 			t.Fatal("invalid header accepted")
 		}
 	}
@@ -146,7 +146,7 @@ func TestWorkflowPresetEmptyPriceFlagsRoundTrip(t *testing.T) {
 	}
 	seedPresetScope(t, a)
 	const path = "/me/workflow-templates"
-	for _, brand := range []string{presetAF, presetHCO} {
+	for _, brand := range []string{presetPRIMARY, presetPARTNER} {
 		body := presetBody()
 		body["brand_id"] = brand
 		preset := body["preset"].(map[string]any)
@@ -245,15 +245,15 @@ func runWorkflowPresetLifecycle(t *testing.T, a *App) {
 	changed := presetBody()
 	changed["preset"].(map[string]any)["parameters"].(map[string]any)["activity_id"] = "P456"
 	mgRequest(t, a, "POST", path, "user", "saved-original", changed, 409)
-	hco := presetBody()
-	hco["brand_id"] = presetHCO
-	mgRequest(t, a, "POST", path, "user", "hco-original", hco, 200)
+	partner := presetBody()
+	partner["brand_id"] = presetPARTNER
+	mgRequest(t, a, "POST", path, "user", "partner-original", partner, 200)
 	listed := mgRequest(t, a, "GET", path, "user", "", nil, 200)
 	if len(listed["items"].([]any)) != 3 {
 		t.Fatal(listed)
 	}
 	// New preset use requires upload too; old no-preset semantics stay intact.
-	if err := a.DB.Model(&Grant{}).Where("id=?", "user"+presetAF).Update("actions", `["view","execute"]`).Error; err != nil {
+	if err := a.DB.Model(&Grant{}).Where("id=?", "user"+presetPRIMARY).Update("actions", `["view","execute"]`).Error; err != nil {
 		t.Fatal(err)
 	}
 	found := mgRequest(t, a, "GET", lookup+"saved-original", "user", "", nil, 200)
@@ -280,7 +280,7 @@ func runWorkflowPresetLifecycle(t *testing.T, a *App) {
 		t.Fatal(got)
 	}
 	// Current view revocation denies exact read; it never returns the stored POST response.
-	if err := a.DB.Model(&Grant{}).Where("id=?", "user"+presetAF).Update("status", "REVOKED").Error; err != nil {
+	if err := a.DB.Model(&Grant{}).Where("id=?", "user"+presetPRIMARY).Update("status", "REVOKED").Error; err != nil {
 		t.Fatal(err)
 	}
 	mgRequest(t, a, "GET", lookup+"saved-original", "user", "", nil, 403)
@@ -310,15 +310,15 @@ func TestWorkflowPresetMigrationRejectsPartial(t *testing.T) {
 }
 
 func TestWorkflowPresetActualPostgresUpgrade(t *testing.T) {
-	if os.Getenv("OPS_AF_HCO_TEMPLATE_PG") != "1" {
+	if os.Getenv("OPS_PRIMARY_PARTNER_TEMPLATE_PG") != "1" {
 		t.Skip("explicit local synthetic PostgreSQL opt-in required")
 	}
-	raw := os.Getenv("OPS_AF_HCO_TEMPLATE_PG_URL")
+	raw := os.Getenv("OPS_PRIMARY_PARTNER_TEMPLATE_PG_URL")
 	u, err := url.Parse(raw)
-	if err != nil || u == nil || u.Scheme != "postgres" || u.RawQuery != "" || u.Fragment != "" || u.User == nil || u.User.Username() != "af_hco_fixture" {
+	if err != nil || u == nil || u.Scheme != "postgres" || u.RawQuery != "" || u.Fragment != "" || u.User == nil || u.User.Username() != "primary_partner_fixture" {
 		t.Fatal("unsafe fixture URL")
 	}
-	if ip := net.ParseIP(u.Hostname()); ip == nil || !ip.IsLoopback() || u.Port() != "54392" || u.Path != "/ops_core_test_af_hco" {
+	if ip := net.ParseIP(u.Hostname()); ip == nil || !ip.IsLoopback() || u.Port() != "54392" || u.Path != "/ops_core_test_primary_partner" {
 		t.Fatal("not the owned loopback fixture")
 	}
 	if _, set := u.User.Password(); set {
@@ -339,7 +339,7 @@ func TestWorkflowPresetActualPostgresUpgrade(t *testing.T) {
 	if err := base.Raw("SELECT current_database() AS database, current_setting('server_version') AS version, current_user AS user, (SELECT count(*) FROM information_schema.tables WHERE table_schema='public') AS tables").Scan(&identity).Error; err != nil {
 		t.Fatal(err)
 	}
-	if identity.Database != "ops_core_test_af_hco" || identity.User != "af_hco_fixture" || !strings.HasPrefix(identity.Version, "16.15") || identity.Tables != 0 {
+	if identity.Database != "ops_core_test_primary_partner" || identity.User != "primary_partner_fixture" || !strings.HasPrefix(identity.Version, "16.15") || identity.Tables != 0 {
 		t.Fatal("fixture identity/empty-public mismatch", identity)
 	}
 	schema := "ops_template_" + strings.ReplaceAll(newID(), "-", "")
@@ -425,7 +425,7 @@ func TestWorkflowPresetUnknownJSONDoesNotCreate(t *testing.T) {
 	_ = MigrateWorkflowTemplates(a.DB)
 	_ = MigrateWorkflowTemplatePresets(a.DB)
 	seedPresetScope(t, a)
-	raw := `{"brand_id":"` + presetAF + `","application_id":"` + presetApp + `","name":"x","preset":` + strings.Replace(presetJSON, `"schema_version":1`, `"schema_version":1,"file_id":"forbidden"`, 1) + `}`
+	raw := `{"brand_id":"` + presetPRIMARY + `","application_id":"` + presetApp + `","name":"x","preset":` + strings.Replace(presetJSON, `"schema_version":1`, `"schema_version":1,"file_id":"forbidden"`, 1) + `}`
 	r := httptest.NewRequest("POST", "/api/core/v1/me/workflow-templates", bytes.NewBufferString(raw))
 	r.Header.Set("X-Synthetic-Identity", "user")
 	r.Header.Set("Idempotency-Key", "bad-preset")
@@ -504,7 +504,7 @@ func TestWorkflowPresetMigrationPreservesOldModelInserts(t *testing.T) {
 }
 
 func TestWorkflowPresetOldBinaryRejects0026(t *testing.T) {
-	exe := os.Getenv("OPS_AF_HCO_OLD_CORE_EXE")
+	exe := os.Getenv("OPS_PRIMARY_PARTNER_OLD_CORE_EXE")
 	if exe == "" {
 		t.Skip("explicit fixed 0be old local binary required")
 	}

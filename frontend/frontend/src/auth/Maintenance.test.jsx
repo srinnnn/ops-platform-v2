@@ -215,38 +215,37 @@ it.each(['账号不匹配','复核期间换号','临时故障'])('恢复时拒�
   }
 });
 
-it.each(['历史','复查','切换标签页后的复查'])('员工版本未变、授权已过期时，恢复后重新读取%s，丢弃原结果', async kind => {
-  const brand = 'e4df136a99874a164cf5910e8f8921c9';
+it.each(['历史记录','旧链接跳转的执行记录','切换标签页后的执行记录'])('员工版本未变、授权已过期时，恢复后重新读取%s，丢弃原结果', async kind => {
+  const brand = 'sample-one';
   const actor = {...employee,employee_id:'employee-fixture'};
-  const review = kind!=='历史';
+  const legacyLink = kind!=='历史记录';
   let secondCheck,meReads=0;
   let denied = false, reads = 0;
   vi.stubGlobal('fetch',vi.fn(async url=>{
     if(url.endsWith('/me')){
-      if(denied && kind==='切换标签页后的复查' && ++meReads===2) return new Promise(resolve=>{secondCheck=resolve;});
+      if(denied && kind==='切换标签页后的执行记录' && ++meReads===2) return new Promise(resolve=>{secondCheck=resolve;});
       return json(actor);
     }
     if(url.endsWith('/trigger'))return unavailable();
     if(url.endsWith('/brands'))return json({items:[{brand_id:brand,name:'合成品牌',status:'ACTIVE'}],next_cursor:null});
     if(url.includes('/me/permissions'))return json({employee_id:actor.employee_id,brand_id:brand,permissions:[],authorization_revision:1});
-    if(url.includes(review?'/me/review-collections/':'/me/platform-tasks')){
+    if(url.includes('/me/platform-tasks')){
       ++reads;
       if(denied)return json({error:{code:'PERMISSION_DENIED'}},403);
-      const row={task_id:'review-fixture',brand_id:brand,application_id:'p4-anf-hco-review',module_id:'P4'};
-      return review ? json({...row,employee_id:actor.employee_id,revision:2,state:'COMPLETED',review_outcome:'FAIL',
-        collection:{source_state:'NOT_CONNECTED',state:'UNKNOWN'}})
-        : json({source:'core_executions',items:[{...row,execution_id:'dispatch-one',state:'FAILED',created_at:'2026-12-02T16:00:00Z'}],next_cursor:''});
+      const row={task_id:'task-fixture',brand_id:brand,application_id:'report',module_id:'P4'};
+      return json({source:'core_executions',items:[{...row,execution_id:'dispatch-one',state:'FAILED',created_at:'2026-12-02T16:00:00Z'}],next_cursor:''});
     }
     return json({items:[],next_cursor:null});
   }));
-  window.history.replaceState({},'',review?'/workspace/review-result?brand_id='+brand+'&task_id=review-fixture':'/workspace/history');
+  window.history.replaceState({},'',legacyLink?'/workspace/review-result?brand_id='+brand+'&task_id=legacy-task':'/workspace/history');
   render(<App/>);
-  const previous=review ? await screen.findByRole('region',{name:'复查采集详情'}) : await screen.findByText('review-fixture');
+  const previous=await screen.findByText('task-fixture');
+  expect(location.pathname+location.search).toBe('/workspace/history');
   await act(async()=>{await expect(coreRequest('/trigger')).rejects.toMatchObject({status:503});});
   denied=true;
   const before=reads;
   await act(async()=>check());
-  if(kind==='切换标签页后的复查'){
+  if(kind==='切换标签页后的执行记录'){
     expect(secondCheck).toBeTypeOf('function');
     const hidden=vi.spyOn(document,'hidden','get');
     try {
@@ -264,5 +263,7 @@ it.each(['历史','复查','切换标签页后的复查'])('员工版本未变�
   await waitFor(()=>expect(reads).toBeGreaterThan(before));
   expect(previous.isConnected).toBe(false);
   expect(dialog()).toBeNull();
-  await screen.findByText(review?/无法查看这笔复查/:/当前账号无权查看此范围的派发记录/);
+  await screen.findByText(/当前账号无权查看此范围的派发记录/);
+  expect(screen.queryByText('task-fixture')).toBeNull();
+  expect(fetch.mock.calls.some(([url])=>url.includes('/me/review-collections/'))).toBe(false);
 });

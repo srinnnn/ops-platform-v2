@@ -1,4 +1,4 @@
-# Isolated Core acceptance image. The Bee release uses Dockerfile.
+# Isolated Core acceptance image. The Bee release uses Dockerfile.base.
 ARG RUNTIME_IMAGE=busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
 FROM ${RUNTIME_IMAGE}
 ARG CORE_SOURCE_SHA

@@ -13,16 +13,13 @@ import secrets
 import sqlite3
 
 EMPLOYEE = "system-fixture-employee"
-BIORE = "f394db42f21dc0b14546113c6bad3224"
-BAPE = "b3fcfcc319ba669fae2a92780cc62601"
 
-# Existing application IDs and the two compiled-in Bioré workspace identifiers
-# are protocol inputs. Employee, permissions, secrets and all stored data are synthetic.
+# P1 checks Core permissions and task isolation with a synthetic read-only application.
 SCOPES = {
-    "P1": (BIORE, "p1-biore-daily-report", ("view", "execute", "dictionary.read", "file.upload", "file.download")),
+    "P1": ("p1-local-fixture-brand", "p1-local-fixture-app", ("view",)),
     "P2": ("p2-local-fixture-brand", "p2-local-fixture-app", ("view", "workbench.post")),
-    "P3": (BAPE, "p3-bape-price-adjustment", ("view",)),
-    "P4": (BIORE, "p4-biore-review", ("view", "execute", "file.upload", "file.download")),
+    "P3": ("p3-local-fixture-brand", "p3-local-fixture-app", ("view",)),
+    "P4": ("p4-local-fixture-brand", "p4-local-fixture-app", ("view", "execute", "file.upload", "file.download")),
 }
 
 
@@ -39,9 +36,19 @@ def json_file(path, value):
     private_write(path, json.dumps(value, ensure_ascii=False, indent=2))
 
 
+# Fixed fixture registration only. No store or credential is inferred from a request.
+REVIEW_PROFILES = json.dumps([{
+    "Role": "legacy", "BrandID": "7" * 32, "ApplicationID": "p4-legacy-review",
+    "ShopID": "legacy-shop", "Label": "Legacy", "VerifierRef": "fixture-p4-workspace",
+    "Environment": "OPS_CORE_TASK_WORKSPACE_LEGACY_SECRET_SHA256", "Code": "LEGACY",
+}], separators=(",", ":"))
+
+
 def env_file(path, values):
     # Docker --env-file gets literal one-line ASCII values only.
-    if any(not re.fullmatch(r"[A-Za-z0-9_./:=+-]+", value) for value in values.values()):
+    if any(not re.fullmatch(r"[A-Za-z0-9_./:=+-]+", value)
+           and (key, value) != ("OPS_CORE_REVIEW_PROFILES", REVIEW_PROFILES)
+           for key, value in values.items()):
         raise ValueError("unsafe fixture environment value")
     private_write(path, "\n".join(f"{key}={value}" for key, value in values.items()))
 
@@ -59,14 +66,15 @@ def prepare(args, root):
         raise ValueError("Functions environment must stay in the fixture parent")
     root.mkdir(mode=0o700)
     (root / "storage").mkdir(mode=0o700)
-    workload, p1, p4 = (secrets.token_urlsafe(32) for _ in range(3))
+    workload, p4 = (secrets.token_urlsafe(32) for _ in range(2))
+    if workload == p4:
+        raise ValueError("fixture requires independent synthetic workload credentials")
     refs = {
         "fixture-ha-sign": "OPS_CORE_SIGNING_KEY_V1",
         "fixture-ha-encrypt": "OPS_CORE_ENCRYPTION_KEY_V1",
         "fixture-shared-sign": "OPS_CORE_SHARED_TASK_KEY_V1",
         "fixture-workload": "OPS_CORE_BUSINESS_WORKLOAD_SECRET_SHA256",
-        "fixture-p1-workspace": "OPS_CORE_TASK_WORKSPACE_BIORE_P1_SECRET_SHA256",
-        "fixture-p4-workspace": "OPS_CORE_P4_BIORE_WORKSPACE_SECRET_SHA256",
+        "fixture-p4-workspace": "OPS_CORE_P4_LEGACY_WORKSPACE_SECRET_SHA256",
     }
     db_path = runtime.rstrip("/\\") + "/core.sqlite3"
     storage = runtime.rstrip("/\\") + "/storage"
@@ -97,31 +105,22 @@ def prepare(args, root):
             "verifier_ref": "fixture-workload",
             "signing_key_ref": "fixture-shared-sign",
             "workspace_verifier_ref": "fixture-p4-workspace",
-            "workspace_scopes": [{
-                "module_id": "P1",
-                "application_id": SCOPES["P1"][1],
-                "brand_id": BIORE,
-                "verifier_ref": "fixture-p1-workspace",
-            }],
         },
     }
     json_file(root / "core.json", config)
     env_file(root / "core.env", {
+        "OPS_CORE_REVIEW_PROFILES": REVIEW_PROFILES,
         refs["fixture-ha-sign"]: b64encode(secrets.token_bytes(32)).decode("ascii"),
         refs["fixture-ha-encrypt"]: b64encode(secrets.token_bytes(32)).decode("ascii"),
         refs["fixture-shared-sign"]: b64encode(secrets.token_bytes(32)).decode("ascii"),
         refs["fixture-workload"]: hash_text(workload),
-        refs["fixture-p1-workspace"]: hash_text(p1),
         refs["fixture-p4-workspace"]: hash_text(p4),
     })
     if functions_file is not None:
         env_file(functions_file.resolve(), {
             "OPS_INTEGRATION_PUBLIC_ORIGIN": args.public_origin,
             "OPS_INTEGRATION_CORE_ORIGIN": "http://127.0.0.1:8000",
-            "OPS_INTEGRATION_BIORE_BRAND_ID": BIORE,
-            "OPS_P1_BIORE_WORKSPACE_SECRET": p1,
-            "OPS_P4_BIORE_WORKSPACE_SECRET": p4,
-            "OPS_BUSINESS_CORE_WORKLOAD_SECRET": workload,
+            "OPS_INTEGRATION_P4_BRAND_ID": SCOPES["P4"][0],
             "P2_CORE_BRAND_CODE": "FIXTURE",
             "P2_CORE_BRAND_ID": SCOPES["P2"][0],
             "P2_CORE_APPLICATION_ID": SCOPES["P2"][1],
@@ -163,8 +162,9 @@ def seed(root):
         if db.execute("SELECT COUNT(*) FROM employees").fetchone() != (0,):
             raise ValueError("unexpected employee data in fresh fixture")
         migrations = {row[0] for row in db.execute("SELECT version FROM schema_migrations")}
-        if not {"0008_audit_dashboard", "0010_service_task_bindings", "0011_service_task_workspaces"} <= migrations:
-            raise ValueError("fixture workspace migrations are incomplete")
+        if not {"0001_core_go", "0008_audit_dashboard", "0010_service_task_bindings", "0011_service_task_workspaces",
+                "0016_grant_validity_start", "0017_brand_membership_confirmation"} <= migrations:
+            raise ValueError("fixture migrations are incomplete")
         if db.execute("SELECT COUNT(*) FROM ha_contracts WHERE id = 'core' AND source_version = ?",
                       (ha["source_version"],)).fetchone() != (1,):
             raise ValueError("fixture HA enrollment not registered")
@@ -174,18 +174,28 @@ def seed(root):
             db.execute("INSERT INTO brands(id, name, status, epoch, revision, aliases, verification_status) "
                        "VALUES (?, ?, 'ACTIVE', 1, 1, '[]', 'OWNER_CONFIRMED')",
                        (brand_id, "Synthetic " + brand_id))
-            db.execute("INSERT INTO brand_memberships(employee_id, brand_id, epoch, active, revision) "
-                       "VALUES (?, ?, 1, 1, 1)", (EMPLOYEE, brand_id))
+            db.execute("INSERT INTO brand_memberships(employee_id, brand_id, epoch, active, confirmed, revision) "
+                       "VALUES (?, ?, 1, 1, 1, 1)", (EMPLOYEE, brand_id))
+        starts_at = (now - timedelta(minutes=1)).isoformat()
         for module, (brand_id, app, actions) in SCOPES.items():
             db.execute("INSERT INTO applications(id, module_id, name, actions, active, revision) "
                        "VALUES (?, ?, ?, ?, 1, 1)", (app, module, "Synthetic " + module, json.dumps(actions)))
             db.execute("INSERT INTO brand_applications(brand_id, application_id, active, revision) "
                        "VALUES (?, ?, 1, 1)", (brand_id, app))
-            db.execute("INSERT INTO module_memberships(employee_id, brand_id, module_id, epoch, active, revision) "
-                       "VALUES (?, ?, ?, 1, 1, 1)", (EMPLOYEE, brand_id, module))
+            db.execute("INSERT INTO module_memberships(employee_id, brand_id, module_id, epoch, active, confirmed, revision) "
+                       "VALUES (?, ?, ?, 1, 1, 1, 1)", (EMPLOYEE, brand_id, module))
             db.execute("INSERT INTO grants(id, employee_id, brand_id, epoch, module_id, application_id, actions, "
-                       "status, reason, granted_by, revision) VALUES (?, ?, ?, 1, ?, ?, ?, 'ACTIVE', 'synthetic system fixture', 'fixture', 1)",
-                       ("fixture-" + module, EMPLOYEE, brand_id, module, app, json.dumps(actions)))
+                       "starts_at, status, reason, granted_by, revision) "
+                       "VALUES (?, ?, ?, 1, ?, ?, ?, ?, 'ACTIVE', 'synthetic system fixture', 'fixture', 1)",
+                       ("fixture-" + module, EMPLOYEE, brand_id, module, app, json.dumps(actions), starts_at))
+        # Terminal rows exercise platform filtering without making any work dispatchable.
+        for module, source in (("P1", "ops-p1-data"), ("P2", "ops-p2-image")):
+            brand_id, app, _ = SCOPES[module]
+            envelope = json.dumps({"task_id": "fixture-task-" + module, "application_id": app})
+            db.execute("INSERT INTO executions(id, employee_id, source_application, brand_id, envelope, state, "
+                       "revision, created_at, expires_at) VALUES (?, ?, ?, ?, ?, 'CANCELLED', 1, ?, ?)",
+                       ("fixture-execution-" + module, EMPLOYEE, source, brand_id, envelope,
+                        now.isoformat(), (now + timedelta(minutes=1)).isoformat()))
         cookie, csrf = insert_session(db, EMPLOYEE, now + timedelta(hours=1))
         expired, _ = insert_session(db, EMPLOYEE, now - timedelta(hours=1))
 

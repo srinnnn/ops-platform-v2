@@ -13,14 +13,14 @@ func managementReviewFact(t *testing.T, a *App, brand, task, outcome, executionS
 	t.Helper()
 	row := reviewCollectionRow(t, a, brand, task, "user")
 	ex := Execution{ID: "ex-" + task, EmployeeID: "user", BrandID: brand, SourceApplication: "ops-p4-review", Kind: "EMPLOYEE_AGENT",
-		State: executionState, CreatedAt: created, Envelope: map[string]any{"task_id": task, "application_id": anfHcoToolkitApp}}
+		State: executionState, CreatedAt: created, Envelope: map[string]any{"task_id": task, "application_id": "p4-paired-review"}}
 	if err := a.DB.Create(&ex).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := a.DB.Model(&serviceTaskBinding{}).Where("task_id = ?", task).Update("execution_id", ex.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	summary := map[string]any{"task_id": task, "employee_id": "user", "brand_id": brand, "application_id": anfHcoToolkitApp,
+	summary := map[string]any{"task_id": task, "employee_id": "user", "brand_id": brand, "application_id": "p4-paired-review",
 		"state": "QUEUED", "review_outcome": "UNKNOWN", "raw_token": "must-stay-private"}
 	if outcome != "" {
 		collection := collectionSchemaValue(t, collectionSchemaFixture)
@@ -29,9 +29,9 @@ func managementReviewFact(t *testing.T, a *App, brand, task, outcome, executionS
 		collection["products"] = map[string]any{"records": 350, "total": 350, "pages": 2, "complete": true}
 		collection["activities"] = map[string]any{"records": 0, "total": 0, "details_read": 0, "details_total": 0, "complete": true}
 		summary["collection"], summary["state"], summary["review_outcome"] = collection, "COMPLETED", outcome
-		name := "af_hco_review_result_v1.json"
+		name := "public_review_result_v1.json"
 		if outcome == "PASS" {
-			name = "af_hco_review_result_pass_v1.json"
+			name = "public_review_result_pass_v1.json"
 		}
 		summary["review_result"] = resultFixtureFile(t, name)
 	}
@@ -47,7 +47,7 @@ func nativeReviewQuery(day, brand, basis string) string {
 	q := url.Values{"from": {day}, "to": {day}, "date_basis": {basis}}
 	if brand != "" {
 		q.Set("brand_id", brand)
-		q.Set("application_id", anfHcoToolkitApp)
+		q.Set("application_id", "p4-paired-review")
 	}
 	return q.Encode()
 }
@@ -56,11 +56,11 @@ func TestNativeReviewManagementIncludesInterruptedUnknownAndMatchesList(t *testi
 	a := reviewCollectionFixture(t)
 	created := now().Add(-5 * time.Minute)
 	finished := created.Add(time.Minute)
-	managementReviewFact(t, a, hcoToolkitBrand, "passed", "PASS", "EXECUTION_COMPLETED", created, finished)
-	managementReviewFact(t, a, hcoToolkitBrand, "mismatch", "FAIL", "EXECUTION_COMPLETED", created, finished)
-	managementReviewFact(t, a, hcoToolkitBrand, "interrupted", "", "OUTCOME_UNKNOWN", created, time.Time{})
+	managementReviewFact(t, a, "22222222222222222222222222222222", "passed", "PASS", "EXECUTION_COMPLETED", created, finished)
+	managementReviewFact(t, a, "22222222222222222222222222222222", "mismatch", "FAIL", "EXECUTION_COMPLETED", created, finished)
+	managementReviewFact(t, a, "22222222222222222222222222222222", "interrupted", "", "OUTCOME_UNKNOWN", created, time.Time{})
 	day := created.In(auditShanghai).Format(time.DateOnly)
-	query := nativeReviewQuery(day, hcoToolkitBrand, "task_created")
+	query := nativeReviewQuery(day, "22222222222222222222222222222222", "task_created")
 	result := mgRequest(t, a, "GET", "/admin/business-outcomes?"+query, "admin", "", nil, 200)
 	counts := result["totals"].(map[string]any)
 	for key, want := range map[string]float64{"total": 3, "completed": 1, "failed": 1, "unknown": 1, "pending": 0, "confirmed_terminal_count": 2} {
@@ -100,7 +100,7 @@ func TestNativeReviewManagementIncludesInterruptedUnknownAndMatchesList(t *testi
 	}
 	// Date basis changes filtering, never the current state of the same task.
 	for _, basis := range []string{"", "task_created", "business_completed"} {
-		path := reviewCollectionPath(true, hcoToolkitBrand, "interrupted")
+		path := reviewCollectionPath(true, "22222222222222222222222222222222", "interrupted")
 		if basis != "" {
 			path += "&date_basis=" + basis
 		}
@@ -109,7 +109,7 @@ func TestNativeReviewManagementIncludesInterruptedUnknownAndMatchesList(t *testi
 			t.Fatal(item)
 		}
 	}
-	trendQuery := nativeReviewQuery(day, hcoToolkitBrand, "business_completed")
+	trendQuery := nativeReviewQuery(day, "22222222222222222222222222222222", "business_completed")
 	trend := mgRequest(t, a, "GET", "/admin/business-outcome-trend?"+trendQuery, "admin", "", nil, 200)
 	if trend["coverage"].(map[string]any)["state"] != "PARTIAL" || mrItems(t, trend)[0]["unknown"] != float64(0) {
 		t.Fatal("未完成时间不能猜成今天", trend)
@@ -121,8 +121,8 @@ func TestNativeReviewManagementIncludesInterruptedUnknownAndMatchesList(t *testi
 func TestNativeReviewManagementCoverageIsolationAndNoViewDoubleCount(t *testing.T) {
 	a := reviewCollectionFixture(t)
 	at := now().Add(-time.Hour)
-	managementReviewFact(t, a, anfToolkitBrand, "anf", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
-	managementReviewFact(t, a, hcoToolkitBrand, "hco", "FAIL", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
+	managementReviewFact(t, a, "11111111111111111111111111111111", "primary", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
+	managementReviewFact(t, a, "22222222222222222222222222222222", "partner", "FAIL", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
 	day := at.In(auditShanghai).Format(time.DateOnly)
 	// SQLite has no production views. Native requests must never touch them.
 	a.Config.BusinessOutcomesView, a.Config.BusinessOutcomeTrendView, a.Config.BusinessExceptionsView = true, true, true
@@ -137,7 +137,7 @@ func TestNativeReviewManagementCoverageIsolationAndNoViewDoubleCount(t *testing.
 			t.Fatal(domain)
 		}
 	}
-	for _, suffix := range []string{"&brand_id=other&application_id=" + anfHcoToolkitApp, "&application_id=other"} {
+	for _, suffix := range []string{"&brand_id=other&application_id=" + "p4-paired-review", "&application_id=other"} {
 		out := mgRequest(t, a, "GET", "/admin/business-outcomes?"+query+suffix, "admin", "", nil, 200)
 		if c := out["totals"].(map[string]any); c["state"] != "NOT_CONNECTED" || c["total"] != nil {
 			t.Fatal(out)
@@ -156,9 +156,9 @@ func TestNativeReviewManagementCompletionDayTimingAndDrilldown(t *testing.T) {
 	today := now().In(auditShanghai)
 	finish := time.Date(today.Year(), today.Month(), today.Day(), 0, 1, 0, 0, auditShanghai)
 	created := finish.Add(-2 * time.Minute)
-	managementReviewFact(t, a, anfToolkitBrand, "cross-midnight", "PASS", "EXECUTION_COMPLETED", created, finish)
+	managementReviewFact(t, a, "11111111111111111111111111111111", "cross-midnight", "PASS", "EXECUTION_COMPLETED", created, finish)
 	day := finish.Format(time.DateOnly)
-	completedQuery := nativeReviewQuery(day, anfToolkitBrand, "business_completed")
+	completedQuery := nativeReviewQuery(day, "11111111111111111111111111111111", "business_completed")
 	trend := mgRequest(t, a, "GET", "/admin/business-outcome-trend?"+completedQuery, "admin", "", nil, 200)
 	if row := mrItems(t, trend)[0]; row["completed"] != float64(1) || row["state"] != "AVAILABLE" || trend["date_basis"] != "business_completed" {
 		t.Fatal(trend)
@@ -167,12 +167,12 @@ func TestNativeReviewManagementCompletionDayTimingAndDrilldown(t *testing.T) {
 	if len(mrItems(t, list)) != 1 {
 		t.Fatal(list)
 	}
-	createdQuery := nativeReviewQuery(day, anfToolkitBrand, "task_created")
+	createdQuery := nativeReviewQuery(day, "11111111111111111111111111111111", "task_created")
 	out := mgRequest(t, a, "GET", "/admin/business-outcomes?"+createdQuery, "admin", "", nil, 200)
 	if out["totals"].(map[string]any)["total"] != float64(0) {
 		t.Fatal(out)
 	}
-	timing := mgRequest(t, a, "GET", "/admin/execution-timing?"+nativeReviewQuery(created.In(auditShanghai).Format(time.DateOnly), anfToolkitBrand, "task_created"), "admin", "", nil, 200)
+	timing := mgRequest(t, a, "GET", "/admin/execution-timing?"+nativeReviewQuery(created.In(auditShanghai).Format(time.DateOnly), "11111111111111111111111111111111", "task_created"), "admin", "", nil, 200)
 	if timing["execution_count"] != float64(1) || timing["execution_avg_ms"] != float64(33000) || timing["execution_total_ms"] != float64(33000) || timing["delivery_avg_ms"] != nil || timing["human_effort"].(map[string]any)["state"] != "NOT_CONNECTED" {
 		t.Fatal(timing)
 	}
@@ -184,17 +184,17 @@ func TestNativeReviewManagementCompletionDayTimingAndDrilldown(t *testing.T) {
 func TestNativeReviewManagementExcludesSyntheticAndUntrustedBindings(t *testing.T) {
 	a := reviewCollectionFixture(t)
 	at := now().Add(-time.Hour)
-	managementReviewFact(t, a, anfToolkitBrand, "real", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
-	managementReviewFact(t, a, anfToolkitBrand, "synthetic", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
-	managementReviewFact(t, a, anfToolkitBrand, "revoked", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
-	managementReviewFact(t, a, anfToolkitBrand, "forged", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
+	managementReviewFact(t, a, "11111111111111111111111111111111", "real", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
+	managementReviewFact(t, a, "11111111111111111111111111111111", "synthetic", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
+	managementReviewFact(t, a, "11111111111111111111111111111111", "revoked", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
+	managementReviewFact(t, a, "11111111111111111111111111111111", "forged", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
 	if err := a.DB.Model(&serviceTaskBinding{}).Where("task_id = ?", "revoked").Update("revoked", true).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := a.DB.Model(&serviceTaskBinding{}).Where("task_id = ?", "forged").Update("employee_id", "admin").Error; err != nil {
 		t.Fatal(err)
 	}
-	grant := reviewSessionGrant{EmployeeID: "user", BrandID: anfToolkitBrand, ApplicationID: anfHcoToolkitApp, TaskID: "synthetic", ExecutionID: "ex-synthetic"}
+	grant := reviewSessionGrant{EmployeeID: "user", BrandID: "11111111111111111111111111111111", ApplicationID: "p4-paired-review", TaskID: "synthetic", ExecutionID: "ex-synthetic"}
 	proof := reviewSourceReceipt{Version: 1, EmployeeID: grant.EmployeeID, BrandID: grant.BrandID,
 		ApplicationID: grant.ApplicationID, TaskID: grant.TaskID, ExecutionID: grant.ExecutionID,
 		ResourceID: grant.ResourceID, Mode: reviewAcceptanceMode, DatasetID: reviewAcceptanceDataset, StandardSHA256: strings.Repeat("a", 64)}
@@ -202,7 +202,7 @@ func TestNativeReviewManagementExcludesSyntheticAndUntrustedBindings(t *testing.
 	if err := a.DB.Create(&IdempotencyRecord{KeyHash: reviewSourceKeyFor(reviewSourceApprovalScope, grant.ExecutionID), RequestHash: digest(proof), Response: string(encoded)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	query := nativeReviewQuery(at.In(auditShanghai).Format(time.DateOnly), anfToolkitBrand, "task_created")
+	query := nativeReviewQuery(at.In(auditShanghai).Format(time.DateOnly), "11111111111111111111111111111111", "task_created")
 	out := mgRequest(t, a, "GET", "/admin/business-outcomes?"+query, "admin", "", nil, 200)
 	if out["totals"].(map[string]any)["total"] != float64(1) {
 		t.Fatal(out)
@@ -216,9 +216,9 @@ func TestNativeReviewManagementScansBeyondOnePageAndBindsDateBasis(t *testing.T)
 	a := reviewCollectionFixture(t)
 	at := now().Add(-time.Hour)
 	for index := range 130 {
-		managementReviewFact(t, a, hcoToolkitBrand, fmt.Sprintf("task-%03d", index), "", "OUTCOME_UNKNOWN", at, time.Time{})
+		managementReviewFact(t, a, "22222222222222222222222222222222", fmt.Sprintf("task-%03d", index), "", "OUTCOME_UNKNOWN", at, time.Time{})
 	}
-	query := nativeReviewQuery(at.In(auditShanghai).Format(time.DateOnly), hcoToolkitBrand, "task_created")
+	query := nativeReviewQuery(at.In(auditShanghai).Format(time.DateOnly), "22222222222222222222222222222222", "task_created")
 	out := mgRequest(t, a, "GET", "/admin/business-outcomes?"+query, "admin", "", nil, 200)
 	if counts := out["totals"].(map[string]any); counts["total"] != float64(130) || counts["unknown"] != float64(130) || counts["pending"] != float64(0) {
 		t.Fatal(out)
@@ -237,13 +237,13 @@ func TestNativeReviewManagementScansBeyondOnePageAndBindsDateBasis(t *testing.T)
 func TestNativeReviewManagementAllTimeAndDamagedResultsStayHonest(t *testing.T) {
 	a := reviewCollectionFixture(t)
 	at := now().AddDate(0, 0, -120)
-	managementReviewFact(t, a, anfToolkitBrand, "old-pass", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
-	broken := managementReviewFact(t, a, anfToolkitBrand, "broken", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
+	managementReviewFact(t, a, "11111111111111111111111111111111", "old-pass", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
+	broken := managementReviewFact(t, a, "11111111111111111111111111111111", "broken", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
 	if err := a.DB.Model(&serviceTaskWorkspace{}).Where("task_key = ?", broken.TaskKey).Update("summary", "{}").Error; err != nil {
 		t.Fatal(err)
 	}
 	to := now().In(auditShanghai).Format(time.DateOnly)
-	query := "to=" + to + "&brand_id=" + anfToolkitBrand + "&application_id=" + anfHcoToolkitApp + "&date_basis=task_created"
+	query := "to=" + to + "&brand_id=" + "11111111111111111111111111111111" + "&application_id=" + "p4-paired-review" + "&date_basis=task_created"
 	timing := mgRequest(t, a, "GET", "/admin/execution-timing?"+query, "admin", "", nil, 200)
 	if timing["from"] != "" || timing["execution_count"] != float64(1) || timing["execution_avg_ms"] != float64(33000) {
 		t.Fatal(timing)
@@ -259,7 +259,7 @@ func TestNativeReviewManagementAllTimeAndDamagedResultsStayHonest(t *testing.T) 
 	}
 	// A complete business report and a measured machine interval are independent:
 	// a future timestamp must never become an apparently fast valid sample.
-	managementReviewFact(t, a, anfToolkitBrand, "future-clock", "PASS", "EXECUTION_COMPLETED", at, now().Add(time.Hour))
+	managementReviewFact(t, a, "11111111111111111111111111111111", "future-clock", "PASS", "EXECUTION_COMPLETED", at, now().Add(time.Hour))
 	timing = mgRequest(t, a, "GET", "/admin/execution-timing?"+query, "admin", "", nil, 200)
 	if timing["execution_count"] != float64(1) || timing["execution_avg_ms"] != float64(33000) {
 		t.Fatal(timing)
@@ -286,8 +286,8 @@ func TestNativeReviewManagementCurrentLifecyclePendingAndTerminalUnknown(t *test
 		t.Run(state, func(t *testing.T) {
 			a := reviewCollectionFixture(t)
 			at := now().Add(-time.Hour)
-			managementReviewFact(t, a, anfToolkitBrand, "lifecycle", "", state, at, time.Time{})
-			query := nativeReviewQuery(at.In(auditShanghai).Format(time.DateOnly), anfToolkitBrand, "task_created")
+			managementReviewFact(t, a, "11111111111111111111111111111111", "lifecycle", "", state, at, time.Time{})
+			query := nativeReviewQuery(at.In(auditShanghai).Format(time.DateOnly), "11111111111111111111111111111111", "task_created")
 			out := mgRequest(t, a, "GET", "/admin/business-outcomes?"+query, "admin", "", nil, 200)
 			counts := out["totals"].(map[string]any)
 			pending, unknown := float64(1), float64(0)
@@ -306,8 +306,8 @@ func TestNativeReviewManagementCurrentLifecyclePendingAndTerminalUnknown(t *test
 	t.Run("complete-business-result-is-not-pending", func(t *testing.T) {
 		a := reviewCollectionFixture(t)
 		at := now().Add(-time.Hour)
-		managementReviewFact(t, a, anfToolkitBrand, "complete-result", "PASS", "UPLOAD_PENDING", at, at.Add(time.Minute))
-		query := nativeReviewQuery(at.In(auditShanghai).Format(time.DateOnly), anfToolkitBrand, "task_created")
+		managementReviewFact(t, a, "11111111111111111111111111111111", "complete-result", "PASS", "UPLOAD_PENDING", at, at.Add(time.Minute))
+		query := nativeReviewQuery(at.In(auditShanghai).Format(time.DateOnly), "11111111111111111111111111111111", "task_created")
 		out := mgRequest(t, a, "GET", "/admin/business-outcomes?"+query, "admin", "", nil, 200)
 		counts := out["totals"].(map[string]any)
 		if counts["completed"] != float64(1) || counts["pending"] != float64(0) || counts["unknown"] != float64(0) {
@@ -321,7 +321,7 @@ func TestNativeReviewManagementDamagedSummaryAllDetailBasesAndLegacyDate(t *test
 		t.Run(summary, func(t *testing.T) {
 			a := reviewCollectionFixture(t)
 			at := now().Add(-time.Hour)
-			row := managementReviewFact(t, a, anfToolkitBrand, "damaged-shape", "", "OUTCOME_UNKNOWN", at, time.Time{})
+			row := managementReviewFact(t, a, "11111111111111111111111111111111", "damaged-shape", "", "OUTCOME_UNKNOWN", at, time.Time{})
 			if err := a.DB.Model(&serviceTaskWorkspace{}).Where("task_key = ?", row.TaskKey).Update("summary", summary).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -331,7 +331,7 @@ func TestNativeReviewManagementDamagedSummaryAllDetailBasesAndLegacyDate(t *test
 					actor = "admin"
 				}
 				for _, basis := range []string{"", "task_created", "business_completed"} {
-					path := reviewCollectionPath(admin, anfToolkitBrand, row.TaskID)
+					path := reviewCollectionPath(admin, "11111111111111111111111111111111", row.TaskID)
 					if basis != "" {
 						path += "&date_basis=" + basis
 					}
@@ -342,7 +342,7 @@ func TestNativeReviewManagementDamagedSummaryAllDetailBasesAndLegacyDate(t *test
 				}
 			}
 			day := at.In(auditShanghai).Format(time.DateOnly)
-			legacy := reviewCollectionPath(true, anfToolkitBrand, "")
+			legacy := reviewCollectionPath(true, "11111111111111111111111111111111", "")
 			if items := mrItems(t, mgRequest(t, a, "GET", legacy, "admin", "", nil, 200)); len(items) != 1 {
 				t.Fatal(items)
 			}
@@ -361,10 +361,10 @@ func TestNativeReviewManagementDamagedSummaryAllDetailBasesAndLegacyDate(t *test
 func TestNativeReviewManagementExcludesExpiredLegacyAcceptanceWithoutReceipts(t *testing.T) {
 	a := reviewCollectionFixture(t)
 	at := now().Add(-time.Hour)
-	managementReviewFact(t, a, anfToolkitBrand, "legacy-acceptance", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
-	managementReviewFact(t, a, anfToolkitBrand, "actual-review", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
-	a.Config.ReviewAcceptanceTasks = []ReviewAcceptanceTask{{TaskID: "legacy-acceptance", ExecutionID: "ex-legacy-acceptance", EmployeeID: "user", BrandID: anfToolkitBrand, StandardSHA256: textHash("original"), ExpiresAt: at.Add(-time.Hour)}}
-	query := nativeReviewQuery(at.In(auditShanghai).Format(time.DateOnly), anfToolkitBrand, "task_created")
+	managementReviewFact(t, a, "11111111111111111111111111111111", "legacy-acceptance", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
+	managementReviewFact(t, a, "11111111111111111111111111111111", "actual-review", "PASS", "EXECUTION_COMPLETED", at, at.Add(time.Minute))
+	a.Config.ReviewAcceptanceTasks = []ReviewAcceptanceTask{{TaskID: "legacy-acceptance", ExecutionID: "ex-legacy-acceptance", EmployeeID: "user", BrandID: "11111111111111111111111111111111", StandardSHA256: textHash("original"), ExpiresAt: at.Add(-time.Hour)}}
+	query := nativeReviewQuery(at.In(auditShanghai).Format(time.DateOnly), "11111111111111111111111111111111", "task_created")
 	read := func() map[string]any {
 		return mgRequest(t, a, "GET", "/admin/business-outcomes?"+query, "admin", "", nil, 200)["totals"].(map[string]any)
 	}
@@ -385,7 +385,7 @@ func TestNativeReviewManagementExcludesExpiredLegacyAcceptanceWithoutReceipts(t 
 		case "employee":
 			a.Config.ReviewAcceptanceTasks[0].EmployeeID = "other"
 		case "brand":
-			a.Config.ReviewAcceptanceTasks[0].BrandID = hcoToolkitBrand
+			a.Config.ReviewAcceptanceTasks[0].BrandID = "22222222222222222222222222222222"
 		}
 		if counts := read(); counts["total"] != float64(2) {
 			t.Fatal(field, counts)

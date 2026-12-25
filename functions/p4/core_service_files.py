@@ -21,16 +21,6 @@ def configured_workload_secret(name, error_code):
     return secret
 
 
-def configured_service_transport(config):
-    origin = config.get("biore_archive_core_origin")
-    if origin is None:
-        return None
-    secret = configured_workload_secret(
-        "OPS_BUSINESS_CORE_WORKLOAD_SECRET", "CORE_WORKLOAD_SECRET_MISSING_OR_INVALID",
-    )
-    return CoreServiceFileTransport(origin, lambda: secret, local_synthetic=config["mode"] == "local_synthetic")
-
-
 class CoreServiceFileTransport:
     def __init__(self, origin, workload_bearer, *, local_synthetic=False, http_transport=None):
         parsed = urlsplit(origin)

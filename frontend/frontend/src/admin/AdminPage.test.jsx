@@ -188,7 +188,7 @@ describe('确认版管理区域', () => {
         render(<AdminPage section="audit" areaPresentation/>);
         const card=screen.getByText('UNKNOWN 操作').nextElementSibling;
         expect(await within(card).findByText('3')).toBeTruthy();
-        fireEvent.change(screen.getByLabelText('品牌编号'),{target:{value:'anf'}});
+        fireEvent.change(screen.getByLabelText('品牌编号'),{target:{value:'sample-one'}});
         fireEvent.submit(screen.getByLabelText('品牌编号').closest('form'));
         expect(await within(card).findByText('当前存量无法按品牌或应用归属')).toBeTruthy();
         expect(card.querySelector('strong').textContent).toBe('—');

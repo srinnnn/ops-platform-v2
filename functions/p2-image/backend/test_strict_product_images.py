@@ -35,7 +35,7 @@ class StrictImagesTests(unittest.TestCase):
                 'model_fingerprint':'test', 'dimension':'2', 'image_count':'1',
                 'image_dir_at_build':str(self.root), 'metric':'cosine_normalized'}.items())
             db.execute('INSERT INTO images VALUES (?,?,?,?,?)', ('A100.jpg', None, 'hash',
-                json.dumps({'product_id':'A100', 'product_model':'MODEL10', 'brand_code':'ANTA'}),
+                json.dumps({'product_id':'A100', 'product_model':'MODEL10', 'brand_code':'SAMPLE'}),
                 np.array([1,0], dtype=np.float32).tobytes()))
         self.handler = server.Handler.__new__(server.Handler)
         self.handler._json = Mock()

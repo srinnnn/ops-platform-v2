@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"reflect"
 	"sort"
 	"strings"
@@ -32,12 +33,43 @@ func brandText(s string) bool {
 	}
 	return true
 }
+
+// The deployment supplies triples of alias and both display names. Neither the
+// incoming brand nor existing search results can nominate a new member.
+var sharedNames = readSharedNames(os.Getenv("OPS_CORE_SHARED_NAMES"))
+
+func readSharedNames(raw string) map[string][]string {
+	var rows [][]string
+	if len(raw) > 32768 || json.Unmarshal([]byte(raw), &rows) != nil {
+		return nil
+	}
+	result := map[string][]string{}
+	for _, row := range rows {
+		if len(row) != 3 || !brandText(row[0]) || !brandText(row[1]) || !brandText(row[2]) {
+			return nil
+		}
+		key, first, second := brandKey(row[0]), brandKey(row[1]), brandKey(row[2])
+		if first == second || key == first || key == second || result[key] != nil {
+			return nil
+		}
+		result[key] = []string{first, second}
+	}
+	for _, members := range result {
+		if result[members[0]] != nil || result[members[1]] != nil {
+			return nil
+		}
+	}
+	return result
+}
+
 func combinationMembers(key string) []string {
-	switch key {
-	case "af&hco":
-		return []string{"abercrombie & fitch", "hollister"}
-	case "爱茉莉&coach":
-		return []string{"爱茉莉", "coach"}
+	if members := sharedNames[key]; members != nil {
+		return members
+	}
+	// Unregistered compact joint names cannot be claimed as an ordinary alias.
+	if left, right, ok := strings.Cut(key, "&"); ok && left != "" && right != "" &&
+		left == strings.TrimSpace(left) && right == strings.TrimSpace(right) {
+		return []string{}
 	}
 	return nil
 }
@@ -321,7 +353,10 @@ func brandMatches(b Brand, query string) bool {
 		return true
 	}
 	// Historical combinations match exactly, never substring or inferred grouping.
-	if combinationMembers(q) != nil {
+	if members := combinationMembers(q); members != nil {
+		if !contains(members, brandKey(b.Name)) {
+			return false
+		}
 		for _, alias := range b.Aliases {
 			if brandKey(alias) == q {
 				return true

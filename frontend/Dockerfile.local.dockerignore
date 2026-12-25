@@ -2,9 +2,11 @@
 !Dockerfile.local
 !Dockerfile.local.dockerignore
 !deploy/
+deploy/**
 !deploy/nginx.conf
 !deploy/portal-local
 !frontend/
+frontend/**
 !frontend/THIRD_PARTY_NOTICES.md
 !frontend/index.html
 !frontend/package.json
@@ -16,3 +18,10 @@
 !frontend/src/**
 !frontend/public/
 !frontend/public/**
+frontend/public/assets/employee-client/
+frontend/public/**/*.exe
+frontend/public/**/*.msi
+frontend/public/**/*.xlsx
+frontend/public/**/*.xlsm
+frontend/public/**/*.zip
+!frontend/public/assets/review-extension/Review-SIT-*.zip

@@ -235,7 +235,7 @@ func withWorkloadConfigDigest(c Config, v SecretStore, row HAContract) (HAContra
 	if err != nil {
 		return HAContract{}, err
 	}
-	if workspaceVerifier := grants[bioreWorkspaceScope].verifier; workspaceVerifier != "" {
+	if workspaceVerifier := grants[legacyWorkspaceScope].verifier; workspaceVerifier != "" {
 		row.ConfigDigest = digest([]string{row.ConfigDigest, workspaceVerifier})
 	}
 	if len(c.SharedWorkload.WorkspaceScopes) != 0 {
@@ -367,10 +367,6 @@ func checkHARequiredSchema(db *gorm.DB, requireDictionary bool) error {
 			}
 		case reviewSessionSchema:
 			if err := validateReviewSessionSchema(db); err != nil {
-				return err
-			}
-		case bioreRulesSchema:
-			if err := validateBioreRuleSchema(db); err != nil {
 				return err
 			}
 		case brandConfirmationSchemaVersion:

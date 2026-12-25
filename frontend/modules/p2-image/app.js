@@ -12,7 +12,7 @@ function damResultImage(row) {
   const filename = row.filename || row.image_filename;
   if (!filename) return '<div class="dam-image-unavailable">无图片</div>';
   if (!row.dam_asset_id) return '<div class="dam-image-unavailable">图片尚未关联 DAM ID</div>';
-  const source = '/api/vector/image?filename=' + encodeURIComponent(filename) + '&brand=' + encodeURIComponent(window.currentBrandCode || 'ANTA');
+  const source = '/api/vector/image?filename=' + encodeURIComponent(filename) + '&brand=' + encodeURIComponent(window.currentBrandCode);
   return `<img loading="lazy" src="${esc(window.p2Path?.(source) ?? source)}" alt="${esc(row.name || row.sku || filename)}" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div class="dam-image-unavailable" hidden>DAM 图片加载失败，请重试</div>`;
 }
 
@@ -66,7 +66,7 @@ function invalidateBrandReview() {
 
 async function showBrandResults(batch, page = 0) {
   const query = $('brand-results-search').value.trim();
-  const response = await fetch(`/api/brand/results?batch=${encodeURIComponent(batch)}&brand=${encodeURIComponent(window.currentBrandCode || "ANTA")}&page=${page}&q=${encodeURIComponent(query)}`, { cache: 'no-store' });
+  const response = await fetch(`/api/brand/results?batch=${encodeURIComponent(batch)}&brand=${encodeURIComponent(window.currentBrandCode)}&page=${page}&q=${encodeURIComponent(query)}`, { cache: 'no-store' });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || '读取关联结果失败');
   state.brandBatch = batch;
@@ -76,7 +76,7 @@ async function showBrandResults(batch, page = 0) {
   $('brand-results-panel').hidden = false;
   $('brand-results-summary').innerHTML = `<span>产品与图片已匹配 ${result.matched} / ${result.total}</span><span>待关联 0 条</span><span>图片类型已识别 ${result.typed} / ${result.total}</span><span>视角已识别 ${result.viewed} / ${result.total}</span>`;
   $('brand-results-list').innerHTML = result.rows.length ? result.rows.map((row) => {
-    const imageUrl = `/api/brand/image?batch=${encodeURIComponent(batch)}&brand=${encodeURIComponent(window.currentBrandCode || "ANTA")}&source=${encodeURIComponent(row.source_path)}`;
+    const imageUrl = `/api/brand/image?batch=${encodeURIComponent(batch)}&brand=${encodeURIComponent(window.currentBrandCode)}&source=${encodeURIComponent(row.source_path)}`;
     return `
     <div class="preview-row brand-preview-row">
       <a class="brand-result-image" href="${esc(imageUrl)}&amp;full=1" target="_blank" rel="noopener" title="打开原图">
@@ -94,9 +94,9 @@ async function showBrandResults(batch, page = 0) {
   $('brand-results-next').disabled = result.page + 1 >= pageCount;
   $('brand-vision').disabled = result.completed;
   $('brand-copy').disabled = !result.vision_ready || result.completed;
-  $('brand-audit-link').href = `/api/brand/audit?batch=${encodeURIComponent(batch)}&brand=${encodeURIComponent(window.currentBrandCode || "ANTA")}`;
+  $('brand-audit-link').href = `/api/brand/audit?batch=${encodeURIComponent(batch)}&brand=${encodeURIComponent(window.currentBrandCode)}`;
   $('brand-audit-link').hidden = false;
-  $('brand-vision-audit-link').href = `/api/brand/vision/audit?batch=${encodeURIComponent(batch)}&brand=${encodeURIComponent(window.currentBrandCode || "ANTA")}`;
+  $('brand-vision-audit-link').href = `/api/brand/vision/audit?batch=${encodeURIComponent(batch)}&brand=${encodeURIComponent(window.currentBrandCode)}`;
   $('brand-vision-audit-link').hidden = !result.vision_audit_available;
   if (result.completed && result.output) {
     $('vector-images').value = result.output;
@@ -117,7 +117,7 @@ async function checkBrandImages() {
       download_map: $('brand-download-map').value.trim(),
     });
     state.brandBatch = result.batch;
-    $('brand-audit-link').href = `/api/brand/audit?batch=${encodeURIComponent(result.batch)}&brand=${encodeURIComponent(window.currentBrandCode || "ANTA")}`;
+    $('brand-audit-link').href = `/api/brand/audit?batch=${encodeURIComponent(result.batch)}&brand=${encodeURIComponent(window.currentBrandCode)}`;
     $('brand-audit-link').hidden = false;
     $('brand-vision').disabled = !result.ready;
     $('brand-status').textContent = `已核对 ${result.total} 条；可处理 ${result.matched} 条，待核对 ${result.issues} 条。${result.ready ? '下一步点“识别图片类型与角度”；不会重新猜货号。' : '请下载报告修正后重新核对；尚未生成命名清单。'}`;
@@ -149,7 +149,7 @@ async function refreshBrandCopyStatus() {
         $('brand-status').textContent = `${job.message}。请下载图片属性报告检查待确认项；${state.brandBatch ? '核对后可复制命名图片。' : '如需继续，请重新核对商品表与图片。'}`;
         $('brand-vision').disabled = !state.brandBatch;
         $('brand-copy').disabled = !state.brandBatch;
-        $('brand-vision-audit-link').href = `/api/brand/vision/audit?batch=${encodeURIComponent(job.batch)}&brand=${encodeURIComponent(window.currentBrandCode || "ANTA")}`;
+        $('brand-vision-audit-link').href = `/api/brand/vision/audit?batch=${encodeURIComponent(job.batch)}&brand=${encodeURIComponent(window.currentBrandCode)}`;
         $('brand-vision-audit-link').hidden = false;
         return;
       }
@@ -166,7 +166,7 @@ async function refreshBrandCopyStatus() {
       $('brand-copy').disabled = true;
       $('brand-vision').disabled = job.kind !== 'vision' || !state.brandBatch;
       if (job.kind === 'vision' && job.audit) {
-        $('brand-vision-audit-link').href = `/api/brand/vision/audit?batch=${encodeURIComponent(job.batch)}&brand=${encodeURIComponent(window.currentBrandCode || "ANTA")}`;
+        $('brand-vision-audit-link').href = `/api/brand/vision/audit?batch=${encodeURIComponent(job.batch)}&brand=${encodeURIComponent(window.currentBrandCode)}`;
         $('brand-vision-audit-link').hidden = false;
       }
       notify(job.message, true);
@@ -318,7 +318,7 @@ function renderImages() {
           ${row.metadata_saved && row.metadata_database === state.damDatabase ? '<span>已保存到当前向量库</span>' : ''}
         </div>` : row.vision_error ? `<div class="auto-card-details"><span>视觉分析未完成：${esc(row.vision_error)}</span></div>` : '';
     return `<article class="image-card" data-index="${index}">
-      <div class="image-top"><img loading="lazy" src="/api/image?source=${source}&brand=${encodeURIComponent(window.currentBrandCode || "ANTA")}" alt="${esc(row.source_path)}"><span class="image-index">${state.page * PAGE_SIZE + position + 1} / ${indices.length}</span></div>
+      <div class="image-top"><img loading="lazy" src="/api/image?source=${source}&brand=${encodeURIComponent(window.currentBrandCode)}" alt="${esc(row.source_path)}"><span class="image-index">${state.page * PAGE_SIZE + position + 1} / ${indices.length}</span></div>
       <div class="card-body"><p class="file-name" title="${esc(row.source_path)}">${esc(row.source_path)}</p>
         <div class="auto-card-details"><strong>${row.sku ? `SKU ${esc(row.sku)}` : 'SKU 未确定'}</strong>
           <span>${esc(row.image_type || '类型未确定')} · ${esc(row.view || '角度未确定')}</span>
@@ -567,7 +567,7 @@ function updateDamSelection() {
   const filename = $('dam-filename').value;
   const item = state.damItems.find((row) => row.filename === filename);
   $('dam-preview').hidden = !item;
-  $('dam-preview').src = item ? `/api/vector/image?filename=${encodeURIComponent(filename)}&brand=${encodeURIComponent(window.currentBrandCode || "ANTA")}` : '';
+  $('dam-preview').src = item ? `/api/vector/image?filename=${encodeURIComponent(filename)}&brand=${encodeURIComponent(window.currentBrandCode)}` : '';
   $('dam-current').textContent = !item ? '选择图片后显示预览' : item.dam_asset_id ? '已关联' : '待关联';
   $('dam-id').value = item?.dam_asset_id || '';
   $('dam-id').disabled = !item || Boolean(item.dam_asset_id);

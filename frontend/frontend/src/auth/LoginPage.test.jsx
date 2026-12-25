@@ -12,15 +12,14 @@ vi.mock('../pages/galaxy.js', () => ({ default: vi.fn(() => null) }));
 vi.mock('../api/core', () => ({ coreAll: vi.fn() }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe('OIDC login on the shared galaxy welcome surface', () => {
-  it.each(['anonymous', 'booting', 'error'])('keeps all 26 public artworks visible when identity is %s, without scene toolbar or protected requests', status => {
+  it.each(['anonymous', 'booting', 'error'])('keeps the galaxy free of brand data when identity is %s, without scene toolbar or protected requests', status => {
     mountGalaxy.mockReturnValueOnce({ dispose: vi.fn(), redraw: vi.fn(), depart: vi.fn() });
     useAuth.mockReturnValue({ status, login: vi.fn(), refresh: vi.fn(), error: status === 'error' ? '请求未完成（HTTP_503）' : '' });
     render(<LoginPage />);
     const orbit = screen.getByRole('list', { name: '星场品牌' });
-    expect(orbit.children).toHaveLength(26);
-    expect(new Set(Array.from(orbit.querySelectorAll('svg[data-brand]'), node => node.dataset.brand)).size).toBe(26);
-    expect(orbit.querySelectorAll('svg image[href]')).toHaveLength(26);
-    expect(orbit.querySelectorAll('a,button,.brand-name-mark')).toHaveLength(0);
+    expect(orbit.children).toHaveLength(0);
+    expect(document.querySelectorAll('.space-hero [data-brand], .space-hero svg image[href], .space-hero .brand-name-mark')).toHaveLength(0);
+    expect(mountGalaxy).toHaveBeenCalledTimes(1);
     expect(coreAll).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: '暂停自动旋转' })).toBeNull();
     expect(screen.queryByRole('button', { name: '重播星场聚合' })).toBeNull();

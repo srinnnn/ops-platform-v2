@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {ApiError} from './core';
-import {createValidationTask} from './platformValidation';
+import {ValidationLookupInterrupted,createValidationTask} from './platformValidation';
 import {confirmOperation,getOperation} from './operations';
 import {saveTaskNotification} from './taskNotifications';
 import {getPendingValidation,startValidationSubmission,resumeValidationSubmission} from './platformValidationSubmission';
@@ -94,4 +94,21 @@ it('rejects unavailable storage, group recipient and multiple notification input
  expect(()=>startValidationSubmission('owner','brand-1',body,{...preference,kind:'group'})).toThrow();
  expect(()=>startValidationSubmission('owner','brand-1',{...body,notification:{recipient_id:preference.recipient_id}} as never,preference)).toThrow();
  expect(createValidationTask).not.toHaveBeenCalled();expect(saveTaskNotification).not.toHaveBeenCalled();
+});
+
+it.each([true,false])('关闭窗口后仅在首查确实未提交时保留原编号继续，未提交=%s',async before=>{
+ const request=startValidationSubmission('owner','brand-1',body);
+ const original=JSON.stringify(request.task);
+ const controller=new AbortController();
+ vi.mocked(createValidationTask).mockImplementationOnce(async()=>{
+   controller.abort();throw before?new ValidationLookupInterrupted():controller.signal.reason;
+ });
+ await expect(resumeValidationSubmission('owner','brand-1',request,controller.signal)).rejects.toThrow();
+ const saved=getPendingValidation('owner','brand-1')!;
+ expect(JSON.stringify(saved.task)).toBe(original);
+ expect(saved.taskAttempted).toBe(!before);
+ expect(saved).toEqual(request);
+ vi.mocked(createValidationTask).mockResolvedValueOnce(task as never);
+ await resumeValidationSubmission('owner','brand-1',saved,signal());
+ expect(vi.mocked(createValidationTask).mock.calls[1][3]).toBe(before);
 });

@@ -12,7 +12,7 @@ related_adrs: "ADR-019、ADR-020（APPROVED）"
 
 # OPS_CORE_POSTGRESQL_INTEGRATION_V1 / M4
 
-INITIAL_M4_BASE_SHA=c7b66613a6e4f736c87604bcbadbf480c7bff0c7；BRANCH=feature/ops-core-postgresql-integration-v1。中央main36c12d5067af2f6288642bb99a25ab9dc4f5daf9，DEVELOPMENT/GRANTED，RELEASE NOT_GRANTED。用户最新明确“隔离数据库测试也可以暂时不测试”；本批只开发离线目标核对与验收准备，不连接、创建或迁移任何真实数据库。其他并行分支独立，M1 PR8未合并的日志实现不混入本批。
+INITIAL_M4_BASE_SHA= `c7b66613a6e4f736c87604bcbadbf480c7bff0c7` ；BRANCH=feature/ops-core-postgresql-integration-v1。中央main `36c12d5067af2f6288642bb99a25ab9dc4f5daf9` ，DEVELOPMENT/GRANTED，RELEASE NOT_GRANTED。用户最新明确“隔离数据库测试也可以暂时不测试”；本批只开发离线目标核对与验收准备，不连接、创建或迁移任何真实数据库。其他并行分支独立，M1 PR8未合并的日志实现不混入本批。
 
 ## 第二轮同步说明（历史与当前基线）
 

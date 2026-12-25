@@ -1,0 +1,29 @@
+{
+  "name": "@ops-platform/plugin-sdk",
+  "version": "0.1.0",
+  "description": "中台浏览器扩展的设备登记、连接状态和版本核对",
+  "type": "module",
+  "license": "UNLICENSED",
+  "sideEffects": ["./portal.js"],
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs"
+    },
+    "./portal.js": "./portal.js"
+  },
+  "files": [
+    "index.mjs",
+    "index.d.ts",
+    "connection.mjs",
+    "worker.mjs",
+    "vault.mjs",
+    "portal.js",
+    "release.mjs",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "restricted"
+  }
+}

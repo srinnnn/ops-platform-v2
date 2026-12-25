@@ -13,11 +13,11 @@ func TestDispatchExpiredLeaseKeepsOwnership(t *testing.T) {
 		name, brand                 string
 		live, changedFence, foreign bool
 	}{
-		{"expired", anfToolkitBrand, false, false, false},
-		{"expired HCO", hcoToolkitBrand, false, false, false},
-		{"renewed", anfToolkitBrand, true, false, false},
-		{"different fence", anfToolkitBrand, false, true, false},
-		{"unrelated application", anfToolkitBrand, false, false, true},
+		{"expired", "11111111111111111111111111111111", false, false, false},
+		{"expired PARTNER", "22222222222222222222222222222222", false, false, false},
+		{"renewed", "11111111111111111111111111111111", true, false, false},
+		{"different fence", "11111111111111111111111111111111", false, true, false},
+		{"unrelated application", "11111111111111111111111111111111", false, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newReleasedReviewFixture(t, tc.brand)

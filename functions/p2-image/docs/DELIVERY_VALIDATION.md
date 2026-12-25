@@ -33,10 +33,12 @@ related_adrs: "未更改平台架构或已冻结契约"
 在 backend 目录执行：
 
 ```powershell
-python -B -m pytest -q -p no:cacheprovider --tb=short tests/test_delivery_security.py tests/test_delivery_assembly.py test_workbench_auth.py tests/test_brand_auth.py test_brand_registry.py test_catalog_api.py test_huopan_columns.py test_admin_routes.py
+python -B -m pytest -q -p no:cacheprovider tests/test_delivery_security.py tests/test_delivery_assembly.py test_workbench_auth.py tests/test_brand_auth.py test_brand_registry.py test_catalog_api.py test_huopan_columns.py test_admin_routes.py
 ```
 
-结果：71 passed，另有 5 subtests passed，59.69 秒。包含真实 HTTP 的 PUT 认证/角色/来源/令牌回归、品牌列表过滤、撤销、缺失/损坏授权、旧 SSO 身份的品牌限制、装配完整性与防覆盖、品牌隔离、表格上传和管理入口。部分既有 SSO 测试使用合成响应，不代表真实 SSO 可用。
+以下为[旧版本](https://github.com/srinnnn/ops-platform-v2/tree/7306631645d973796cc2326f08043a47438cc8da)的验证记录，不能用于当前版本验收。
+
+历史结果为 71 passed，另有 5 subtests passed，59.69 秒。包含真实 HTTP 的 PUT 认证/角色/来源/令牌回归、品牌列表过滤、撤销、缺失/损坏授权、旧 SSO 身份的品牌限制、装配完整性与防覆盖、品牌隔离、表格上传和管理入口。部分既有 SSO 测试使用合成响应，不代表真实 SSO 可用。
 
 同一最小 venv 启动 backend/deployment/run_local.py，用本机 Edge（Playwright channel=msedge）和虚构管理员执行 ops-portal/frontend/tests/smoke_browser.cjs：登录、静态资源、配置 API、管理员页面及退出全部通过；无未捕获 JavaScript 错误、无本源 404。修复过程中曾发生一次 Windows HTTP 连接中断；单测复跑及后续完整回归通过。初次浏览器测试发现的 CSRF/空货盘问题已修复后重新通过。
 

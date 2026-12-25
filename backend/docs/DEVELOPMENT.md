@@ -106,7 +106,7 @@ HA准备流程（仅说明，真实操作需对应授权）：
 
 ## OPS_CORE_CURSOR_CONTRACT_ALIGNMENT_V1
 
-当前管理读取依据中央已合并36c12d5067af2f6288642bb99a25ab9dc4f5daf9的V1.1 APPROVED，第十三节只允许消费下一页时写cursor_consumptions，其他业务/审计/幂等写和GET清理禁止。详见[同步验收](CURSOR_CONTRACT_ALIGNMENT_V1.md)与[API](API_CONTRACT.md)。本轮复用现有适配/Session/HA/事务，只显式化cursor校验顺序并增加边界测试，不新增公开接口、依赖、模型或迁移。
+当前管理读取依据中央已合并 `36c12d5067af2f6288642bb99a25ab9dc4f5daf9` 的V1.1 APPROVED，第十三节只允许消费下一页时写cursor_consumptions，其他业务/审计/幂等写和GET清理禁止。详见[同步验收](CURSOR_CONTRACT_ALIGNMENT_V1.md)与[API](API_CONTRACT.md)。本轮复用现有适配/Session/HA/事务，只显式化cursor校验顺序并增加边界测试，不新增公开接口、依赖、模型或迁移。
 
 运行既有Go工具链的CursorContractV11定向测试、全量回归、vet/modverify及固定SHA Windows构建。OpenAPI无结构变化，仅静态对照实际路径/DTO/query及原字节，不运行生成器、不覆盖文件。临时合成SQLite单元测试调用CleanupAuth方法验证有效记录保留与失败不扩权；本轮不运行cleanup-auth CLI、不授予实际运维清理。所有真实引擎配置入口清空，MySQL/PostgreSQL分别NOT_RUN；已有两个独立测试进程SQLite专项重新执行，不冒充真实双副本。仍沿原PR7分支逐文件提交/指定代理推送/远端读回，更新原Draft PR，不新建重复PR、不合并/发布/部署/RC/LIVE。
 
@@ -348,16 +348,7 @@ verified_business_actors 默认 false。启用前由运维核对 BUSINESS 审计
 
 ## 品牌主数据初始化命令
 
-在已完成显式迁移的 Core 配置中，将获准的 Windows SID 或 Linux 主机绑定 UID 映射到在职超级管理员。配置项为 `brand_master_operators`，值是 OS 身份到 Employee ID 的映射，由部署管理员管理。可用现有 `-command uac-operator-identity` 查询当前进程的 OS 身份标识。审计使用映射后重新校验的 Employee ID。
-
-```text
-ops-core -command initialize-brand-master -config <config.json> -dry-run
-ops-core -command initialize-brand-master -config <config.json> -execute -expected-database-fingerprint <preview-database-fingerprint>
-```
-
-显式选择一个模式。SQLite 测试使用已迁移的本地文件 URI（例如 `file:brand-init.db?mode=rw`），预检按只读模式打开。预检以 JSON 返回候选摘要、数据库指纹、两组组合别名，以及 26 条记录的原值、拟写入值或冲突。执行重新进行完整预检，有任何冲突则整批停止。执行成功的报告为 COMMITTED，重复执行已符合目标的记录为 UNCHANGED。已有品牌保留原 ID、原展示名、已有别名和已填的官方名称，按已确认数据补充缺少的别名及负责人核验状态。若已有一次性执行记录后出现管理变更，报告冲突并保留当前状态。UNKNOWN 表示提交回执未知，先以 dry-run 和审计读回核实。
-
-管理审计按品牌保存任务、员工、完整前后快照及结果。仅对实际变更写入审计。历史组合仍由两对指定品牌共用，VERIFIED 表示项目负责人确认。公司 SIT 和生产数据初始化另行审批。
+公共版本不含项目名单，`initialize-brand-master` 保留操作员身份和数据库指纹检查。通过前置检查后，`-dry-run` 与 `-execute` 都会返回 `BRAND_INITIALIZATION_CANDIDATES_UNAVAILABLE`，不会生成名单或使用旧回执代替本次授权。请保留现有数据和授权。需要项目资料时，先核对项目版本和单独的导入审批。
 
 ## BEE 镜像构建
 
@@ -386,7 +377,7 @@ Go 编译在公司 Jenkins 节点执行，不依赖开发者电脑上的产物�
 
 Dockerfile 恢复 #7 已成功的单阶段打包配置，两处 USER 均为 vmuser，基础镜像仍为 `ic-harbor.baozun.com/ic/base-norm:v0.1`。容器内不执行 Go 编译。只复制主机生成的五个文件：二进制、二进制摘要、构建信息、非秘密 SIT 配置及其摘要；校验源码信息与配置 source_version 等于完整 SHA、UID 非 0、两份 SHA256 一致。
 
-`.dockerignore` 只放行上述五个产物，其他源码、Git 元数据、测试、合成文件、配置和缓存均不进入上下文。构建脚本对干净源码和输出目录符号链接执行既有检查；不会删除仓库测试或生产内嵌资源。26个已批准品牌候选仍编译入二进制。
+`.dockerignore` 只放行上述五个产物，其他源码、Git 元数据、测试、合成文件、配置和缓存均不进入上下文。构建脚本对干净源码和输出目录符号链接执行既有检查；不会删除仓库测试或生产内嵌资源。公共构建不携带项目名单。
 
 在干净 checkout、已启用 Go 1.26 的隔离构建环境，可重现打包步骤：
 
@@ -487,7 +478,7 @@ ops-core -config /etc/ops-core/config.json -listen 0.0.0.0:8000 -allow-non-loopb
 
 ## 内置 SIT 配置与域名
 
-任务 `OPS_CORE_BEE_BUNDLED_CONFIG_V1`：用户批准将非秘密配置放进镜像。[bee-sit.json](../config/bee-sit.json) 固定已确认 PostgreSQL 地址、5432 端口、rsc-1zu 库及 u_rsc1zu_sit 用户；按用户确认未启用 TLS 设置 sslmode=disable，无自动降级。此配置仅适用于该 SIT，不能复用于生产。
+任务 `OPS_CORE_BEE_BUNDLED_CONFIG_V1`：用户批准将非秘密配置放进镜像。公司交付目录中的 `config/bee-sit.json` 不随 GitHub 源码提供，缺少文件时[基础构建脚本](../scripts/build-base-bee.sh)会停止。历史配置固定已确认 PostgreSQL 地址、5432 端口、rsc-1zu 库及 u_rsc1zu_sit 用户；按用户确认未启用 TLS 设置 sslmode=disable，无自动降级。此配置仅适用于该 SIT，不能复用于生产。
 
 构建沿用公司 Jenkins 主机 Go 编译。build-bee.sh 在干净提交中替换唯一 `@CORE_SOURCE_SHA@`，生成 config.json 和独立摘要；配置缺失、标记异常或编译失败停止打包。构建不读取运行秘密或未来域名；镜像只 COPY 五个白名单产物，两处 USER 均为 vmuser，Jenkinsfile 原字节保持。
 
@@ -581,19 +572,9 @@ BEE 的启动钩子会创建 `/service/mount/app/sit/rsc-1zu/ops-core/<POD_IP>`�
 
 ### 上海 SIT 随版本初始化品牌
 
-批准本次品牌导入的 BEE 发布人员在现有续登记值末尾加上已确认的 Core 超管工号，格式为：
+公共版遇到依赖项目名单的续签会终止整次操作，即使当前版本已经登记也不返回导入成功。不得自动删除导入要求或替换成其他名单重试。独立获批的普通续签仍按原契约执行。
 
-```text
-<新完整SHA>@<数据库指纹>@<UTC到期时间>|<旧完整SHA>|<批准人的Core超管工号>
-```
-
-请将 Core 工号与本次批准记录核对。运行时从发布配置取得工号，并查询有效的 Core 超管记录。数据库审计将实际执行人记为 BEE 发布服务，并记录批准工号。BEE 发布审批和 Core 员工超管校验各自生效。
-
-Core 在一个事务中校验前序部署契约、导入内嵌的 26 个候选品牌、记录导入回执，再续登记源码版本。已有品牌按展示名匹配并保留原 ID。若发布报告品牌冲突或授权有误，核对原因后再重试。若提交结果不确定，先查版本登记、品牌管理目录和审计回执。
-
-验收时核对两个副本就绪、26 个候选均已启用、组合别名可查到对应品牌，并读取唯一的 deployment.brand.initialize 审计记录。发布后按普通续登记流程移除限时变量即可。进程重启期间如果标记仍有效，会读取已有回执并保留后续品牌维护结果。
-
-本地 PostgreSQL 并发演练在 --renew-core 后增加 --initialize-brands。
+本地隔离验证脚本中，`--initialize-brands` 用于核对缺资料时的拒绝、原有记录不变和普通续签的回滚。旧名单、对应校验和旧版导入演练保存在[原始版本](https://github.com/srinnnn/ops-platform-v2/tree/7306631645d973796cc2326f08043a47438cc8da/backend)，旧回执只适用于原版。
 
 ## P1 字段字典配置
 
@@ -645,7 +626,7 @@ Core 在一个事务中校验前序部署契约、导入内嵌的 26 个候选�
 3. 每个副本启动时检查原有 NFS 挂载，写入、重命名、硬链接并读回一份临时文件。失败返回 `FILE_STORAGE_UNSUPPORTED`，且该进程尚未推进数据库续登记。若新副本已完成续登记，先核对回执和当前运行版本，再选择经审核的恢复版本。单独回滚镜像不能恢复登记。
 4. 确认两副本就绪后清除限时续登记变量，用同一镜像再发布一次。工作负载认证配置就绪后，P4 用合成原表和结果包验证授权、文件 ID、跨副本下载和 SHA-256。
 
-## BIORE_WEB_REVIEW_V1 配置与 SIT 验收交接
+## 共享工作负载配置与验收
 
 共享归档适配器按环境显式启用。为 shared_workload 配置 service_id（上海 SIT 契约为 ops-business-shared-sit）、signing_key_ref 和 verifier_ref，并在 secret_provider.bindings 中分别映射至 OPS_CORE_SHARED_TASK_KEY_V1 与 OPS_CORE_BUSINESS_WORKLOAD_SECRET_SHA256。前者为独立 32 字节签名密钥的标准 Base64；后者为 P4 使用的 32 字节随机值无填充 Base64URL 字符串再做 SHA-256 的小写十六进制摘要。Core 无需 P4 的原始秘密。
 
@@ -653,69 +634,37 @@ Core 在一个事务中校验前序部署契约、导入内嵌的 26 个候选�
 
 双副本验收在既有 SIT 已完成初始化的基础上显式配置 `ha.deployment_environment=sit`、`ha.replicas=2`、新 `ha.config_version`、受控的 `shared_workload.verifier_ref` 和相同的 `shared_nas_root`。两副本使用同一套静态引用、NAS 卷和数据库登记。新版本的 `migrate` 显式建立 0010；经审批的 `renew-ha-contract` 登记新整体配置。后续只换源码时可沿用受限的 BEE source renewal。内置单副本模板继续作为旧部署默认，首次数据库初始化与首次管理员登记继续按独立的单副本流程执行。
 
-## 碧柔品牌工具集
-
-在现有 Core 的 `shared_nas_root` 下准备 `brand-toolkits/biore`。发布时先放置不可变的 `<sha256>.zip`，核对文件大小及 SHA-256，再在同目录原子替换 `catalog.json`。清单的 `brand_id` 使用登记的碧柔品牌 ID，`items` 包含 `id`、`version`、`sha256`、`size`。允许 `biore-worker` 和 `biore-chrome` 各至多一条。Core 运行账号应具备目录及文件读取权限，工具包的写权限由发布侧管理。
-
-用有 `view` 权限的员工会话读工具集并下载，对照目标版本、大小和 SHA-256。使用隔离临时目录和 SQLite 运行 `go test ./internal/core -run '^TestBioreCoreToolkit' -count=1`。上海 SIT 的 NAS 目录发布、Core 副本和 Portal 员工会话联调另行核对。
-
 ## 任务工作区配置和迁移
 
-首批试点可为 `shared_workload.workspace_scopes` 增加条目。每条填写 `module_id`、`application_id`、`brand_id` 和 `verifier_ref`。ANF/HCO 与 BAPE 的 P4 条目须有对应的 `shared_workload.review_pilots` 品牌应用配置。碧柔 P1 使用 `p1-biore-daily-report`。若 P1 任务使用 Core 报告绑定，条目须填写与绑定一致的 `report`。
+已批准的工作区可为 `shared_workload.workspace_scopes` 增加条目。每条填写 `module_id`、`application_id`、`brand_id` 和 `verifier_ref`。使用员工复查设备的 P4 条目须有对应的 `shared_workload.review_pilots` 品牌应用配置。旧 P1 工作区仅用于核验历史配置及恢复条件，不能用于创建或读取日报任务。
 
-BEE 以 `secret_provider.bindings` 将每条范围的 `verifier_ref` 绑定到形如 `OPS_CORE_TASK_WORKSPACE_<UPPER_ID>_SECRET_SHA256` 的独立变量。每个授权范围使用不同的 32 字节随机值，由功能服务持有无填充 Base64URL 表示，由 Core 持有该表示的 SHA-256 小写十六进制摘要。归档鉴权、碧柔 P4 已有工作区和其他范围均继续使用各自的凭据。
+BEE 以 `secret_provider.bindings` 将每条范围的 `verifier_ref` 绑定到形如 `OPS_CORE_TASK_WORKSPACE_<UPPER_ID>_SECRET_SHA256` 的独立变量。每个授权范围使用不同的 32 字节随机值，由功能服务持有无填充 Base64URL 表示，由 Core 持有该表示的 SHA-256 小写十六进制摘要。归档鉴权与工作区授权不得共用凭据。
 
 已登记 0011 的部署继续使用现有工作区表。未登记的部署使用同一显式 `migrate` 入口。开通范围及更新凭据摘要均影响 HA 契约，两个副本通过已有配置续登记流程使用同一授权配置。
 
-在双副本部署之前核对版本、数据库和工作负载校验配置。为 `shared_workload.workspace_verifier_ref` 另建受控秘密引用，通过 BEE 映射到 `OPS_CORE_P4_BIORE_WORKSPACE_SECRET_SHA256`。其值为 P4 `OPS_P4_BIORE_WORKSPACE_SECRET` 的 SHA-256 小写十六进制摘要。P4 值使用独立随机 32 字节的无填充 Base64URL 编码，Core 拒绝与共享归档校验值相同的配置。工作区校验值和引用纳入 HA 配置登记。
+双副本部署前须核对版本、数据库和工作负载校验配置。工作区与共享归档校验值必须不同。工作区校验值和引用纳入 HA 配置登记。
 
 同时配置 `shared_workload.verifier_ref` 和 `shared_workload.workspace_verifier_ref` 后，显式 `migrate` 顺序执行任务绑定 0010 和任务工作区 0011。按现有批准流程迁移并进行 HA 续登记。0011 增加一个可选账本版本，运行旧版 Core 无法接受该账本，切换前应停止旧副本并制定恢复方案。仅启用归档校验时，旧绑定功能仍可启动，新工作区路由返回不可用。
 
 ### Bee 滚动启用上海 SIT 工作区
 
-`OPS_CORE_BEE_WORKSPACE_ROLLOUT_V1` 使用同一镜像做两轮滚动切换，适用范围为上海 SIT 的 `bee-sit-nas-v1` Core。该版本的旧实例会逐请求比对 HA 登记。过渡模式校验当前契约和同镜像计算出的唯一后继契约，使已就绪的过渡副本在登记后仍可服务已有功能。
-
-1. Jenkins 构建锁定源码和安装清单。BEE 将镜像推到上海仓库后核对摘要。数据库、HA 登记和 NAS 写入在容器发布阶段执行。
-2. 通过受控的 SIT 配置准备 `OPS_CORE_SHARED_TASK_KEY_V1`、`OPS_CORE_BUSINESS_WORKLOAD_SECRET_SHA256` 和 `OPS_CORE_P4_BIORE_WORKSPACE_SECRET_SHA256`。两份 P4 凭据分别生成并受控保存，Core 保存对应校验摘要。签名密钥独立于现有 HA 根密钥。启用 `OPS_CORE_SIT_WORKSPACE_MODE=bridge`，按原流程给新源码设置一次性 `OPS_CORE_SIT_SOURCE_RENEW`，执行首轮 BEE 发布。两个副本均须运行同一目标镜像，通过就绪检查，并记录 `WORKSPACE_ROLLOUT_BRIDGE_READY`。
-3. 清除源码续登记参数。设 `OPS_CORE_SIT_WORKSPACE_MODE=active` 并设置一次性 `OPS_CORE_SIT_WORKSPACE_ACTIVATE=<镜像完整源码SHA>@<数据库指纹>@<UTC到期时间>`，有效期最长一小时。发布相同镜像。进程校验旧登记和数据库身份，持 PostgreSQL 迁移锁发布已校验工具包，并在同一事务中提交 0010/0011 和新 HA 登记。另一副本核验既有登记。预期日志为 `WORKSPACE_ROLLOUT_ACTIVATED` 与 `WORKSPACE_ROLLOUT_ALREADY_ACTIVE`。
-4. 核对两副本均就绪及工作区接入，清除 `OPS_CORE_SIT_WORKSPACE_ACTIVATE`，保留 `active`，再发布同版本确认可正常启动。安装包由 Core 从现有 NAS 的 `brand-toolkits/biore` 提供。迁移未提交时可继续用已就绪的过渡镜像。提交后配置恢复须保留同版本过渡能力并核对当前登记。旧于过渡镜像的版本不能直接回滚。
-
-应按实际发布阶段判断故障。过渡阶段失败先保留当前运行副本。启用阶段若未确认提交，先查发布日志和登记结果。NAS 安装包不可变，重复发布同一清单复核后成功。不同旧清单或不可变文件校验失败须排查对应目录。
-
-容器镜像构建时用同一运行镜像和非 root 用户，在镜像临时目录演练安装包发布与重放。上海 SIT 失败时查看容器日志的 `TOOLKIT_*` 步骤码，分别判断镜像校验、NAS 目录、发布锁、文件写入及清单切换。
-
-用隔离 SQLite 执行 `go test ./internal/core -run '^TestBioreTaskWorkspace' -count=1`。上海 SIT 需核对真实数据库版本、驱动配置和隔离权限、两个 Core 实例共同读写、冲突恢复，并验证现有 P4 数据的迁移结果。
+[旧版工作区切换流程](https://github.com/srinnnn/ops-platform-v2/blob/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/backend/docs/DEVELOPMENT.md#L655-L669)依赖当时的镜像、数据库版本和安装材料，不能在当前公共版本直接执行。
 
 ### Bee 滚动启用 ADR-023 首批试点
 
-适用前提是上海 SIT 已完成碧柔 P4 工作区启用，完整部署源码为 `3281b3aba7bc5d248d36a7108f0409e958c86fc6`，数据库已登记 0010/0011。新镜像保留现有碧柔签名密钥、凭据和工作区配置版本，增加 ANF、HCO、BAPE 和碧柔 P1 四个独立工作区范围。通过 Bee 秘密分别提供 `OPS_CORE_TASK_WORKSPACE_ANF_SECRET_SHA256`、`OPS_CORE_TASK_WORKSPACE_HCO_SECRET_SHA256`、`OPS_CORE_TASK_WORKSPACE_BAPE_SECRET_SHA256` 和 `OPS_CORE_TASK_WORKSPACE_BIORE_P1_SECRET_SHA256`。摘要原值由对应功能服务在其环境中持有。BAPE 安装包需由目标镜像提供并通过镜像内发布演练。
+[旧版试点登记及回退步骤](https://github.com/srinnnn/ops-platform-v2/blob/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/backend/docs/DEVELOPMENT.md#L670-L680)只供核对旧环境。恢复前先确认原始镜像、迁移账本及 HA 配置登记。当前镜像不提供专用安装材料。
 
-1. 设置 `OPS_CORE_SIT_WORKSPACE_MODE=pilot-bridge` 后发布。保留现有碧柔三项工作负载秘密，移除此前的首次发布、源码续登记和工作区启用请求。新副本按旧登记提供碧柔服务，校验新范围及独立凭据配置。通过 Bee 确认所有副本已切换到目标镜像、输出 `PILOT_WORKSPACE_BRIDGE_READY` 且 `GET /customize_health` 返回 200。旧镜像副本全部退出后再进入下一步。
-2. 在同一镜像上设置 `OPS_CORE_SIT_WORKSPACE_MODE=pilot-active` 和 `OPS_CORE_SIT_WORKSPACE_ACTIVATE=<镜像完整源码SHA>@<数据库指纹>@<UTC到期时间>`。请求有效期最多一小时。Core 锁定 PostgreSQL 登记，核对数据库、精确旧契约及已登记的工作区表，发布 ANF、HCO、BAPE 各自的安装包到 Core NAS，再提交新源码和新范围摘要。成功日志为 `WORKSPACE_ROLLOUT_ACTIVATED`。另一副本核验同一登记，输出 `WORKSPACE_ROLLOUT_ALREADY_ACTIVE`。
-3. 确认所有副本输出 `PILOT_WORKSPACE_ACTIVE_READY` 且就绪检查返回 200。清除启用请求，保留 `pilot-active`，用同一镜像做无写入重启验证。在 Portal 的对应品牌工具集中，用有权限的员工会话核对 ANF、HCO、BAPE 的安装目录、版本和下载摘要。
+## 旧版试点安装包
 
-若启用失败，核对 Bee 日志和数据库登记状态。登记提交前可保留目标镜像的 `pilot-bridge` 副本。已复制的安装包可在同一不可变清单下安全重试。提交后只使用支持新登记的镜像，目标镜像的 `pilot-bridge` 仍支持原碧柔工作区。以后若变更已登记源码或范围，先建立相应的有界续登记契约。
-## BAPE 安装包的 Core NAS 发布
+当前基础镜像仅复制已核验的中台产物，并检查镜像内没有旧安装包目录。旧版[组装脚本、清单和配方](https://github.com/srinnnn/ops-platform-v2/tree/e417ef87fb49d2a332a533bf7c227dbdccb044c5/backend/delivery/core-release)和[发布步骤](https://github.com/srinnnn/ops-platform-v2/blob/e417ef87fb49d2a332a533bf7c227dbdccb044c5/backend/docs/DEVELOPMENT.md#L698-L712)可按固定提交核对。清单只记录预期摘要，缺少原始分片时无法据此重建安装包。
 
-功能仓准备活动复查本机工具、V24 核验工具和 P4 Windows 执行程序。镜像构建输入位于 `delivery/core-release/pilot`。`archives` 保存由 SHA-256 标识的 ZIP 分片，`catalogs/{anf,hco,bape}` 分别保存品牌应用目录与校验清单。共享的执行程序只组装一次。
-
-Core Dockerfile 将分片组装到 `/opt/ops-core-release/pilot-toolkits`，核对各品牌的两个 ZIP 和目录摘要，再以 UID/GID 700 演练首次发布和幂等重放。发布先保存校验通过的不可变 ZIP，再原子替换并读回 `brand-toolkits/<品牌ID>/<应用ID>/catalog.json`。任一品牌发布失败时，续登记不会推进。已经发布的品牌目录可按相同摘要重放。
-
-V24 安装包不含历史店铺的导出契约、验证证据或员工信息。现场负责人通过员工环境配置本期已批准的店铺契约、证据和设备身份。
-
-该范围的员工需要应用 `view` 权限。变更应用配置后从任一 Core 副本核对目录和下载摘要，并检查另一品牌的拒绝行为。
-
-### 首批 P4 试点工具集兼容
-
-ANF 和 HCO 的 `p4-anf-hco-review` 从各自 NAS 品牌目录提供 `anf-hco-review-tool` 和 `p4-pilot-worker`。BAPE 仅提供 `bape-catalog-collector`。构建从现有基础包与增量重建已批准 ZIP，在镜像内校验摘要后将它复制到只读目录。员工下载前 Core 再核对完整摘要。切换 BAPE 下载使用正常镜像发布，原有 NAS 目录可继续按其他品牌的既有流程维护。
-
-Portal 使用既有品牌工具集接口获取员工采集包，按清单内下载地址请求并校验摘要。发布后在具有对应品牌权限的员工会话核对下载内容。隔离环境可运行 `go test ./internal/core -run 'Test(BioreCoreToolkit|BapeApplicationToolkit|AnfHcoApplicationToolkit)' -count=1`。
+历史发布脚本依赖旧版安装材料。当前基础镜像不提供这些材料，不应执行旧版发布步骤。
 
 ## P4 跨电脑接单候选验证
 
 定向检查为 `go test ./internal/core -run TestPortableReviewSessions -count=1`。测试使用两个 Core 应用实例、隔离 SQLite、两次独立员工登录和合成复核任务。受控配置设置 `portable_review_sessions: true` 时，既有 `migrate` 命令在任务绑定迁移后显式安装 0012。Bee 现有镜像配置保持该选项关闭。上海 SIT 的 HA 续登记、迁移执行、关闭证据接入及员工测试需使用后续已批准的发布候选。
 
-`portable_review_closure_scopes` 仅接受已登记在 `shared_workload.review_pilots` 的唯一品牌与应用组合。Core 从现有工作负载信任启动 P4 收尾服务，Portal 通过当前员工权限读取同一范围的开通状态。上海 SIT 的兼容配置按旧登记运行，启用配置选择 ANF、BAPE 并将精确范围纳入 HA 摘要。定向回归同时运行 `go test ./internal/core -run 'PortableReview|SITWorkspace' -count=1`。
+`portable_review_closure_scopes` 仅接受已登记在 `shared_workload.review_pilots` 的唯一品牌与应用组合。Core 从现有工作负载信任启动 P4 收尾服务，Portal 通过当前员工权限读取同一范围的开通状态。启用范围纳入 HA 摘要。定向回归同时运行 `go test ./internal/core -run 'PortableReview|SITWorkspace' -count=1`。
 
 使用合成身份验证登录诊断可运行 `go test ./internal/core ./internal/logging -run "Test(Login|SuperadminUACEnrollmentThroughLogin)"`。测试覆盖浏览器标记、过期、重复回调、首次和后续匹配、会话与审计写入回滚，以及日志序列化字段限制。
 
@@ -744,6 +693,6 @@ A17 立即提醒无需前端提供 remind_at；该字段省略时服务端排队
 
 ## A24 基础设备连接候选的本机验证
 
-仅使用合成身份与隔离数据库。运行 `go test -tags baseplatform ./internal/core -run '^TestEmployeeDevice' -count=1`；默认为每用例独立SQLite，真实并发项明确跳过。需要PostgreSQL时，先确认专用本机postgres:16.15容器归属与缓存，不联网拉取；仅绑定127.0.0.1，数据库固定命名ops_a24_device_test。将无密码DSN放入OPS_A24_DEVICE_TEST_DSN；用例只接受此回环目标，每个用例新建ops_core_test_a24_前缀的独立合成库并在结束时关闭连接及清理自己创建的库，不复用A23/AF或公司库。执行同一命令覆盖并发兑换。工具链GOTOOLCHAIN=local、GOPROXY=off、GOSUMDB=off。
+仅使用合成身份与隔离数据库。运行 `go test -tags baseplatform ./internal/core -run '^TestEmployeeDevice' -count=1`；默认为每用例独立SQLite，真实并发项明确跳过。需要PostgreSQL时，先确认专用本机postgres:16.15容器归属与缓存，不联网拉取；仅绑定127.0.0.1，数据库固定命名ops_a24_device_test。将无密码DSN放入OPS_A24_DEVICE_TEST_DSN；用例只接受此回环目标，每个用例新建ops_core_test_a24_前缀的独立合成库并在结束时关闭连接及清理自己创建的库，不复用其他专项或公司数据库。执行同一命令覆盖并发兑换。工具链GOTOOLCHAIN=local、GOPROXY=off、GOSUMDB=off。
 
 运行配置必须从受控来源提供，employee_device_bindings=true需独立0025及SIT授权。本机兼容回退测试使用同增量源码、flag=false、显式续HA后启动，证明保留元数据与回执、拒绝设备身份；不是原Core90/88的SIT回退通过。Portal与正式客户端完整连接由主控独立集成验收。

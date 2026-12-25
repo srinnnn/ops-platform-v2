@@ -1,0 +1,62 @@
+{
+  "version": 2,
+  "project": "core",
+  "maintenance": "main",
+  "reference": "7306631645d973796cc2326f08043a47438cc8da",
+  "agent": "AGENTS.md",
+  "memory": ".srin/MEMORY.md",
+  "catalog": "docs/SDK-INVENTORY.md",
+  "capabilities": {
+    "identity": [
+      "backend/internal/core/uac_domain_account.go",
+      "backend/internal/core/uac_domain_account_test.go"
+    ],
+    "access": [
+      "backend/internal/core/management.go",
+      "backend/internal/core/management_test.go"
+    ],
+    "brands": [
+      "backend/internal/core/management_read.go",
+      "backend/internal/core/management_read_test.go"
+    ],
+    "tasks": [
+      "backend/internal/core/task_workspace.go",
+      "backend/internal/core/task_workspace_test.go"
+    ],
+    "files": [
+      "backend/internal/core/files.go",
+      "backend/internal/core/files_test.go"
+    ],
+    "audit": [
+      "backend/internal/core/audit_query.go",
+      "backend/internal/core/audit_query_test.go"
+    ],
+    "notifications": [
+      "backend/internal/core/task_notifications.go",
+      "backend/internal/core/task_notifications_test.go"
+    ]
+  },
+  "consumers": {
+    "portal": "frontend/frontend/src/api/core.ts",
+    "p1": "functions/p1_platform/boundary.py",
+    "p2": "functions/p2-image/backend/brand_registry.py",
+    "p3": "functions/p3/api.py",
+    "p4": "functions/p4/platform.py",
+    "plugin": "frontend/public-extension/extension/manifest.json"
+  },
+  "smoke": {
+    "project": "scripts/test_core_governance.py",
+    "core": "backend/internal/core/grant_validity_test.go",
+    "plugin": "frontend/public-extension/test/test_release.py"
+  },
+  "coverage": {
+    "commit": "609c3fa354cc2f7880483d016bc47a812ca0b216",
+    "path": "governance/core-catalog.json",
+    "sha256": "92f48fa1a844f539d00b3aa21469d7ab9f9dd059a22dcfe9e6cb93bcbdb21479"
+  },
+  "retained_trees": [
+    "9b4c1e91dac18a8f3fe75cea918e13ebadef5808",
+    "6db43fedb410d4a56aa680fea64820e0c378f02a",
+    "53ef75c5edd48590bc38e88c8acc8e402dbac43c"
+  ]
+}

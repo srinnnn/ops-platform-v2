@@ -231,7 +231,7 @@ func mgRolePermissions(tx *gorm.DB, perms []Permission) error {
 		if err := authorizationLookup(tx.First(&app, "id = ?", p.ApplicationID).Error, "VALIDATION_ERROR", 422); err != nil {
 			return err
 		}
-		if app.ModuleID != p.ModuleID || !contains(app.Actions, p.Action) {
+		if retiredReportApplication(app.ID) || app.ModuleID != p.ModuleID || !contains(app.Actions, p.Action) {
 			return fail("VALIDATION_ERROR", 422)
 		}
 	}
@@ -471,27 +471,38 @@ func (a *App) registerManagement() {
 				return nil, e
 			}
 		}
-		type applicationEntry struct {
-			Application
-			PromotionPlatform bool `json:"promotion_platform,omitempty"`
-		}
-		rows := []applicationEntry{}
+		rows := []Application{}
 		all := []Application{}
 		if e := tx.Order("id").Find(&all).Error; e != nil {
 			return nil, e
 		}
 		for _, app := range all {
+			if retiredReportApplication(app.ID) {
+				// Only the administrator verifying their own application write
+				// needs the catalog row. Never restore a business entry.
+				if bid != "" || !a.Config.OperationReceipts {
+					continue
+				}
+				var pending int64
+				if e := tx.Model(&OperationReceipt{}).
+					Where("employee_id = ? AND state = ? AND acknowledgement_state = ?", p.EmployeeID, receiptCommitted, receiptUnacknowledged).
+					Where("operation_type IN ? AND result_type = ?", []string{"application.create", "application.update"}, "application").
+					Where("result_id = ? AND result_module_id = ? AND result_revision BETWEEN 1 AND ?", app.ID, app.ModuleID, app.Revision).
+					Count(&pending).Error; e != nil {
+					return nil, e
+				}
+				if pending == 0 {
+					continue
+				}
+			}
 			if bid == "" {
-				rows = append(rows, applicationEntry{Application: app})
+				rows = append(rows, app)
 				continue
 			}
 			for _, action := range app.Actions {
 				err := authorize(tx, p, bid, app.ModuleID, app.ID, action)
 				if err == nil {
-					enrolled := bid == rapidoSITBrand && app.Active &&
-						((app.ModuleID == "P3" && app.ID == rapidoPromotionApp) || (app.ModuleID == "P4" && app.ID == rapidoSITApplication)) &&
-						a.registeredPilotScope(bid, rapidoSITApplication)
-					rows = append(rows, applicationEntry{Application: app, PromotionPlatform: enrolled})
+					rows = append(rows, app)
 					break
 				}
 				if !isAuthorizationDenial(err) {
@@ -509,7 +520,7 @@ func (a *App) registerManagement() {
 		if e := decode(r, &b); e != nil {
 			return nil, e
 		}
-		if !validID(b.ID) || !checkModule(b.Module) || !checkName(b.Name) || !mgActions(b.Actions) {
+		if !validID(b.ID) || retiredReportApplication(b.ID) || !checkModule(b.Module) || !checkName(b.Name) || !mgActions(b.Actions) {
 			return nil, fail("VALIDATION_ERROR", 422)
 		}
 		out, e := idem(tx, p, r.Header.Get("Idempotency-Key"), "applications:create", b, func() (any, error) {
@@ -542,6 +553,9 @@ func (a *App) registerManagement() {
 			return nil, fail("VALIDATION_ERROR", 422)
 		}
 		aid := r.PathValue("application_id")
+		if retiredReportApplication(aid) && (b.Active == nil || *b.Active || b.Actions != nil || b.Name != nil) {
+			return nil, fail("BRAND_NOT_ENABLED", 403)
+		}
 		return idem(tx, p, r.Header.Get("Idempotency-Key"), "application:update:"+aid, b, func() (any, error) {
 			var row Application
 			if e := mgFind(tx, &row, "id = ?", aid); e != nil {
@@ -702,6 +716,9 @@ func (a *App) mgOpening(tx *gorm.DB, r *http.Request, p Principal) (any, error) 
 	}
 	if e := mgManage(tx, p, bid, b.Module, aid, "brand.application.manage"); e != nil {
 		return nil, e
+	}
+	if *b.Enabled && retiredReportApplication(aid) {
+		return nil, fail("BRAND_NOT_ENABLED", 403)
 	}
 	return idem(tx, p, r.Header.Get("Idempotency-Key"), "opening:"+bid+":"+aid, b, func() (any, error) {
 		var brand Brand
@@ -865,7 +882,7 @@ func (a *App) mgGrant(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 	if !module.Active || !module.Confirmed || module.Epoch != brand.Epoch {
 		return nil, fail("PARENT_MEMBERSHIP_REQUIRED", 403)
 	}
-	if app.ModuleID != b.Module || !app.Active {
+	if retiredReportApplication(app.ID) || app.ModuleID != b.Module || !app.Active {
 		return nil, fail("BRAND_NOT_ENABLED", 403)
 	}
 	var opening BrandApplication

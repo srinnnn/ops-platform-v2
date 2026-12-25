@@ -9,7 +9,7 @@ import (
 )
 
 func TestP4TenAutomaticHandoffs(t *testing.T) {
-	for _, tool := range []string{"bape", "rapido", "columbia"} {
+	for _, tool := range []string{"export", "coupon", "workbook"} {
 		t.Run(tool, func(t *testing.T) {
 			f, c := pilotStartFixture(t, tool)
 			pending := map[string]string{}

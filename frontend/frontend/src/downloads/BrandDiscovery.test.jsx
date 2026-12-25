@@ -12,8 +12,16 @@ beforeEach(()=>{
   vi.stubGlobal('PointerEvent',class extends MouseEvent{constructor(type,options){super(type,options);this.pointerId=options.pointerId;this.pointerType=options.pointerType;}});
 });
 afterEach(()=>{cleanup();vi.unstubAllGlobals();preference.reduce=false;});
+it('keeps the unauthenticated catalog empty and does not start an empty carousel',()=>{
+  expect(downloadCatalog).toEqual([]);
+  render(<BrandDiscovery catalog={downloadCatalog} onSelect={vi.fn()}/>);
+  expect(screen.getByRole('status').textContent).toBe('暂无可展示的品牌。');
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(requestAnimationFrame).not.toHaveBeenCalled();
+});
 function setup(onSelect=vi.fn()){
-  const {container}=render(<BrandDiscovery catalog={downloadCatalog} onSelect={onSelect}/>);
+  const directory=Array.from({length:12},(_,i)=>({code:'demo'+i,name:'测试目录'+i,tools:[]}));
+  const {container}=render(<BrandDiscovery catalog={directory} onSelect={onSelect}/>);
   const root=screen.getByRole('group',{name:'可联动拖动的品牌巡览'});
   root.setPointerCapture=vi.fn();root.hasPointerCapture=()=>false;
   container.querySelectorAll('.brand-loop-segment').forEach(e=>Object.defineProperty(e,'offsetWidth',{value:1200,configurable:true}));
@@ -46,11 +54,11 @@ it('moves rows in opposite directions from either row and suppresses the click a
     fireEvent.click(button,{detail:1});
     expect(onSelect).not.toHaveBeenCalled();
   }
-  const button=screen.getByRole('button',{name:'查看ANTA 安踏工具包'});
+  const button=screen.getByRole('button',{name:'查看测试目录0工具包'});
   fireEvent.pointerDown(button,{pointerId:2,pointerType:'mouse',button:0,clientX:100,clientY:50});
   fireEvent.pointerUp(button,{pointerId:2,pointerType:'mouse',button:0,clientX:100,clientY:50});
   fireEvent.click(button,{detail:1});
-  expect(onSelect).toHaveBeenCalledWith('ANTA');
+  expect(onSelect).toHaveBeenCalledWith('demo0');
 });
 it('retains vertical touch scrolling and supports manual linked dragging under reduced motion',()=>{
   preference.reduce=true;

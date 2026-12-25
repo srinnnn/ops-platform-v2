@@ -1,11 +1,14 @@
 import {createHash} from 'node:crypto';
 
 const fixtures = new Map([
-  ['f394db42f21dc0b14546113c6bad3224', {app:'p1-biore-daily-report',report:'碧柔合成日报',table:'sample_biore_orders',
+  ['synthetic-payments', {name:'合成品牌甲',app:'sample-payments',report:'合成支付报表',table:'sample_payments',
     column:'paid_amount',definition:'合成订单的支付金额。',missing:'未收到支付记录。',difference:'本例按支付日期归集。'}],
-  ['e4df136a99874a164cf5910e8f8921c9', {app:'p1-anf-hco-daily-report',report:'ANF 合成报数',table:'sample_anf_orders',
+  ['synthetic-refunds', {name:'合成品牌乙',app:'sample-refunds',report:'合成退款核对表',table:'sample_refunds',
     column:'net_amount',definition:'合成订单扣除退款后的金额。',missing:'退款核对尚未完成。',difference:'本例按退款核对日期归集。'}],
 ]);
+
+export const dictionaryScopes = [...fixtures].map(([brandId, {name, app, report}]) =>
+  ({brandId, name, applicationId:app, report}));
 
 const version='sample-v1';
 const catalog=Object.fromEntries([...fixtures].map(([brand,spec])=>[brand,[{

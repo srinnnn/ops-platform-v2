@@ -1,4 +1,2 @@
-import brands from './prototype-brands.json';
-
-// Prototype presentation fixtures only. Production passes the authorized Core brand catalog.
-export const downloadCatalog = brands.map(brand=>({...brand,tools:[]}));
+// Only the authenticated catalog can populate the directory.
+export const downloadCatalog = Object.freeze([]);

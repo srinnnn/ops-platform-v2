@@ -22,7 +22,7 @@ type ReviewAcceptanceTask struct {
 }
 
 const reviewAcceptanceMode = "SIT_SYNTHETIC_ACCEPTANCE"
-const reviewAcceptanceDataset = "af-hco-device-link-v1"
+const reviewAcceptanceDataset = "paired-device-link-v1"
 const reviewAcceptanceOrigin = "https://rscsiyu-sit.baozun.com"
 
 func (c Config) validateReviewAcceptance() error {
@@ -38,8 +38,8 @@ func (c Config) validateReviewAcceptance() error {
 	for _, item := range c.ReviewAcceptanceTasks {
 		if !validID(item.TaskID) || !validID(item.ExecutionID) || !validID(item.EmployeeID) ||
 			!validSHA256(item.StandardSHA256) || item.ExpiresAt.IsZero() || seen[item.TaskID] ||
-			(item.BrandID != anfToolkitBrand && item.BrandID != hcoToolkitBrand) ||
-			!slices.Contains(c.ReleasedReviewScopes, ReviewPilotScope{BrandID: item.BrandID, ApplicationID: anfHcoToolkitApp}) {
+			(item.BrandID != reviewProfiles["primary"].BrandID && item.BrandID != reviewProfiles["partner"].BrandID) ||
+			!slices.Contains(c.ReleasedReviewScopes, ReviewPilotScope{BrandID: item.BrandID, ApplicationID: reviewProfiles["primary"].ApplicationID}) {
 			return invalid
 		}
 		seen[item.TaskID] = true
@@ -52,7 +52,7 @@ func (a *App) reviewAcceptanceSource(tx *gorm.DB, g reviewSessionGrant) (map[str
 		if item.TaskID != g.TaskID {
 			continue
 		}
-		if a.Config.validateReviewAcceptance() != nil || g.ApplicationID != anfHcoToolkitApp ||
+		if a.Config.validateReviewAcceptance() != nil || g.ApplicationID != reviewProfiles["primary"].ApplicationID ||
 			item.EmployeeID != g.EmployeeID || item.BrandID != g.BrandID ||
 			item.ExecutionID != g.ExecutionID || !item.ExpiresAt.After(now()) {
 			return nil, fail("REVIEW_ACCEPTANCE_SCOPE_MISMATCH", 409)

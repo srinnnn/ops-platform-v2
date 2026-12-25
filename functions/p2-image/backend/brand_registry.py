@@ -1,7 +1,6 @@
 """Brand registration and isolated workbench runtimes behind one local page."""
 from __future__ import annotations
 import copy
-import http.client
 import importlib.util
 import json
 import os
@@ -46,25 +45,38 @@ def normalize_product(item, brand, explicit_code=''):
     return result
 
 class Registry:
-    def __init__(self, data_root, initial_pools=()):
+    def __init__(self, data_root):
         self.root=Path(data_root).resolve()
         self.path=self.root/'brands.json'
         self.lock=threading.RLock()
         with self.lock:
             if not self.path.exists():
-                self._save({'version':1,'brands':[{'code':'ANTA','name':'安踏',
-                    'aliases':['安踏儿童'],'folder_ids':list(initial_pools)}]})
+                self._save({'version':1,'brands':[]})
             self._read()
+
+    def require_active(self):
+        if not self.list():
+            raise ValueError('没有启用的品牌，请先在数据目录的 brands.json 中登记品牌并配置账号授权')
 
     def _read(self):
         result=json.loads(self.path.read_text(encoding='utf-8'))
         if result.get('version')!=1 or not isinstance(result.get('brands'),list):
             raise ValueError('品牌配置格式无效')
-        seen=set()
+        from dam_folder_settings import folder_id
+        seen, pools = set(), set()
         for b in result['brands']:
             if brand_code(b['code'])!=b['code'] or b['code'] in seen:
                 raise ValueError('品牌编码配置无效或重复')
             seen.add(b['code'])
+            if not isinstance(b.get('folder_ids'),list):
+                raise ValueError('图池配置必须为列表')
+            for value in b['folder_ids']:
+                if folder_id(value) != value or value in pools:
+                    raise ValueError('图池编号必须是正整数且不能重复绑定')
+                pools.add(value)
+            directory = self.root/'brands'/b['code']/'data'
+            if directory.resolve() != directory:
+                raise ValueError('数据目录不能指向其他位置')
         return result
 
     def _save(self, data):
@@ -86,7 +98,6 @@ class Registry:
             return copy.deepcopy(records if include_inactive else [b for b in records if not b.get('disabled') and not b.get('deleted')])
 
     def has_data(self, code):
-        if code=='ANTA': return True
         record=next(b for b in self.list(True) if b['code']==code)
         if record['folder_ids']: return True
         folder=self.root/'brands'/code/'data'
@@ -106,7 +117,8 @@ class Registry:
         return False
 
     def management(self):
-        return [{**b,'has_data':self.has_data(b['code']),'protected':b['code']=='ANTA'} for b in self.list(True)]
+        active = {b['code'] for b in self.list()}
+        return [{**b,'has_data':self.has_data(b['code']),'protected':active == {b['code']}} for b in self.list(True)]
 
     def edit(self, code, name, new_code, value):
         code=brand_code(code); new_code=brand_code(new_code)
@@ -123,7 +135,7 @@ class Registry:
             old=self.root/'brands'/code;new=self.root/'brands'/new_code
             moved=False
             if code!=new_code:
-                if new.exists(): raise ValueError('目标品牌目录已存在，不能覆盖')
+                if new.resolve()!=new or new.exists(): raise ValueError('目标品牌目录已存在，不能覆盖')
                 if old.exists(): os.replace(old,new);moved=True
                 else: (new/'data').mkdir(parents=True)
             try:
@@ -135,10 +147,11 @@ class Registry:
 
     def set_lifecycle(self, code, action):
         code=brand_code(code)
-        if code=='ANTA': raise ValueError('默认品牌不能删除或停用，可修改名称和别名')
         with self.lock:
             data=self._read();record=next((b for b in data['brands'] if b['code']==code),None)
             if record is None: raise ValueError('品牌不存在')
+            if action in ('delete','disable') and not any(b['code']!=code for b in self.list()):
+                raise ValueError('请先登记并启用另一个品牌，再停用或删除当前品牌')
             if action=='delete':
                 if self.has_data(code): raise ValueError('品牌已有数据或图池关联，请使用停用，不能删除')
                 record.update(disabled=True,deleted=True)
@@ -156,7 +169,7 @@ class Registry:
 
     def data_dir(self, code):
         code=self.get(code)['code']
-        return self.root if code=='ANTA' else self.root/'brands'/code/'data'
+        return self.root/'brands'/code/'data'
 
     def _check_names(self, data, record):
         wanted={v.casefold() for v in [record['name'],record['code'],*record['aliases']]}
@@ -175,7 +188,9 @@ class Registry:
             self._check_names(data,record)
             # No vector DB or default assets are copied from another brand.
             directory=self.root/'brands'/code/'data'
-            directory.mkdir(parents=True,exist_ok=True)
+            if directory.resolve()!=directory or directory.exists():
+                raise ValueError('该编码已有数据目录，请先核实归属，不能直接接入')
+            directory.mkdir(parents=True)
             data['brands'].append(record)
             self._save(data)
         return copy.deepcopy(record)
@@ -225,9 +240,8 @@ class Gateway:
         self.lock=threading.RLock()
 
     def runtime(self,code):
-        record=self.registry.get(code)
-        if code=='ANTA': return self.owner
         with self.lock:
+            code=self.registry.get(code)['code']
             if code not in self.workers:
                 name='_dam_brand_'+code+'_'+uuid.uuid4().hex
                 spec=importlib.util.spec_from_file_location(name,self.source)
@@ -236,17 +250,17 @@ class Gateway:
                 sys.modules[name]=module
                 try:
                     spec.loader.exec_module(module)
-                    worker=module.Workbench(('127.0.0.1',0))
-                    thread=threading.Thread(target=worker.serve_forever,daemon=True,name='brand-'+code)
-                    thread.start()
+                    worker=module.Workspace(self.owner)
                 except Exception:
                     sys.modules.pop(name,None)
                     raise
-                self.workers[code]=(worker,thread,name)
+                self.workers[code]=(worker,name)
             return self.workers[code][0]
 
     def selected(self,handler):
         query=parse_qs(urlsplit(handler.path).query,keep_blank_values=True)
+        if hasattr(handler.headers,'get_all') and len(handler.headers.get_all('X-Brand-Code',[]))>1:
+            raise ValueError('品牌请求头重复')
         supplied=handler.headers.get('X-Brand-Code')
         if 'brand' in query and (len(query['brand'])!=1 or not query['brand'][0].strip()):
             raise ValueError('品牌参数无效，不能退回默认品牌')
@@ -256,9 +270,13 @@ class Gateway:
         if supplied and 'brand' in query and brand_code(supplied)!=brand_code(query['brand'][0]):
             raise ValueError('页面品牌与请求品牌不一致')
         ref=urlsplit(handler.headers.get('Referer',''))
-        if not code and ref.netloc==handler.headers.get('Host'):
-            code=parse_qs(ref.query).get('brand',[''])[0]
-        return self.registry.get(code or 'ANTA')['code']
+        if not code and ref.netloc and ref.netloc==handler.headers.get('Host'):
+            values=parse_qs(ref.query,keep_blank_values=True).get('brand',[])
+            if len(values)==1:
+                code=values[0]
+        if not code:
+            raise ValueError('缺少品牌，请从工作台打开对应品牌')
+        return self.registry.get(code)['code']
 
     def dispatch(self,handler):
         path=urlsplit(handler.path).path
@@ -295,12 +313,10 @@ class Gateway:
                             result=self.registry.edit(target,data.get('name') or self.registry.get(target)['name'],data.get('code'),data.get('aliases',[]))
                         else: result=self.registry.set_lifecycle(target,path.rsplit('/',1)[1])
                         if worker and (result['code']!=target or result.get('disabled')):
-                            runtime,thread,module_name=self.workers.pop(target)
-                            runtime.shutdown();runtime.server_close();thread.join(timeout=5)
+                            _,module_name=self.workers.pop(target)
                             sys.modules.pop(module_name,None)
                 handler._json({'brand':result})
                 return True
-            if code=='ANTA': return False
             origin=handler.headers.get('Origin')
             allowed_origins = {f'http://localhost:{self.owner.server_port}',
                                f'http://127.0.0.1:{self.owner.server_port}'}
@@ -311,25 +327,14 @@ class Gateway:
                 handler._error('请求来源无效',403); return True
             length=int(handler.headers.get('Content-Length',0))
             if length<0 or length>150*1024*1024: raise ValueError('请求数据大小无效')
-            body=handler.rfile.read(length) if length else None
-            headers={k:v for k,v in handler.headers.items() if k.lower() not in {'host','origin','connection','transfer-encoding'}}
             with self.lock:
                 target=self.runtime(code)
                 self.inflight[code]=self.inflight.get(code,0)+1
-            conn=http.client.HTTPConnection('127.0.0.1',target.server_port,timeout=3600)
             try:
-                conn.request(handler.command,handler.path,body,headers)
-                response=conn.getresponse()
-                payload=response.read()
-                handler.send_response(response.status)
-                for key,value in response.getheaders():
-                    if key.lower() not in {'server','date','connection','transfer-encoding','content-length'}:
-                        handler.send_header(key,value)
-                handler.send_header('Content-Length',str(len(payload)))
-                handler.end_headers()
-                handler.wfile.write(payload)
+                # Only the authenticated gateway listens. A workspace must
+                # never expose its own HTTP port without the access checks.
+                target.dispatch(handler)
             finally:
-                conn.close()
                 with self.lock: self.inflight[code]-=1
             return True
         except Exception as exc:
@@ -337,7 +342,6 @@ class Gateway:
             return True
 
     def close(self):
-        for worker,thread,name in list(self.workers.values()):
-            worker.shutdown(); worker.server_close(); thread.join(timeout=5)
+        for _,name in list(self.workers.values()):
             sys.modules.pop(name,None)
         self.workers.clear()

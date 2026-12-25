@@ -95,7 +95,7 @@ DATA = (_BRAND_CONTEXT["registry"].data_dir(_BRAND_CONTEXT["code"])
         if _BRAND_CONTEXT else Path(os.environ.get("DAM_DATA_DIR", str(HERE / "data"))))
 DEFAULT_IMAGES = DAM_DIR / "图片"
 DEFAULT_WORKBOOK = Path(os.environ.get("DAM_WORKBOOK", str(DAM_DIR / "商品大表.xlsx")))
-if _BRAND_CONTEXT and _BRAND_CONTEXT["code"] != "ANTA":
+if _BRAND_CONTEXT:
     DEFAULT_IMAGES = DATA / "images"
     DEFAULT_WORKBOOK = DATA / "products.xlsx"
 COLOR_CODES = {"黑色": "BLACK", "米白色": "OFFWHITE", "棕黄色": "BROWNYELLOW"}
@@ -211,7 +211,7 @@ PRODUCT_COLUMN_ALIASES = {
 
 
 def _clean_brand(value: str) -> str:
-    """去除品牌值里的平台前缀，如 '4:安踏儿童' -> '安踏儿童'。"""
+    """去除品牌值里的平台前缀，如 '4:示例甲' -> '示例甲'。"""
     text = str(value or "").strip()
     for sep in (":", "："):
         head, _, rest = text.partition(sep)
@@ -383,16 +383,14 @@ def make_rows(images: list[str], products: list[dict[str, str]],
     return output
 
 
-class Workbench(ThreadingHTTPServer):
-    def __init__(self, address: tuple[str, int]):
-        super().__init__(address, Handler)
-        from workbench_auth import AccessControl
-        self.access = AccessControl()
-        if address[0] not in {'127.0.0.1', 'localhost', '::1'} and not self.access.enabled:
-            self.server_close()
-            raise ValueError('非本机监听必须启用 DAM_AUTH_REQUIRED=1 或统一登录')
+class Workspace:
+    """Project state and handlers share only the gateway's access policy and transport."""
+
+    def __init__(self, owner):
         self.gateway = None
-        self.listen_host = address[0]
+        self.listen_host = owner.listen_host
+        self.server_port = owner.server_port
+        self.access = owner.access
         self.token = secrets.token_urlsafe(32)
         self.image_root = DEFAULT_IMAGES
         self.lock = threading.Lock()
@@ -411,6 +409,33 @@ class Workbench(ThreadingHTTPServer):
         self.brand_job_lock = threading.Lock()
         self.catalog_lock = threading.Lock()
         self.catalog_job = {"state": "idle", "done": 0, "total": 0, "message": "尚未执行大表更新"}
+
+    def dispatch(self, request):
+        # Reuse the parsed request and streams. Keep the gateway handler
+        # intact for connection cleanup and the next HTTP request.
+        local = Handler.__new__(Handler)
+        local.__dict__.update(vars(request))
+        local.server = self
+        try:
+            {"GET": local.do_GET, "POST": local.do_POST, "PUT": local.do_PUT}[request.command]()
+        finally:
+            request.close_connection = local.close_connection
+
+
+class Workbench(ThreadingHTTPServer):
+    def __init__(self, address: tuple[str, int], *, registry=None):
+        super().__init__(address, Handler)
+        from workbench_auth import AccessControl
+        self.access = AccessControl()
+        self.listen_host = address[0]
+        if self.listen_host not in {'127.0.0.1', 'localhost', '::1'} and not self.access.enabled:
+            self.server_close()
+            raise ValueError('非本机监听必须启用 DAM_AUTH_REQUIRED=1 或统一登录')
+        if registry is None:
+            Workspace.__init__(self, self)
+        else:
+            self.token = secrets.token_urlsafe(32)
+            self.gateway = brand_registry.Gateway(self, Path(__file__), registry)
 
 
 def brand_batch_dir(batch: str) -> Path:
@@ -679,28 +704,7 @@ HUOPAN_CONFIG_FILE = DATA / "huopan_config.json"
 
 
 def _default_huopan_config() -> dict[str, object]:
-    """First-run default: the original 中秋国庆 board, kept so existing users don't lose it."""
-    if _BRAND_CONTEXT and _BRAND_CONTEXT["code"] != "ANTA":
-        return {"active_id": "", "boards": []}
-    file_path = Path(os.environ.get("DAM_HUOPAN_FILE", str(DAM_DIR / "安踏儿童中秋国庆货盘.xlsx")))
-    if not file_path.is_file():
-        return {"active_id": "", "boards": []}
-    return {
-        "active_id": "guoqing_2026",
-        "boards": [
-            {
-                "id": "guoqing_2026",
-                "name": "安踏儿童中秋国庆货盘",
-                "file": str(file_path),
-                "sheets": [
-                    {"sheet": "棉羽主推", "label": "棉羽主题", "kuan_col": "A"},
-                    {"sheet": "长装-2件6折", "label": "长装2件6折", "kuan_col": "A"},
-                    {"sheet": "晴雨甲-折上9折", "label": "晴雨甲折上9折", "kuan_col": "F"},
-                    {"sheet": "新增货盘", "label": "新增货盘", "kuan_col": "F"},
-                ],
-            }
-        ],
-    }
+    return {"active_id": "", "boards": []}
 
 
 def load_huopan_config() -> dict[str, object]:
@@ -733,11 +737,21 @@ def save_huopan_config(cfg: dict[str, object]) -> None:
             temporary.unlink()
 
 
+def checked_input(path: Path) -> Path:
+    """Allow selected sources outside the runtime, never another workspace or its parent."""
+    resolved = path.expanduser().resolve()
+    if _BRAND_CONTEXT:
+        root = _BRAND_CONTEXT["registry"].root
+        if root.is_relative_to(resolved) or (resolved.is_relative_to(root) and not resolved.is_relative_to(DATA)):
+            raise ValueError("请使用当前品牌的文件，不能读取其他品牌或旧数据目录")
+    return resolved
+
+
 def _resolve_huopan_path(raw: str) -> Path:
     p = Path(str(raw)).expanduser()
     if not p.is_absolute():
-        p = DAM_DIR / p
-    return p
+        p = (DATA if _BRAND_CONTEXT else DAM_DIR) / p
+    return checked_input(p)
 
 
 def huopan_boards() -> dict[str, object]:
@@ -956,6 +970,9 @@ def cached_auto_job() -> dict[str, object]:
             job = json.loads(AUTO_REVIEW_CACHE.read_text(encoding="utf-8"))
             if (isinstance(job, dict) and job.get("state") == "complete" and
                     isinstance(job.get("rows"), list)):
+                for key in ("images_dir", "product_file"):
+                    if job.get(key):
+                        checked_input(Path(job[key]))
                 for row in job["rows"]:
                     if isinstance(row, dict):
                         apply_vision_fields(row)
@@ -1270,7 +1287,7 @@ class Handler(BaseHTTPRequestHandler):
                     "data_dir": str(DATA),
                     "brand": current_brand(),
                     "has_input": resume or (DEFAULT_IMAGES.is_dir() and DEFAULT_WORKBOOK.is_file()),
-                    "brand_profile": str(DAM_DIR / "brand_profiles" / "anta.json") if not current_brand() or current_brand()["code"] == "ANTA" else str(DATA / "brand_profile.json"),
+                    "brand_profile": str(DATA / "brand_profile.json"),
                     "named_images_dir": str(latest_named_dir() or ""),
                     "model_dir": str(DEFAULT_MODEL),
                     "vision_providers": vision_provider_options(),
@@ -1456,6 +1473,11 @@ class Handler(BaseHTTPRequestHandler):
             if length < 1 or length > MAX_BODY:
                 raise ValueError("请求数据大小无效")
             data = json.loads(self.rfile.read(length))
+            if not isinstance(data, dict):
+                raise ValueError("请求体必须是 JSON 对象")
+            for field in ("path", "images_dir", "product_file", "profile_path", "download_map", "metadata_file", "model_dir"):
+                if string(data.get(field)):
+                    checked_input(Path(string(data[field])))
             route = urlsplit(self.path).path
             with self.server.catalog_lock:
                 if self.server.catalog_job.get("state") == "running" and route in {
@@ -1464,13 +1486,15 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("大表增量更新正在执行，请等待完成")
             if route in {"/api/collage/export", "/api/collage/save", "/api/wireframe/save", "/api/collage/download", "/api/wireframe/download", "/api/product-list/preview", "/api/product-list/download"}:
                 from collage_export import export_collage, save_collage
-                brand = current_brand() or {"code": "ANTA", "name": "安踏", "aliases": ["安踏儿童"]}
+                brand = current_brand()
+                if not brand:
+                    raise ValueError("请先选择已登记的品牌")
                 source = DEFAULT_WORKBOOK
                 if not source.is_file() and CATALOG_DB.is_file():
                     with closing(sqlite3.connect(f"file:{CATALOG_DB.resolve().as_posix()}?mode=ro", uri=True)) as db:
                         version = db.execute("SELECT v.file FROM versions v JOIN settings s ON s.value=v.id WHERE s.key='active_version'").fetchone()
                         if version:
-                            source = Path(version[0])
+                            source = checked_input(Path(version[0]))
                 def product_list_dam_urls(asset_ids):
                     module = self._dam_module()
                     client = module.DamClient(module.load_config())
@@ -1981,7 +2005,7 @@ class Handler(BaseHTTPRequestHandler):
         images = Path(string(data.get("images_dir"))).expanduser().resolve()
         map_name = string(data.get("download_map"))
         download_map = Path(map_name).expanduser().resolve() if map_name else None
-        if current_brand() and current_brand()['code'] != 'ANTA' and profile == (DATA / 'brand_profile.json').resolve():
+        if current_brand() and not profile.exists() and profile == (DATA / 'brand_profile.json').resolve():
             read_products(products)
             book = load_workbook(products, read_only=True, data_only=True)
             try:
@@ -2882,17 +2906,9 @@ def main() -> None:
                         help="监听地址，默认仅本机；需要局域网共享时使用 0.0.0.0")
     parser.add_argument("--port", type=int, default=8766)
     args = parser.parse_args()
-    global _BRAND_CONTEXT
-    pools = []
-    if dam_control:
-        try:
-            pools = [int(v) for v in dam_control.load_config().get("allowed_folder_ids", [])]
-        except Exception:
-            pass  # Naming and retrieval remain available without DAM credentials.
-    registry = brand_registry.Registry(DATA, pools)
-    _BRAND_CONTEXT = {"registry": registry, "code": "ANTA"}
-    server = Workbench((args.host, args.port))
-    server.gateway = brand_registry.Gateway(server, Path(__file__), registry)
+    registry = brand_registry.Registry(DATA)
+    registry.require_active()
+    server = Workbench((args.host, args.port), registry=registry)
     if args.host == "0.0.0.0":
         print(f"图片命名工作台已开放局域网访问：http://<本机局域网IP>:{args.port}/", flush=True)
         print(f"本机访问：http://127.0.0.1:{args.port}/", flush=True)

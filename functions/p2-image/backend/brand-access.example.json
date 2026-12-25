@@ -1,7 +1,7 @@
 {
   "version": 1,
   "users": {
-    "admin": ["ANTA"],
-    "member.example": ["ANTA"]
+    "admin": ["DEMO"],
+    "member.example": ["DEMO"]
   }
 }

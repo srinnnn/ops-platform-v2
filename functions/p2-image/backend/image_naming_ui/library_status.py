@@ -19,7 +19,7 @@ def inspect_brand(root, brand):
     code = brand['code']
     if not code.isascii() or not code.isalnum() or code != code.upper():
         raise ValueError('品牌编码无效')
-    folder = root if code == 'ANTA' else root / 'brands' / code / 'data'
+    folder = root / 'brands' / code / 'data'
     result = dict(name=brand['name'], code=code, built=False, vectorOK=None,
                   metadataIssues=None, count=None, vectorUpdated=None, metadataUpdated=None,
                   state='warning', label='检查失败', reason='', checks={})

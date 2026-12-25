@@ -32,7 +32,7 @@
   </header>
 
   <section class="brand-toolbar" aria-label="品牌管理">
-    <label>当前品牌<select id="brand-picker" aria-label="选择品牌"><option value="ANTA">安踏 / ANTA</option></select></label>
+    <label>当前品牌<select id="brand-picker" aria-label="选择品牌"><option value="" disabled selected>正在读取品牌</option></select></label>
     <button id="brand-add-button" class="button primary" type="button" disabled>＋ 添加品牌</button>
     <button id="brand-settings-button" class="button quiet" type="button" disabled>品牌设置</button>
     <p id="brand-scope-status" class="brand-scope-status" role="status">正在读取品牌配置…</p>
@@ -40,8 +40,8 @@
   <dialog id="brand-dialog" class="brand-dialog" aria-labelledby="brand-dialog-title">
     <form id="brand-form">
       <h2 id="brand-dialog-title">添加品牌</h2>
-      <label>品牌名称<input id="brand-name-input" required maxlength="80" placeholder="例如：李宁"></label>
-      <label>品牌编码<input id="brand-code-input" required maxlength="16" pattern="[A-Za-z][A-Za-z0-9]{1,15}" placeholder="例如：LINING；空品牌可更正"></label>
+      <label>品牌名称<input id="brand-name-input" required maxlength="80" placeholder="例如：示例乙"></label>
+      <label>品牌编码<input id="brand-code-input" required maxlength="16" pattern="[A-Za-z][A-Za-z0-9]{1,15}" placeholder="例如：RIVER；空品牌可更正"></label>
       <label>品牌别名（可选，每行一个）<textarea id="brand-aliases-input" rows="3" placeholder="商品表中使用的其他品牌名称"></textarea></label>
       <p id="brand-dialog-status" class="brand-dialog-status" role="status"></p>
       <div id="brand-lifecycle" hidden style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0"><button id="brand-disable" type="button" class="button quiet">停用当前品牌</button><button id="brand-delete" type="button" class="button quiet">删除空品牌</button></div>

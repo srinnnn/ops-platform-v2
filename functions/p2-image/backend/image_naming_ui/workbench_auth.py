@@ -112,7 +112,7 @@ class AuthStore:
 class _Connection:
     def __init__(self,path): self.path=path
     def __enter__(self): self.db=sqlite3.connect(self.path,timeout=15); return self.db
-    def __exit__(self,kind,value,tb):
+    def __exit__(self,kind,value,traceback):
         try:
             if kind: self.db.rollback()
             else: self.db.commit()
@@ -314,7 +314,7 @@ class AccessControl:
                 fields=parse_qs(handler.rfile.read(length).decode('utf-8'))
                 posted_brands=fields.get('brand',[])
                 if len(posted_brands)!=1: raise ValueError()
-                brand=self.selected_brand(handler,posted_brands[0])
+                if self.selected_brand(handler,posted_brands[0]) != brand: raise ValueError()
                 csrf=fields.get('csrf',[''])[0]
                 if not csrf or not hmac.compare_digest(csrf,cookies.get('dam_login','')): raise ValueError()
                 username=fields.get('username',[''])[0].strip()

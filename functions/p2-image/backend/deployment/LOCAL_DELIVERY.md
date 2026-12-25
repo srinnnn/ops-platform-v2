@@ -14,6 +14,15 @@ python -m venv .venv
 
 创建位于源码目录之外的运行目录（以下示例 D:/p2-runtime），将 brand-access.example.json 复制为 D:/p2-runtime/brand-access.local.json；将 users 中的键改为实际账号，值明确填写该账号可访问的品牌码。没有授权则拒绝访问，管理员也必须列出品牌。文件只由本机管理员维护，禁止提供给 Web 上传功能或提交真实账号授权表。使用操作系统权限保护该文件，修改时以临时文件加原子替换更新。
 
+在同一个运行目录中准备 `brands.json`。全新测试目录可以使用下列虚构示例。已有登记文件请保留，部署时使用各项目自己的编码，并把它与账号授权和访问地址中的编码对齐。
+
+```json
+{"version":1,"brands":[{"code":"DEMO","name":"示例甲","aliases":[],"folder_ids":[]}]}
+```
+
+每个项目使用 `brands/<编码>/data/`，只在本项目目录配置 `products.xlsx`、`images/`、`brand_profile.json` 和 `huopan_config.json`。启动时必须有启用的登记。未登记的旧文件和全局图池不会分给任何项目。容器挂载时登记文件位于 `/data/brands.json`，账号授权另行配置。
+
+
 创建本地管理员（密码交互输入，不出现在命令中）：
 
 ```powershell
@@ -21,7 +30,7 @@ python -m venv .venv
 .venv\Scripts\python deployment/run_local.py --data D:/p2-runtime --grants D:/p2-runtime/brand-access.local.json
 ```
 
-访问 http://127.0.0.1:8766/login?brand=ANTA 。本地入口强制登录、仅监听回环地址。新增普通成员使用同一账号管理脚本的 --role member，并在授权文件中分配品牌。品牌管理等全局操作要求管理员具有全部注册品牌的授权；新品牌创建后需先更新授权文件才可访问。
+访问 http://127.0.0.1:8766/login?brand=DEMO 。本地入口强制登录、仅监听回环地址。新增普通成员使用同一账号管理脚本的 --role member，并在授权文件中分配品牌。品牌管理等全局操作要求管理员具有全部注册品牌的授权；新品牌创建后需先更新授权文件才可访问。
 
 前端是同源静态 HTML/CSS/JS，无 npm 构建；assemble_frontend.py 验证必要文件并生成 SHA256 清单。不要单独用 file:// 或另一端口静态服务访问并假定接口可通。构建产物 dist 不提交 Git；每次切换前端版本后重新装配。两个仓库各有源码，部署时需要二者的固定提交。
 

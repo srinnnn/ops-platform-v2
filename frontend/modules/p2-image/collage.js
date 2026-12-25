@@ -1,5 +1,5 @@
 (() => {
-  const key = 'dam-collage-v1-' + (window.currentBrandCode || 'ANTA');
+  const key = 'dam-collage-v1-' + (window.currentBrandCode);
   const rows = new Map();
   const layouts = new Set(['2x2','2x3','3x2','3x3']);
   let gridRows = 3, gridColumns = 3, basket = [], slots = Array(9).fill(null), busy = false;
@@ -11,7 +11,7 @@
   };
   const e = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const source = row => {
-    const path = '/api/vector/image?filename=' + encodeURIComponent(row.filename || row.image_filename) + '&brand=' + encodeURIComponent(window.currentBrandCode || 'ANTA');
+    const path = '/api/vector/image?filename=' + encodeURIComponent(row.filename || row.image_filename) + '&brand=' + encodeURIComponent(window.currentBrandCode);
     return window.p2Path?.(path) ?? path;
   };
   window.collageAttributes = row => {

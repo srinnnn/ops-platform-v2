@@ -21,8 +21,6 @@ services:
       DAM_PUBLIC_ORIGIN: ${DAM_PUBLIC_ORIGIN:-}
       DAM_PORTAL_URL: ${DAM_PORTAL_URL:-http://127.0.0.1:19104}
       DAM_DATA_DIR: /data
-      DAM_WORKBOOK: /data/source/商品表.xlsx
-      DAM_HUOPAN_FILE: /data/source/安踏儿童中秋国庆货盘.xlsx
       DAM_MODEL_DIR: /models/chinese-clip-vit-base-patch16
       DAM_CONTROL_CONFIG: /data/config/dam_control.local.json
       DAM_CONTROL_SERVER_PY: /app/dam_control_center/server.py

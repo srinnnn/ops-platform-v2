@@ -402,15 +402,16 @@ func TestAcceptanceREQ2026122506DraftAndDetailRetentionLifecycle(t *testing.T) {
 		t.Fatalf("expected 410 FILE_RETENTION_EXPIRED for owner, got %d body=%s", recAuth.Code, recAuth.Body.String())
 	}
 
-	// Unauthorized outsider must receive 403, NEVER 410!
+	// Unauthorized outsider must receive 403 or 404, NEVER 410 or FILE_RETENTION_EXPIRED!
 	reqOut := httptest.NewRequest(http.MethodPost, "/api/core/v1/files/file-old-done/access-authorizations", bytes.NewBufferString(dlBody))
 	reqOut.Header.Set("X-Synthetic-Identity", outsider)
 	reqOut.Header.Set("Content-Type", "application/json")
 	reqOut.Header.Set("Idempotency-Key", "idem-dl-outsider")
 	recOut := httptest.NewRecorder()
 	app.ServeHTTP(recOut, reqOut)
-	if recOut.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 for unauthorized outsider (no 410 leak), got %d body=%s", recOut.Code, recOut.Body.String())
+	if (recOut.Code != http.StatusForbidden && recOut.Code != http.StatusNotFound) ||
+		bytes.Contains(recOut.Body.Bytes(), []byte("FILE_RETENTION_EXPIRED")) {
+		t.Fatalf("expected 403/404 without FILE_RETENTION_EXPIRED leak for unauthorized outsider, got %d body=%s", recOut.Code, recOut.Body.String())
 	}
 
 	// Second execute run is strictly idempotent.

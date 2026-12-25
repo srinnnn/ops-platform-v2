@@ -423,6 +423,31 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checker._check_template_split(history, before, {**after, "sdk/new.py": other})
 
+    def test_preview_split_binds_calculators_registry_and_both_listeners(self):
+        from check_delivery_source import tree
+        history, catalog, before, after = map(tree, (
+            checker.REFERENCE, checker.COVERAGE["commit"], checker.PREVIEW_BASE, checker.PREVIEW_SOURCE))
+        verified = checker._check_preview_split(history, catalog, before, after)
+        removed = before.keys() - after.keys()
+        changed = {p for p in before.keys() & after.keys() if before[p] != after[p]}
+        self.assertEqual((len(removed), len(changed)), (12, 14))
+        self.assertIn(checker.CONSUMERS["p3"], changed)
+        other = after[checker.CONSUMERS["p1"]]
+        for name in removed | changed:
+            self.assertIn(before[name][1], verified)
+            self.assertIn((history if name in history else catalog)[name][1], verified)
+            with self.assertRaises(ValueError):
+                checker._check_preview_split(history, catalog, before, {**after, name: before[name]})
+            with self.assertRaises(ValueError):
+                checker._check_preview_split(history, catalog, {**before, name: other}, after)
+        with self.assertRaises(ValueError):
+            checker._check_preview_split(history, {}, before, after)
+        with self.assertRaises(ValueError):
+            checker._check_preview_split({p: v for p, v in history.items() if p not in removed}, catalog, before, after)
+        for name in ("sdk/fixture.js", "functions/p3/another.py", "functions/p3/auth.py"):
+            with self.assertRaises(ValueError):
+                checker._check_preview_split(history, catalog, before, {**after, name: other})
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

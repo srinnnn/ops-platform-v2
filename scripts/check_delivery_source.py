@@ -757,13 +757,13 @@ def candidate_main(*, prepare=False, source_ref='HEAD', release=False, company_r
     if release and (not company_repositories or set(company_repositories) != set(COMPONENT_TARGETS)):
         raise ValueError('RELEASE_PENDING: explicit local Git repositories for core, portal and functions are required')
     public = not (prepare or release or candidate_kind)
-    if not public and PUBLIC_PATH in tree('HEAD'):
-        raise ValueError('Project preparation and release require a separate project checkout')
     paths = ['backend', 'frontend', 'functions'] + (['sdk', PUBLIC_PATH] if public else [])
     dirty = subprocess.check_output(['git', '--no-optional-locks', '-C', str(ROOT), 'status', '--porcelain', '--untracked-files=all',
                                      '--', *paths], text=True)
     if dirty.strip():
         raise ValueError('Candidate source is uncommitted; no fixed-source or release verification is possible')
+    if not public and PUBLIC_PATH in tree('HEAD'):
+        raise ValueError('Project preparation and release require a separate project checkout')
     if prepare:
         kind = candidate_kind or P4_CANDIDATE_KIND
         path = candidate_path(kind)

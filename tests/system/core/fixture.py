@@ -14,13 +14,12 @@ import sqlite3
 
 EMPLOYEE = "system-fixture-employee"
 BIORE = "f394db42f21dc0b14546113c6bad3224"
-BAPE = "b3fcfcc319ba669fae2a92780cc62601"
 
 # P1 checks Core permissions and task isolation with a synthetic read-only application.
 SCOPES = {
     "P1": ("p1-local-fixture-brand", "p1-local-fixture-app", ("view",)),
     "P2": ("p2-local-fixture-brand", "p2-local-fixture-app", ("view", "workbench.post")),
-    "P3": (BAPE, "p3-bape-price-adjustment", ("view",)),
+    "P3": ("p3-local-fixture-brand", "p3-local-fixture-app", ("view",)),
     "P4": (BIORE, "p4-biore-review", ("view", "execute", "file.upload", "file.download")),
 }
 

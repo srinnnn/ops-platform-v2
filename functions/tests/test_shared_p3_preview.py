@@ -3,6 +3,7 @@
 import asyncio
 import json
 from contextlib import ExitStack, closing
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import socket
@@ -18,10 +19,11 @@ from starlette.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from functions_listener import compose_listener, main as run_functions
-from p3.api import BAPE_BRAND, MAX_REQUEST_BYTES, PREVIEWS, PRICE_APP
+from p3.api import MAX_REQUEST_BYTES, PREVIEWS
 from p3.asgi import create_asgi_application
-from p3.tests.test_previews import PRICE, price_request
-from p3.tests.test_rapido_preview import APP as RAPIDO_APP, BRAND as RAPIDO_BRAND, PATH as RAPIDO, digest, promotion
+from p3.tests.test_previews import (
+    APP, DRAFT, DRAFT_APP, PREVIEW, SECOND_STORE, STORE, TEST_ROUTES, sample_request,
+)
 from p4.cli import enable_container_health
 from p4.platform import create_app
 
@@ -66,10 +68,40 @@ def start_core(resources, brand, app, module):
     return core
 
 
-def test_preview_requires_a_p3_grant_through_the_shared_listener(monkeypatch):
+def digest(body):
+    raw = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return sha256(raw.encode()).hexdigest()
+
+
+@pytest.fixture
+def synthetic_routes(monkeypatch):
+    assert PREVIEWS == {}
+    for route, entry in TEST_ROUTES.items():
+        monkeypatch.setitem(PREVIEWS, route, entry)
+
+
+def test_unregistered_preview_is_unavailable_even_with_an_enabled_listener(monkeypatch):
+    assert not PREVIEWS
+    monkeypatch.setenv("OPS_FUNCTIONS_P3_PREVIEW", "1")
+    monkeypatch.setenv("OPS_P3_CORE_ORIGIN", "http://127.0.0.1:9")
+    monkeypatch.setenv("OPS_P3_PUBLIC_ORIGIN", ORIGIN)
+
+    async def existing_listener(*_):
+        pytest.fail("Unknown previews must not be forwarded")
+
+    with closing(TestClient(compose_listener(existing_listener))) as client:
+        assert client.get("/api/p3/v1/health").json()["authorization_configured"]
+        for path in (PREVIEW, DRAFT):
+            for headers in ({}, AUTH_HEADERS):
+                response = client.post(path, json=sample_request(), headers=headers)
+                assert response.status_code == 404
+                assert response.json() == {"error": {"code": "RESOURCE_NOT_FOUND"}}
+
+
+def test_preview_requires_a_p3_grant_through_the_shared_listener(monkeypatch, synthetic_routes):
     with ExitStack() as resources:
         state = Path(resources.enter_context(TemporaryDirectory(prefix="p3-p4-")))
-        core = start_core(resources, BAPE_BRAND, PRICE_APP, "P1")
+        core = start_core(resources, STORE, APP, "P1")
 
         p4 = create_app("http://127.0.0.1:9", state, {})
         enable_container_health(p4)
@@ -101,67 +133,65 @@ def test_preview_requires_a_p3_grant_through_the_shared_listener(monkeypatch):
         with httpx.Client(base_url=f"http://{host}:{port}", timeout=5, trust_env=False) as client:
             assert client.get("/api/health").json() == {"status": "ok", "service": "p4"}
             assert client.get("/api/p3/v1/health").json()["authorization_configured"]
-            assert client.post(PRICE, json=price_request()).status_code == 401
-            assert client.post(PRICE, json=price_request(), headers={**AUTH_HEADERS, "Origin": "https://wrong.invalid"}).status_code == 403
-            assert client.post(PRICE, json=price_request(), headers={**AUTH_HEADERS, "X-CSRF-Token": "wrong-csrf"}).status_code == 403
+            assert client.post(PREVIEW, json=sample_request()).status_code == 401
+            assert client.post(PREVIEW, json=sample_request(), headers={**AUTH_HEADERS, "Origin": "https://wrong.invalid"}).status_code == 403
+            assert client.post(PREVIEW, json=sample_request(), headers={**AUTH_HEADERS, "X-CSRF-Token": "wrong-csrf"}).status_code == 403
             assert core.requests == []
-            denied = client.post(PRICE, json=price_request(), headers=AUTH_HEADERS)
+            denied = client.post(PREVIEW, json=sample_request(), headers=AUTH_HEADERS)
             assert denied.status_code == 403 and denied.json()["error"]["code"] == "PERMISSION_DENIED"
             core.module = "P3"
-            approved = client.post(PRICE, json=price_request(), headers=AUTH_HEADERS)
+            approved = client.post(PREVIEW, json=sample_request(), headers=AUTH_HEADERS)
             assert approved.status_code == 200 and approved.json()["writes_performed"] == 0
             expected = ("/api/core/v1/me/permissions",
-                        {"brand_id": [BAPE_BRAND], "module_id": ["P3"], "application_id": [PRICE_APP]},
+                        {"brand_id": [STORE], "module_id": ["P3"], "application_id": [APP]},
                         SESSION, None)
             assert core.requests == [expected, expected]
-            payload = json.dumps(price_request()).encode("utf-8")
-            chunked = client.post(PRICE, headers={**AUTH_HEADERS, "Content-Type": "application/json"},
+            payload = json.dumps(sample_request()).encode("utf-8")
+            chunked = client.post(PREVIEW, headers={**AUTH_HEADERS, "Content-Type": "application/json"},
                                   content=iter((payload[:12], payload[12:])))
             assert chunked.status_code == 411
-            oversized = client.post(PRICE, headers={**AUTH_HEADERS, "Content-Type": "application/json"},
+            oversized = client.post(PREVIEW, headers={**AUTH_HEADERS, "Content-Type": "application/json"},
                                     content=b" " * (MAX_REQUEST_BYTES + 1))
             assert oversized.status_code == 413
 
 
-def test_rapido_draft_requires_its_own_p3_grant_through_shared_listener(monkeypatch):
+def test_draft_requires_its_own_p3_grant_through_shared_listener(monkeypatch, synthetic_routes):
     async def existing_listener(scope, receive, send):
-        pytest.fail("RAPIDO promotion previews must not reach P1/P4")
+        pytest.fail("Draft previews must not reach P1/P4")
 
     with ExitStack() as resources:
-        core = start_core(resources, RAPIDO_BRAND, "p4-rapido-review", "P4")
+        core = start_core(resources, SECOND_STORE, "review-fixture", "P4")
         monkeypatch.setenv("OPS_FUNCTIONS_P3_PREVIEW", "1")
         monkeypatch.setenv("OPS_P3_CORE_ORIGIN", f"http://127.0.0.1:{core.server_port}")
         monkeypatch.setenv("OPS_P3_PUBLIC_ORIGIN", ORIGIN)
         client = resources.enter_context(closing(TestClient(compose_listener(existing_listener))))
-        assert client.post(RAPIDO.replace(RAPIDO_BRAND, BAPE_BRAND), json=promotion(), headers=AUTH_HEADERS).status_code == 404
-        assert client.get(RAPIDO, headers=AUTH_HEADERS).status_code == 405
-        assert client.post(RAPIDO, json=promotion()).status_code == 401
+        assert client.post(DRAFT.replace(SECOND_STORE, STORE), json=sample_request(), headers=AUTH_HEADERS).status_code == 404
+        assert client.get(DRAFT, headers=AUTH_HEADERS).status_code == 405
+        assert client.post(DRAFT, json=sample_request()).status_code == 401
         bad_csrf = {**AUTH_HEADERS, "X-CSRF-Token": "incorrect"}
-        assert client.post(RAPIDO, json=promotion(), headers=bad_csrf).status_code == 403
+        assert client.post(DRAFT, json=sample_request(), headers=bad_csrf).status_code == 403
         assert core.requests == []
-        for module, app in (("P4", "p4-rapido-review"), ("P3", PRICE_APP)):
+        for module, app in (("P4", "review-fixture"), ("P3", APP)):
             core.module, core.app = module, app
-            denied = client.post(RAPIDO, json=promotion(), headers=AUTH_HEADERS)
+            denied = client.post(DRAFT, json=sample_request(), headers=AUTH_HEADERS)
             assert denied.status_code == 403 and denied.json() == {"error": {"code": "PERMISSION_DENIED"}}
 
-        core.module, core.app = "P3", RAPIDO_APP
-        invalid = client.post(RAPIDO, json=promotion(codes=[]), headers=AUTH_HEADERS)
+        core.module, core.app = "P3", DRAFT_APP
+        invalid = client.post(DRAFT, json=sample_request(codes=[]), headers=AUTH_HEADERS)
         assert invalid.status_code == 422
         assert invalid.json() == {"error": {"code": "CODES_REQUIRED", "field": "codes"}}
-        body = promotion(kind="QUANTITY_DISCOUNT", tiers=[{"threshold": "2", "value": "8.5"}])
-        response = client.post(RAPIDO, json=body, headers=AUTH_HEADERS)
+        body = sample_request()
+        response = client.post(DRAFT, json=body, headers=AUTH_HEADERS)
         assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
         result = response.json()
         assert result.pop("preview_sha256") == digest(result)
         standard = result["standard"]
         assert result["standard_sha256"] == digest(standard)
         assert result["status"] == "PREVIEW_READY" and result["writes_performed"] == 0
-        assert result["application_id"] == RAPIDO_APP and standard["brand_id"] == RAPIDO_BRAND
-        assert standard["schema"] == "rapido-promotion-v1" and standard["state"] == "DRAFT"
-        assert standard["shop_id"] == "sit-rapido-review" and standard["tiers"] == body["tiers"]
-        assert standard["codes"] == ["0009", "0010", "XyZ", "xyZ"]
+        assert result["application_id"] == DRAFT_APP and standard["brand_id"] == SECOND_STORE
+        assert standard["codes"] == body["codes"]
         expected = ("/api/core/v1/me/permissions",
-                    {"brand_id": [RAPIDO_BRAND], "module_id": ["P3"], "application_id": [RAPIDO_APP]},
+                    {"brand_id": [SECOND_STORE], "module_id": ["P3"], "application_id": [DRAFT_APP]},
                     SESSION, None)
         assert core.requests == [expected] * 4
 
@@ -180,8 +210,8 @@ def test_default_p3_namespace_stays_closed_without_forwarding(monkeypatch):
         assert client.get("/api/health").json() == {"service": "existing"}
         assert client.get("/api/p3/v1").status_code == 404
         assert client.get("/api/p3/v1/health").status_code == 404
-        assert client.post(PRICE, json=price_request()).json() == {"error": {"code": "RESOURCE_NOT_FOUND"}}
-        assert client.post(RAPIDO, json=promotion(), headers=AUTH_HEADERS).status_code == 404
+        assert client.post(PREVIEW, json=sample_request()).json() == {"error": {"code": "RESOURCE_NOT_FOUND"}}
+        assert client.post(DRAFT, json=sample_request(), headers=AUTH_HEADERS).status_code == 404
 
 
 def test_p3_enabled_requires_both_origin_settings(monkeypatch):
@@ -212,9 +242,9 @@ def test_functions_boot_wraps_the_real_p4_entry(tmp_path, monkeypatch):
     run_functions()
 
 
-def test_streamed_p3_body_stops_at_the_validated_size(monkeypatch):
-    payload = json.dumps(price_request()).encode("utf-8")
-    route = PRICE.rsplit("/", 1)[-1]
+def test_streamed_p3_body_stops_at_the_validated_size(monkeypatch, synthetic_routes):
+    payload = json.dumps(sample_request()).encode("utf-8")
+    route = PREVIEW.rsplit("/", 1)[-1]
     brands, application, preview = PREVIEWS[route]
     computed = []
 
@@ -226,7 +256,7 @@ def test_streamed_p3_body_stops_at_the_validated_size(monkeypatch):
     app = create_asgi_application(lambda *_: True)
 
     def check(length, events, expected_status, expected_reads):
-        scope = {"type": "http", "method": "POST", "path": PRICE,
+        scope = {"type": "http", "method": "POST", "path": PREVIEW,
                  "headers": [(b"content-type", b"application/json"), (b"content-length", str(length).encode())]}
         output = []
         requests = iter(events)
@@ -257,4 +287,4 @@ def test_streamed_p3_body_stops_at_the_validated_size(monkeypatch):
     check(MAX_REQUEST_BYTES, [message(b" " * MAX_REQUEST_BYTES, True), message(b" ", True)], 413, 2)
     check(MAX_REQUEST_BYTES + 1, [], 413, 0)
     check(len(payload), [message(payload[:8], True), {"type": "http.disconnect"}], None, 2)
-    assert computed == [BAPE_BRAND, BAPE_BRAND]
+    assert computed == [STORE, STORE]

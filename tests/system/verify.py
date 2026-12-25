@@ -8,10 +8,6 @@ import ssl
 import sys
 from urllib.parse import urlencode
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "functions"))
-from p3.tests.test_previews import PRICE, price_request
-
 
 def verify(run):
     client = json.loads((run / "core/client.json").read_text())
@@ -105,10 +101,10 @@ def verify(run):
     assert request("P2 changes synthetic board", active, 200, board_headers, choice)["active_id"] == "fixture-board-b"
     assert request("P2 persisted board readback", board + brand, 200, member)["active_id"] == "fixture-board-b"
 
-    request("P3 denies anonymous preview", PRICE, 401, payload=price_request())
-    preview = request("P3 read-only price calculation", PRICE, 200, write, price_request())
-    assert preview["status"] == "PREVIEW_READY" and preview["writes_performed"] == 0
-    assert [(row["difference"], row["state"]) for row in preview["rows"]] == [("-0.01", "CHANGE"), ("0.00", "UNCHANGED")]
+    assert request("P3 health", "/api/p3/v1/health", 200)["authorization_configured"]
+    preview_path = "/api/p3/v1/brands/" + client["scopes"]["P3"]["brand_id"] + "/unregistered"
+    request("P3 unregistered preview for anonymous caller", preview_path, 404, payload={})
+    request("P3 unregistered preview with view grant", preview_path, 404, write, {})
 
     tasks = "/api/p4/v2/tasks"
     request("P4 denies anonymous", tasks, 401)

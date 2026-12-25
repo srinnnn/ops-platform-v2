@@ -17,7 +17,7 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 [促销接口](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/rapido_platform.py)只在已登记 RAPIDO 店铺、具备 Core 工作区客户端的 P4 试点服务挂载。以下均为同源 POST，校验员工会话、Origin 和 `X-CSRF-Token`，不带查询参数。除 `promotion-reader/*` 外，必须传唯一的 `X-Rapido-Employee` 并与当前员工相符。单场操作须用 `X-Rapido-Activity` 指定 `rule_id`，活动列表和 reader 请求不带场次头。除 Excel 预览外用 JSON 对象，正文上限 2 MiB，reader 的 `complete` 为 16 MiB。成功 JSON 含 `mode: "PLATFORM"`。
 
-P3 前缀为 `/api/p3/v1/rapido/standard/`，P4 为 `/api/p4/v1/rapido/`。按发起模块核验本人 `view`，标准预览与确认、新发起的单场复查另需对应应用的 `execute`。[P3 标准契约](../p3/docs/API_CONTRACT.md#rapido-platform)。
+下列项目接口仅供历史核对，公共版本无对应预览登记。原 P3 前缀为 `/api/p3/v1/rapido/standard/`，P4 为 `/api/p4/v1/rapido/`。按发起模块核验本人 `view`，标准预览与确认、新发起的单场复查另需对应应用的 `execute`。[P3 标准契约](https://github.com/srinnnn/ops-platform-v2/blob/bf8927f8fe72a16fd1b1b549c8dee833def3c327/functions/p3/docs/API_CONTRACT.md#rapido-platform)。
 
 | 路径 | 请求与结果 |
 | --- | --- |

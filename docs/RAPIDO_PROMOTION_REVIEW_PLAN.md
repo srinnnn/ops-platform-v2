@@ -56,7 +56,7 @@ P4 分别列出设置差异、少选、多选及应排除却已选的货号。�
 1. Windows 本机需有 Node、`py -3` 及该解释器隔离模式可用的 `openpyxl 3.1.5`。在 `frontend/frontend` 按项目约定运行 `pnpm build`，使用同版本的 `frontend/frontend/dist`。准备仓库外已存在、可写且仅供本人使用的标准目录和空闲端口。不要同时设置 `WORKSTATION_RAPIDO_OBSERVATION` 或 `WORKSTATION_RAPIDO_CORE_FIXTURE`。
 2. **多场实时复查**使用 [`startLiveWorkbench({page, reader, targets, directory, port})`](../functions/p4/tools/rapido/promotion/review.mjs)。`page` 是工作台页，`reader` 是同一获准 Ego 会话中另开的已登录商家常规促销列表页。`directory` 为上述目录的绝对路径，`port` 为 1024 至 65534 的整数。`targets` 是启动方指定的授权活动数组，优先按字符串 `rule_id` 定位，可附 `name`、`kind` 复核。缺编号时，仅当完整列表中名称和类型精确匹配且唯一，才取回该编号。后续按编号绑定版本。
 3. [采集器](../functions/p4/tools/rapido/promotion/readonly.mjs)逐页校验活动编号、页码与总数。缺页、重复、歧义或身份不符时停止匹配。成功后保留连接页和商家列表页。每次复查重新核对列表，只读所选场次详情、必要的商品与品牌信息，再读详情核对前后一致。档期变动与独立标准逐项比对。采集失败、版本变化或迟到的其他场次结果不能替代本次实况。
-4. 活动对应的待填模板由启动方使用 [`standard_template(scope, *, sample, coverage)`](../functions/p3/rapido_file.py) 生成。保留本人原标准目录可续用已确认版本。商家查询在浏览器内同源完成，登录信息留在浏览器，实店商品明细仅在内存处理。禁止预检、导出、填改表单、启停或保存。
+4. 活动对应的待填模板由启动方使用 [`standard_template(scope, *, sample, coverage)`](https://github.com/srinnnn/ops-platform-v2/blob/bf8927f8fe72a16fd1b1b549c8dee833def3c327/functions/p3/rapido_file.py) 生成。保留本人原标准目录可续用已确认版本。商家查询在浏览器内同源完成，登录信息留在浏览器，实店商品明细仅在内存处理。禁止预检、导出、填改表单、启停或保存。
 
 刷新或关闭商家列表会断开该页的只读连接。保留原工作台和连接页。连接页显示「复查连接已中断」时，由助手在同一 Ego 任务中用原连接页和原端口调用 `startLiveWorkbench({reader, port})`，打开新的商家列表并复核主体。沿用原登记范围与本机服务，不重传标准、不重复确认。收到重新连接的通知后，等待中的复查页自动重新取数。若连接页也已关闭，则按上述步骤重新启动并复用原标准目录。
 
@@ -66,7 +66,7 @@ P4 分别列出设置差异、少选、多选及应排除却已选的货号。�
 2. 采集器核对商家主体及唯一记录，在原页面内同源读详情、按需查已选商品、再次读详情。快照通过启动时的私有管道送入本机进程。页面不能上传或替换快照。重开 P4 仍用当前确认版本核对同一份快照，不会重新请求商家。
 3. 启动函数在原页完成一次性授权，返回汇总 `observation`、进程号 `pid` 和端口 `port`。仅在该 Ego 浏览器会话中打开 `http://127.0.0.1:<port>/workspace/workbench-p3` 或 `/workspace/workbench-p4`，选择 RAPIDO。退出登录后原授权失效。
 
-详见 [P3 文件与版本契约](../functions/p3/docs/API_CONTRACT.md#rapido-standard)和 [P4 比对返回值](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/docs/API_CONTRACT.md#rapido-standard)。文件演练单独使用模拟样例和模拟版本。原[手工预览](https://github.com/srinnnn/ops-platform-v2/blob/60beb188f4c80c54ec33a9f03acc9ace79bdfd01/.srin/tasks/rapido-promo/REQUIREMENTS.md)、[模拟商城](https://github.com/srinnnn/ops-platform-v2/blob/60beb188f4c80c54ec33a9f03acc9ace79bdfd01/.srin/tasks/rapido-interfaces/REQUIREMENTS.md)与下方独立只读报告继续按各自方式运行。
+详见 [P3 文件与版本契约](https://github.com/srinnnn/ops-platform-v2/blob/bf8927f8fe72a16fd1b1b549c8dee833def3c327/functions/p3/docs/API_CONTRACT.md#rapido-standard)和 [P4 比对返回值](https://github.com/srinnnn/ops-platform-v2/blob/609c3fa354cc2f7880483d016bc47a812ca0b216/frontend/docs/API_CONTRACT.md#rapido-standard)。文件演练单独使用模拟样例和模拟版本。原[手工预览](https://github.com/srinnnn/ops-platform-v2/blob/60beb188f4c80c54ec33a9f03acc9ace79bdfd01/.srin/tasks/rapido-promo/REQUIREMENTS.md)、[模拟商城](https://github.com/srinnnn/ops-platform-v2/blob/60beb188f4c80c54ec33a9f03acc9ace79bdfd01/.srin/tasks/rapido-interfaces/REQUIREMENTS.md)与下方独立只读报告继续按各自方式运行。
 
 <a id="observation"></a>
 ### 独立只读报告
@@ -96,7 +96,7 @@ P4 分别列出设置差异、少选、多选及应排除却已选的货号。�
 | 预检 | 表单脚本将 `rule_id`、`start_time`、`end_time`、`avlid_begin_time`、`avlid_end_time`、`goods_ids_str`、`is_all_goods` 发往 `?act=validate_goods_id&is_ajax=1`。保留原拼写 | 未向商家发送预检。冲突、失败和成功响应待验证 |
 | 写入与读回 | 表单向 `promotion_rule.php` 提交 URL 编码的 POST，操作为 `act=update`。可按规则编号读取编辑页 | 仅[模拟商城](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/tests/rapido_workbench.py)执行写入。回执结构、活动编号绑定、写后延迟与重试安全性须在获准测试店验证 |
 
-本地通过[配置接口](../functions/p3/docs/API_CONTRACT.md#rapido-simulation)连接[测试 Core](../backend/internal/core/rapido_promotion_workspace.go)、[表单转换](../functions/p3/rapido_merchant.py)和[独立比对](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/rapido_promotion.py)。只有同一会话成功预览的内容可确认。读回缺证时不得报成功。P4 读取当前模拟商城数据，核对结果与配置回执分开。停止进程后测试版本与历史失效。
+本地通过[配置接口](https://github.com/srinnnn/ops-platform-v2/blob/bf8927f8fe72a16fd1b1b549c8dee833def3c327/functions/p3/docs/API_CONTRACT.md#rapido-simulation)连接[测试 Core](../backend/internal/core/rapido_promotion_workspace.go)、[表单转换](https://github.com/srinnnn/ops-platform-v2/blob/bf8927f8fe72a16fd1b1b549c8dee833def3c327/functions/p3/rapido_merchant.py)和[独立比对](https://github.com/srinnnn/ops-platform-v2/blob/e8c03c406fa2876a7372b31d23b0d8633e76ccf5/functions/p4/rapido_promotion.py)。只有同一会话成功预览的内容可确认。读回缺证时不得报成功。P4 读取当前模拟商城数据，核对结果与配置回执分开。停止进程后测试版本与历史失效。
 
 本地复现时，在 backend 下用 `go test -tags=baseplatform -c -o <仓库外测试程序路径> ./internal/core` 编译测试程序。在 frontend/frontend 下按项目约定构建，返回仓库根目录。在当前终端将 `WORKSTATION_RAPIDO_CORE_FIXTURE` 指向该程序绝对路径，设置 `PORTAL_FIXTURE_BASE_PORT=21861`，运行 `node frontend/tools/workstation-preview/workstation-preview.mjs frontend/frontend/dist`。仅使用员工端回环地址与模拟商品（0012、A010、AB123、B009、S00001 至 S12000），不传商家会话。
 
@@ -104,7 +104,7 @@ P4 分别列出设置差异、少选、多选及应排除却已选的货号。�
 
 ### 一、本地生成标准草稿
 
-Portal 在 [原工作台](../frontend/frontend/src/workspace/TaskLaunch.tsx)内展示预览，按品牌目录和查看权限控制入口。沿用同源会话、来源校验和防跨站请求校验。服务端在 [P3 预览入口](../functions/p3/api.py)接入 `POST /api/p3/v1/brands/{brand_id}/rapido-promotion-previews`，通过 [Core 权限查询](../functions/p3/auth.py)复核 RAPIDO、P3、`p3-rapido-promotion` 和本人 `view`，不要求或授予执行权限。共用服务默认关闭，未启用时明确提示不可预览。
+Portal 在 [原工作台](../frontend/frontend/src/workspace/TaskLaunch.tsx)内展示预览，按品牌目录和查看权限控制入口。沿用同源会话、来源校验和防跨站请求校验。服务端在 [P3 预览入口](https://github.com/srinnnn/ops-platform-v2/blob/bf8927f8fe72a16fd1b1b549c8dee833def3c327/functions/p3/api.py)接入 `POST /api/p3/v1/brands/{brand_id}/rapido-promotion-previews`，通过 [Core 权限查询](https://github.com/srinnnn/ops-platform-v2/blob/bf8927f8fe72a16fd1b1b549c8dee833def3c327/functions/p3/auth.py)复核 RAPIDO、P3、`p3-rapido-promotion` 和本人 `view`，不要求或授予执行权限。共用服务默认关闭，未启用时明确提示不可预览。
 
 P3 校验全部输入，按统一格式生成标准内容、版本和 `standard_sha256`。摘要用于识别内容，不能充当审批回执。预览不建执行任务、不保存正式版本、不访问商家。输入相同应得到同一摘要，变更任一业务值应更新摘要。切换品牌、撤权或旧请求晚到时不得显示原结果。
 
@@ -112,7 +112,7 @@ P3 校验全部输入，按统一格式生成标准内容、版本和 `standard_
 
 ### 二、确认并保存不可变版本
 
-[中台 P3](../functions/p3/docs/API_CONTRACT.md#rapido-platform)通过[专用工作区](../backend/docs/API_CONTRACT.md#rapido-platform)绑定员工、品牌、店铺、活动和适用范围。确认时核对当前预览版本和摘要，保存确认人及时间。同版同摘要返回原记录。修改内容须重新预览并确认，旧报告仍指向原版。本机文件模式沿用 SQLite，原模拟商城由测试 Core 临时保存，三者记录独立。
+[中台 P3](https://github.com/srinnnn/ops-platform-v2/blob/bf8927f8fe72a16fd1b1b549c8dee833def3c327/functions/p3/docs/API_CONTRACT.md#rapido-platform)通过[专用工作区](../backend/docs/API_CONTRACT.md#rapido-platform)绑定员工、品牌、店铺、活动和适用范围。确认时核对当前预览版本和摘要，保存确认人及时间。同版同摘要返回原记录。修改内容须重新预览并确认，旧报告仍指向原版。本机文件模式沿用 SQLite，原模拟商城由测试 Core 临时保存，三者记录独立。
 
 ### 三、按已确认标准复查
 

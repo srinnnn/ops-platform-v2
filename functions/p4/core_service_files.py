@@ -12,6 +12,8 @@ import httpx
 from .core_files import FileArchiveError, ServiceFileReceipt, read_bytes
 from .file_archive import original_file_limit
 
+FILE_RETENTION_EXPIRED_CODE = "FILE_RETENTION_EXPIRED"
+
 
 def configured_workload_secret(name, error_code):
     secret = os.environ.get(name, "")
@@ -22,7 +24,7 @@ def configured_workload_secret(name, error_code):
 
 
 class CoreServiceFileTransport:
-    def __init__(self, origin, workload_bearer, *, local_synthetic=False, http_transport=None):
+    def __init__(self, origin, workload_bearer, *, local_synthetic=False, http_transport=None, transport=None):
         parsed = urlsplit(origin)
         scheme_allowed = parsed.scheme == "https" or (
             local_synthetic and parsed.scheme == "http" and parsed.hostname == "127.0.0.1"
@@ -33,7 +35,8 @@ class CoreServiceFileTransport:
             raise ValueError("CORE_SERVICE_HTTPS_ORIGIN_REQUIRED")
         self.http = httpx.Client(
             base_url=origin.rstrip("/") + "/api/core/v1/",
-            timeout=30, follow_redirects=False, trust_env=False, transport=http_transport,
+            timeout=30, follow_redirects=False, trust_env=False,
+            transport=http_transport if http_transport is not None else transport,
         )
         self.workload_bearer = workload_bearer
         self.local_synthetic = local_synthetic
@@ -98,12 +101,22 @@ class CoreServiceFileTransport:
         return response
 
     def read_original(self, scope, operation_id, *, expected_size, expected_sha256):
+        try:
+            return self._read_original(scope, operation_id, expected_size, expected_sha256)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 410 and self._error_code(exc.response) == FILE_RETENTION_EXPIRED_CODE:
+                raise FileArchiveError(FILE_RETENTION_EXPIRED_CODE) from exc
+            raise
+
+    def _read_original(self, scope, operation_id, expected_size, expected_sha256):
         path = self._operation_path(operation_id) + "/content"
         if type(expected_size) is not int or not 0 < expected_size <= original_file_limit(scope):
             raise FileArchiveError("FILE_SIZE_LIMIT")
         token = self._credential(scope)
         for attempt in range(2):
             with self.http.stream("GET", path, headers={"Authorization": f"Bearer {token}"}) as response:
+                if response.status_code == 410:
+                    response.read()
                 if attempt == 0 and response.status_code == 401:
                     response.read()
                     if self._error_code(response) == "UNAUTHENTICATED":

@@ -82,6 +82,15 @@ func (a *App) storagePath(key string) (string, error) {
 	return path, nil
 }
 func (a *App) openStored(row FileRecord) (*os.File, error) {
+	// Service archive reads have already authenticated the task and matched
+	// the immutable receipt to its file before reaching this boundary.
+	return a.openRetainedFile(a.DB, row)
+}
+
+func (a *App) openRetainedFile(tx *gorm.DB, row FileRecord) (*os.File, error) {
+	if err := checkFileRetention(tx, row.ID); err != nil {
+		return nil, err
+	}
 	var f *os.File
 	var e error
 	if a.Config.SharedNASRoot != "" {
@@ -127,7 +136,7 @@ func (a *App) readStored(tx *gorm.DB, row FileRecord) ([]byte, error) {
 			return nil, err
 		}
 	}
-	f, e := a.openStored(row)
+	f, e := a.openRetainedFile(tx, row)
 	if e != nil {
 		return nil, e
 	}
@@ -223,7 +232,13 @@ func (a *App) authorizeTaskFile(tx *gorm.DB, s workspaceScope, task, owner strin
 		return missing
 	}
 	if !a.workspaceMatchesShop(s, row, owner) && !(part && binding.ExecutionID == "" && a.independentPartParent(s, row)) {
-		return missing
+		records, err := workspaceRetention(tx, []serviceTaskWorkspace{row})
+		if err != nil {
+			return err
+		}
+		if !a.prunedShopMatches(s, row, owner, records[row.TaskKey]) {
+			return missing
+		}
 	}
 	return nil
 }
@@ -319,7 +334,15 @@ func (a *App) registerFiles() {
 		if e != nil {
 			return nil, e
 		}
-		return fileMetadata(row), nil
+		meta := fileMetadata(row)
+		rec, err := expiredFile(tx, row.ID)
+		if err != nil {
+			return nil, err
+		}
+		if rec != nil {
+			meta["retention_state"], meta["purged_at"], meta["purge_reason"] = FileRetentionPurged, rec.PurgedAt, rec.PurgeReason
+		}
+		return meta, nil
 	})
 	a.Auth("POST /api/core/v1/files/{file_id}/access-authorizations", a.authorizeFileDownload)
 	a.Auth("GET /api/core/v1/files/{file_id}/content", func(tx *gorm.DB, r *http.Request, p Principal) (any, error) {

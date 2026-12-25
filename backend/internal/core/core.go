@@ -61,6 +61,7 @@ type DataBatch struct {
 	Rows                               []map[string]any
 }
 type Config struct {
+	StorageRetention       *StorageRetentionConfig   `json:"storage_retention,omitempty"`
 	EmployeeDeviceBindings bool                      `json:"employee_device_bindings,omitempty"`
 	PlatformValidation     *PlatformValidationConfig `json:"platform_validation,omitempty"`
 	TaskNotifications      *TaskNotificationConfig   `json:"task_notifications,omitempty"`

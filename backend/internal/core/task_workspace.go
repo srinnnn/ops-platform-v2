@@ -57,6 +57,8 @@ type serviceTaskWorkspace struct {
 }
 
 type workspaceEnvelope struct {
+	RetentionState string          `json:"retention_state,omitempty"`
+	DetailPrunedAt *time.Time      `json:"detail_pruned_at,omitempty"`
 	TaskID         string          `json:"task_id"`
 	EmployeeID     string          `json:"employee_id"`
 	IdempotencyKey string          `json:"idempotency_key"`
@@ -90,6 +92,45 @@ func (row serviceTaskWorkspace) envelope(full bool) workspaceEnvelope {
 		out.Payload = json.RawMessage(row.Payload)
 	}
 	return out
+}
+
+func workspaceRetention(tx *gorm.DB, rows []serviceTaskWorkspace) (map[string]WorkspaceRetentionRecord, error) {
+	installed, err := retentionInstalled(tx)
+	if err != nil || !installed || len(rows) == 0 {
+		return nil, err
+	}
+	keys := make([]string, 0, len(rows))
+	for _, row := range rows {
+		keys = append(keys, row.TaskKey)
+	}
+	var records []WorkspaceRetentionRecord
+	if err := tx.Where("task_key IN ? AND retention_state = ?", keys, WorkspaceRetentionDetailPruned).Find(&records).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[string]WorkspaceRetentionRecord, len(records))
+	for _, rec := range records {
+		out[rec.TaskKey] = rec
+	}
+	return out, nil
+}
+
+func (a *App) prunedShopMatches(s workspaceScope, row serviceTaskWorkspace, owner string, rec WorkspaceRetentionRecord) bool {
+	if rec.RetentionState != WorkspaceRetentionDetailPruned || rec.EmployeeID != owner || row.EmployeeID != owner ||
+		rec.BrandID != s.brand || rec.ApplicationID != s.app || rec.ModuleID != s.module || rec.TaskID != row.TaskID ||
+		row.TaskKey != s.key("task", row.TaskID) || row.EmployeeScope != s.key("employee", owner) ||
+		row.OwnerKey != s.key("request", owner, row.IdempotencyKey) || !exactPilotKeys([]byte(row.Summary), "identity") {
+		return false
+	}
+	var view struct {
+		registeredPilotTask
+		Identity reviewCollectionIdentity `json:"identity"`
+	}
+	if json.Unmarshal([]byte(row.Summary), &view) != nil {
+		return false
+	}
+	return view.TaskID == row.TaskID && view.EmployeeID == owner && view.BrandID == s.brand && view.ApplicationID == s.app &&
+		view.Identity == (reviewCollectionIdentity{row.TaskID, owner, s.brand, s.app, view.ShopID, view.Tool, view.Operation}) &&
+		a.registeredPilot(s.brand, s.app).matches(view.ShopID, view.Tool, view.Operation)
 }
 
 type workspaceScope struct {
@@ -294,7 +335,13 @@ func (a *App) createTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 		if stored.RequestSHA256 != in.RequestSHA256 {
 			return fail("TASK_WORKSPACE_IDEMPOTENCY_CONFLICT", 409)
 		}
-		return scope.checkBinding(tx, stored, false)
+		if err := scope.checkBinding(tx, stored, false); err != nil {
+			return err
+		}
+		if row.CreationNonce == stored.CreationNonce {
+			return trackWorkspace(tx, a.Config, scope, stored, true)
+		}
+		return nil
 	})
 	if err != nil {
 		a.error(w, err)
@@ -341,6 +388,7 @@ func (a *App) listTaskWorkspaces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var rows []serviceTaskWorkspace
+	var records map[string]WorkspaceRetentionRecord
 	var next *string
 	ctx, cancel := context.WithTimeout(r.Context(), uploadDBTimeout)
 	defer cancel()
@@ -348,12 +396,12 @@ func (a *App) listTaskWorkspaces(w http.ResponseWriter, r *http.Request) {
 		if err := scope.authorize(tx, employee, "view"); err != nil {
 			return err
 		}
-		columns := []string{"sequence_id", "task_id", "employee_id", "idempotency_key", "request_sha256", "revision", "summary"}
+		columns := []string{"sequence_id", "task_key", "task_id", "employee_id", "idempotency_key", "request_sha256", "revision", "summary"}
 		if scope.requiresShop() {
 			if a.registeredPilot(scope.brand, scope.app) == nil {
 				return fail("PERMISSION_DENIED", 403)
 			}
-			columns = append(columns, "task_key", "employee_scope", "owner_key", "payload")
+			columns = append(columns, "employee_scope", "owner_key", "payload")
 		}
 		query := tx.Model(&serviceTaskWorkspace{}).Select(columns).
 			Where("employee_scope = ?", scope.key("employee", employee))
@@ -365,7 +413,11 @@ func (a *App) listTaskWorkspaces(w http.ResponseWriter, r *http.Request) {
 		}
 		query = query.Order("sequence_id DESC").Limit(workspacePageSize + 1)
 		if !scope.requiresShop() {
-			return query.Find(&rows).Error
+			if err := query.Find(&rows).Error; err != nil {
+				return err
+			}
+			records, err = workspaceRetention(tx, rows)
+			return err
 		}
 		// Check summary and payload together, retaining only summaries. Advance
 		// the cursor across filtered rows as well so a sparse page cannot stall.
@@ -374,6 +426,7 @@ func (a *App) listTaskWorkspaces(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		defer stream.Close()
+		visible := map[string]bool{}
 		var last int64
 		for i := 0; stream.Next(); i++ {
 			if i == workspacePageSize {
@@ -386,15 +439,28 @@ func (a *App) listTaskWorkspaces(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			last = row.SequenceID
-			if a.workspaceMatchesShop(scope, row, employee) {
-				row.Payload = ""
-				rows = append(rows, row)
-			}
+			visible[row.TaskKey] = a.workspaceMatchesShop(scope, row, employee)
+			row.Payload = ""
+			rows = append(rows, row)
 		}
 		if err := stream.Err(); err != nil {
 			return err
 		}
-		return stream.Close()
+		if err := stream.Close(); err != nil {
+			return err
+		}
+		records, err = workspaceRetention(tx, rows)
+		if err != nil {
+			return err
+		}
+		filtered := rows[:0]
+		for _, row := range rows {
+			if visible[row.TaskKey] || a.prunedShopMatches(scope, row, employee, records[row.TaskKey]) {
+				filtered = append(filtered, row)
+			}
+		}
+		rows = filtered
+		return nil
 	})
 	if err != nil {
 		a.error(w, err)
@@ -407,7 +473,9 @@ func (a *App) listTaskWorkspaces(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]workspaceEnvelope, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, row.envelope(false))
+		item := row.envelope(false)
+		item.RetentionState, item.DetailPrunedAt = records[row.TaskKey].RetentionState, records[row.TaskKey].DetailPrunedAt
+		items = append(items, item)
 	}
 	a.respond(w, map[string]any{"items": items, "next_cursor": next})
 }
@@ -428,6 +496,17 @@ func (a *App) checkWorkspaceOwnerForBinding(tx *gorm.DB, binding serviceTaskBind
 		return nil
 	}
 	scope := workspaceScope{binding.ServiceID, binding.ModuleID, binding.ApplicationID, binding.BrandID, grant.report}
+	if installed, err := retentionInstalled(tx); err != nil {
+		return err
+	} else if installed {
+		var rec WorkspaceRetentionRecord
+		if err := lock(tx).Where("task_key = ?", scope.key("task", binding.TaskID)).Find(&rec).Error; err != nil {
+			return err
+		}
+		if rec.RetentionState != "" && rec.RetentionState != WorkspaceRetentionActive {
+			return fail("TASK_BINDING_CONFLICT", 409)
+		}
+	}
 	var owner serviceTaskWorkspace
 	err := tx.Select("employee_id").Take(&owner, "task_key = ?", scope.key("task", binding.TaskID)).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -453,6 +532,7 @@ func (a *App) readTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var row serviceTaskWorkspace
+	var rec WorkspaceRetentionRecord
 	ctx, cancel := context.WithTimeout(r.Context(), uploadDBTimeout)
 	defer cancel()
 	err := coreTransaction(a.DB.WithContext(ctx), func(tx *gorm.DB) error {
@@ -464,7 +544,12 @@ func (a *App) readTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 		if err := scope.authorize(tx, row.EmployeeID, "view"); err != nil {
 			return err
 		}
-		if !a.workspaceMatchesShop(scope, row, row.EmployeeID) {
+		records, err := workspaceRetention(tx, []serviceTaskWorkspace{row})
+		if err != nil {
+			return err
+		}
+		rec = records[row.TaskKey]
+		if !a.workspaceMatchesShop(scope, row, row.EmployeeID) && !a.prunedShopMatches(scope, row, row.EmployeeID, rec) {
 			return fail("PERMISSION_DENIED", 403)
 		}
 		return scope.checkBinding(tx, row, false)
@@ -473,7 +558,9 @@ func (a *App) readTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 		a.error(w, err)
 		return
 	}
-	a.respond(w, row.envelope(true))
+	item := row.envelope(true)
+	item.RetentionState, item.DetailPrunedAt = rec.RetentionState, rec.DetailPrunedAt
+	a.respond(w, item)
 }
 
 func (a *App) replaceTaskWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -514,6 +601,16 @@ func (a *App) replaceTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 		if err = scope.checkBinding(tx, row, true); err != nil {
 			return err
 		}
+		records, err := workspaceRetention(tx, []serviceTaskWorkspace{row})
+		if err != nil {
+			return err
+		}
+		if rec, ok := records[row.TaskKey]; ok {
+			if scope.requiresShop() && !a.prunedShopMatches(scope, row, row.EmployeeID, rec) {
+				return fail("PERMISSION_DENIED", 403)
+			}
+			return fail("TASK_WORKSPACE_RETENTION_PRUNED", 409)
+		}
 		if err = a.checkReleasedWorkspaceReplace(tx, scope, row, in); err != nil {
 			return err
 		}
@@ -529,7 +626,7 @@ func (a *App) replaceTaskWorkspace(w http.ResponseWriter, r *http.Request) {
 			return fail("TASK_WORKSPACE_REVISION_CONFLICT", 409)
 		}
 		row.Revision, row.Payload, row.Summary = in.ExpectedRevision+1, workspaceJSON(in.Payload), workspaceJSON(in.Summary)
-		return nil
+		return trackWorkspace(tx, a.Config, scope, row, false)
 	})
 	if err != nil {
 		a.error(w, err)

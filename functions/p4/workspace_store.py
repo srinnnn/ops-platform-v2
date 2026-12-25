@@ -11,8 +11,12 @@ from fastapi import HTTPException
 
 from platform_task_workspace import TaskWorkspaceClient, WorkspaceError
 from .core_files import ServiceFileArchive, digest, file_scope
-from .core_service_files import CoreServiceFileTransport
+from .core_service_files import CoreServiceFileTransport, FILE_RETENTION_EXPIRED_CODE
 
+
+DEFAULT_DRAFT_RETENTION_DAYS = 3
+DEFAULT_DETAIL_FILE_RETENTION_DAYS = 180
+RETENTION_STATE_DETAIL_PRUNED = "DETAIL_PRUNED"
 
 Scope = tuple[str, str]
 Projector = Callable[[dict], dict]
@@ -53,6 +57,8 @@ def _workspace_errors(operation: str):
         if status == 409 and operation == "create":
             raise HTTPException(409, "IDEMPOTENCY_CONFLICT") from exc
         if status == 409 and operation == "replace":
+            if exc.code == "TASK_WORKSPACE_RETENTION_PRUNED":
+                raise HTTPException(409, exc.code) from exc
             raise HTTPException(409, "REVISION_CONFLICT") from exc
         if status == 404 and operation == "get":
             raise HTTPException(404, "TASK_NOT_FOUND") from exc
@@ -64,6 +70,17 @@ def _workspace_errors(operation: str):
 def _unpack(document: dict, scope: Scope, task_id: str | None = None) -> dict:
     payload = document["payload"]
     task = payload.get("task")
+    if payload.get("retention_state") == RETENTION_STATE_DETAIL_PRUNED:
+        # Projections may omit identity fields. Check any supplied identities
+        # against the authenticated envelope and scope below.
+        task = {
+            "task_id": document["task_id"], "employee_id": document["employee_id"],
+            "brand_id": scope[0], "application_id": scope[1],
+            **document["summary"],
+            "retention_state": RETENTION_STATE_DETAIL_PRUNED,
+            "detail_pruned_at": document.get("detail_pruned_at") or payload.get("pruned_at"),
+            "retention_days": payload.get("retention_days", DEFAULT_DETAIL_FILE_RETENTION_DAYS),
+        }
     archive = payload.get("archive", {})
     if (
         not isinstance(task, dict) or not isinstance(archive, dict)
@@ -143,6 +160,8 @@ class CoreWorkspaceStore:
         projector: Projector | None = None,
     ) -> dict:
         previous = self.get(task_id, scope=scope)
+        if previous.get("retention_state") == RETENTION_STATE_DETAIL_PRUNED:
+            raise HTTPException(409, "TASK_WORKSPACE_RETENTION_PRUNED")
         updated = deepcopy(previous)
         transition(updated)
         if updated == previous:

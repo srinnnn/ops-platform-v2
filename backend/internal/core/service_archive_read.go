@@ -45,7 +45,7 @@ func (a *App) loadArchiveOriginal(ctx context.Context, access serviceArchiveAcce
 		row.Size < 0 || row.Size > a.archiveFileLimit(access) || !validSHA256(row.SHA256) {
 		return row, fail("FILE_INTEGRITY_ERROR", 503)
 	}
-	return row, nil
+	return row, checkFileRetention(db, row.ID)
 }
 
 // Verify before returning any bytes, then stream the same committed file

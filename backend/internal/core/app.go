@@ -56,6 +56,9 @@ func (c Config) Validate() error {
 }
 
 func (c Config) validate() error {
+	if _, err := EffectiveStorageRetention(c); err != nil {
+		return err
+	}
 	if err := c.validateEmployeeDeviceBindings(); err != nil {
 		return err
 	}

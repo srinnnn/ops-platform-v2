@@ -319,6 +319,42 @@ def test_transition_cannot_change_owner_or_proceed_after_failed_read(workspace):
     client.replace.assert_not_called()
 
 
+def test_pruned_workspace_is_read_only_and_checks_identity(workspace):
+    store, client = workspace
+    doc = client.get.return_value
+    doc["payload"] = {"retention_state": "DETAIL_PRUNED", "retention_days": 185, "pruned_at": "2026-11-01T12:00:00Z"}
+    doc["summary"] = {"conclusion": "MATCH"}
+    view = store.get("original", scope=SCOPE)
+    assert view["conclusion"] == "MATCH" and view["retention_days"] == 185
+    assert view["detail_pruned_at"] == doc["payload"]["pruned_at"]
+    transition = Mock()
+    with pytest.raises(HTTPException) as error:
+        store.mutate("original", scope=SCOPE, transition=transition)
+    assert (error.value.status_code, error.value.detail) == (409, "TASK_WORKSPACE_RETENTION_PRUNED")
+    transition.assert_not_called()
+    client.replace.assert_not_called()
+    doc["summary"]["brand_id"] = "other"
+    with pytest.raises(HTTPException) as error:
+        store.get("original", scope=SCOPE)
+    assert error.value.status_code == 503
+
+
+@pytest.mark.parametrize("code", ["FILE_RETENTION_EXPIRED", "OTHER_ERROR"])
+def test_archive_expiry_after_authentication(code):
+    def core(request):
+        if request.method == "POST":
+            expires = datetime.now(timezone.utc) + timedelta(minutes=5)
+            return httpx.Response(200, json={"access_token": "fixture", "token_type": "Bearer",
+                                             "expires_at": expires.isoformat()})
+        return httpx.Response(410, json={"error": {"code": code}})
+
+    with closing(CoreServiceFileTransport(CORE, lambda: "fixture", transport=httpx.MockTransport(core))) as transport:
+        with pytest.raises(FileArchiveError if code == "FILE_RETENTION_EXPIRED" else httpx.HTTPStatusError) as error:
+            ReviewFileGateway(transport).download_original(TASK, operation_id="op", expected_size=1, expected_sha256="a"*64)
+        if code == "FILE_RETENTION_EXPIRED":
+            assert str(error.value) == code
+
+
 def test_archive_receipt_and_original_integrity():
     content = b"workbook"
     checksum = sha256(content).hexdigest()

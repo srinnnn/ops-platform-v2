@@ -18564,6 +18564,17 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "detail_pruned_at": {
+                            "anyOf": [
+                              {
+                                "format": "date-time",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "employee_id": {
                             "type": "string"
                           },
@@ -18571,6 +18582,9 @@
                             "type": "string"
                           },
                           "request_sha256": {
+                            "type": "string"
+                          },
+                          "retention_state": {
                             "type": "string"
                           },
                           "revision": {
@@ -18703,6 +18717,17 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "detail_pruned_at": {
+                      "anyOf": [
+                        {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "employee_id": {
                       "type": "string"
                     },
@@ -18713,6 +18738,9 @@
                       "type": "object"
                     },
                     "request_sha256": {
+                      "type": "string"
+                    },
+                    "retention_state": {
                       "type": "string"
                     },
                     "revision": {
@@ -18746,6 +18774,17 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "detail_pruned_at": {
+                      "anyOf": [
+                        {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "employee_id": {
                       "type": "string"
                     },
@@ -18756,6 +18795,9 @@
                       "type": "object"
                     },
                     "request_sha256": {
+                      "type": "string"
+                    },
+                    "retention_state": {
                       "type": "string"
                     },
                     "revision": {
@@ -18848,6 +18890,17 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "detail_pruned_at": {
+                      "anyOf": [
+                        {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "employee_id": {
                       "type": "string"
                     },
@@ -18858,6 +18911,9 @@
                       "type": "object"
                     },
                     "request_sha256": {
+                      "type": "string"
+                    },
+                    "retention_state": {
                       "type": "string"
                     },
                     "revision": {
@@ -18974,6 +19030,17 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
+                    "detail_pruned_at": {
+                      "anyOf": [
+                        {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "employee_id": {
                       "type": "string"
                     },
@@ -18984,6 +19051,9 @@
                       "type": "object"
                     },
                     "request_sha256": {
+                      "type": "string"
+                    },
+                    "retention_state": {
                       "type": "string"
                     },
                     "revision": {

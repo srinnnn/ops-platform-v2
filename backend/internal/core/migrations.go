@@ -30,9 +30,14 @@ func coreSchemaModels() ([]any, []any) {
 func checkCoreTables(db *gorm.DB, tables []string) error {
 	base, extra := coreSchemaModels()
 	allowed := map[string]bool{}
+	// SQLite creates this internal table for the workspace sequence.
+	if db.Dialector.Name() == "sqlite" && db.Migrator().HasTable(&serviceTaskWorkspace{}) {
+		allowed["sqlite_sequence"] = true
+	}
 	knownModels := append(append(base, extra...), &employeeFeedback{}, &BrandSearchClaim{}, &FileUploadIntent{}, &BootstrapGate{})
 	knownModels = append(knownModels, &UACDomainAccount{}, &serviceTaskBinding{}, &reviewSessionGrant{}, &reviewSchedule{}, &serviceTaskWorkspace{})
 	knownModels = append(knownModels, operationReceiptModels()...)
+	knownModels = append(knownModels, &WorkspaceRetentionRecord{}, &FileRetentionRecord{})
 	knownModels = append(knownModels, &workflowTemplate{})
 	knownModels = append(knownModels, &TaskNotification{}, &TaskNotificationRecipientBinding{}, &taskNotificationRequest{})
 	knownModels = append(knownModels, &executionDisplayName{}, &employeeDeviceBinding{}, &TrustedEmployeeNumber{}, &FeishuIdentityState{})
@@ -61,6 +66,7 @@ func migrateCoreBase(db *gorm.DB) error {
 	hasLedger := db.Migrator().HasTable(&SchemaMigration{})
 	old, ha, brand, upload, bootstrap, receipts, uac, current := false, false, false, false, false, false, false, false
 	bindings, workspaces, reviewSessions := false, false, false
+	retention := false
 	dictionary := false
 	schedules := false
 	notifications, notificationRequests := false, false
@@ -72,6 +78,11 @@ func migrateCoreBase(db *gorm.DB) error {
 		}
 		for _, r := range rows {
 			switch r.Version {
+			case storageRetentionSchema:
+				retention = true
+				if err := validateStorageRetentionSchema(db); err != nil {
+					return err
+				}
 			case feishuIdentitySchema:
 				feishuIdentities = true
 			case employeeDeviceBindingSchema:
@@ -162,6 +173,9 @@ func migrateCoreBase(db *gorm.DB) error {
 		}
 	} else if db.Migrator().HasTable(&TrustedEmployeeNumber{}) || db.Migrator().HasTable(&FeishuIdentityState{}) {
 		return errors.New("MIGRATION_PARTIAL_REQUIRES_REVIEW")
+	}
+	if !retention && hasRetentionTables(db) {
+		return errRetentionPartial
 	}
 	if devices {
 		if !current {

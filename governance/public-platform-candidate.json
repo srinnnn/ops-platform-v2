@@ -4,8 +4,8 @@
   "status": "SOURCE_FIXED",
   "release_state": "PENDING",
   "history_commit": "7306631645d973796cc2326f08043a47438cc8da",
-  "source_commit": "641a05f699bacbe7a584fbaac4dcf29875f9366d",
-  "source_tree_id": "9bd31c9b869fd6d1014ede367b40c0639b3b47e2",
+  "source_commit": "5b96bbfdb847faf50169c6cb2b8139a3ca9f49cf",
+  "source_tree_id": "bbfaef5bf2f6da3fbc69454bc6cd11e9286f9850",
   "file_count": 1160,
   "components": {
     "core": {
@@ -16,9 +16,9 @@
     },
     "portal": {
       "source_prefix": "frontend",
-      "source_tree_id": "883453853d45c8b7227ee3f50edd42486545deee",
+      "source_tree_id": "37d217db0b798a55ae9501d0a863240df1bfbe47",
       "file_count": 378,
-      "files_sha256": "b2f229eebf979f038c47471ad3563f0fab40104ee01996b39981f89198e18a2c"
+      "files_sha256": "4cf59f0b689de4b248d1d3b2da50cb3bdac5aef51976e58ec540b8ac4510008e"
     },
     "functions": {
       "source_prefix": "functions",

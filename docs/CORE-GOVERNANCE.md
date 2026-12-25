@@ -39,6 +39,8 @@
 
 [只读预览](https://github.com/srinnnn/ops-platform-v2/compare/bf8927f8fe72a16fd1b1b549c8dee833def3c327...641a05f699bacbe7a584fbaac4dcf29875f9366d)移出三条项目登记和 12 份专用实现及测试。逐项核对原始版本、拆分前版本和 14 份调整文件。公共服务保持未登记即拒绝，计算与原系统联验留在原版本单独核验。合成处理器仅在测试期间登记。
 
+[本机预览适配](https://github.com/srinnnn/ops-platform-v2/compare/1289dff13c6b266ab6204e453ff15302e7a54d70...5b96bbfdb847faf50169c6cb2b8139a3ca9f49cf)同时撤下模拟菜单、权限和计算转发。公共预览验证未登记、撤权和退出后的拒绝，原项目单独回放差额、无写入和无效输入。
+
 此后只准更新候选清单、治理检查、对应测试和本说明。工作区和暂存区分别核对。后续拆分须重新固定范围并独立复核，日常跨项目限制和 SDK 逐项审批沿用。
 
 公共插件沿用[打包工具](../frontend/tools/package-review-extension.py)和[公共插件测试](../frontend/public-extension/test/test_release.py)。专项回放从[固定历史](https://github.com/srinnnn/ops-platform-v2/tree/7306631645d973796cc2326f08043a47438cc8da)读出旧目录、联调脚本、[下载清单](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/frontend/frontend/src/downloads/chromeRelease.json)及对应插件包，按原路径在仓外验证。先核对提交和包摘要，仅凭版本号不能区分不同分支的包。历史包联调、公共包验证和各专项当前版本的业务回执分开记录。公共包只负责设备登记、连接和版本管理。冒烟中的接单、采集、上传、恢复和防重复须由公共插件与已授权专项联合实测，仍须覆盖至少两个品牌和有历史数据的旧账号。

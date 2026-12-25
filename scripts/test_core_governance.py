@@ -448,6 +448,25 @@ class CatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 checker._check_preview_split(history, catalog, before, {**after, name: other})
 
+    def test_local_preview_adapter_cannot_restore_implicit_authorization(self):
+        from check_delivery_source import tree
+        history, before, after = map(tree, (checker.REFERENCE, checker.ADAPTER_BASE, checker.ADAPTER_SOURCE))
+        verified = checker._check_preview_adapter(history, before, after)
+        changed = {p for p in before if before[p] != after[p]}
+        self.assertEqual(len(changed), 3)
+        for name in changed:
+            self.assertIn(history[name][1], verified)
+            self.assertIn(before[name][1], verified)
+            for index, tree_ in enumerate((history, before, after)):
+                variants = [history, before, after]
+                variants[index] = {**tree_, name: tree_[checker.CONSUMERS["p1"]]}
+                with self.assertRaises(ValueError):
+                    checker._check_preview_adapter(*variants)
+            with self.assertRaises(ValueError):
+                checker._check_preview_adapter(history, before, {**after, name: before[name]})
+        with self.assertRaises(ValueError):
+            checker._check_preview_adapter(history, before, {**after, "sdk/new.py": after[checker.CONSUMERS["p3"]]})
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

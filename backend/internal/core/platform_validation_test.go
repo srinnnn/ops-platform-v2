@@ -207,7 +207,7 @@ func TestPlatformValidationScopeAndConfigFailClosed(t *testing.T) {
 	if _, err := a.platformValidationOwner(a.DB, Principal{Kind: "employee", Subject: "user", EmployeeID: "user"}); err == nil {
 		t.Fatal("wrong employee admitted")
 	}
-	c := Config{Mode: "production", PublicOrigin: "https://rscsiyu-sit.baozun.com", HA: &HAConfig{DeploymentEnvironment: "sit"}, OperationReceipts: true, PlatformValidation: &PlatformValidationConfig{BrandID: "isolated", EmployeeID: "owner"}}
+	c := Config{Mode: "production", PublicOrigin: setTestSITPortalOrigin(t), HA: &HAConfig{DeploymentEnvironment: "sit"}, OperationReceipts: true, PlatformValidation: &PlatformValidationConfig{BrandID: "isolated", EmployeeID: "owner"}}
 	if err := c.validatePlatformValidation(); err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +464,7 @@ func TestPlatformValidationWorkbenchEntryIsNarrowAndRequiresEmployeeGrants(t *te
 func TestPlatformValidationRevocationDoesNotBlockBaseRuntimeReadiness(t *testing.T) {
 	a := validationFixture(t)
 	a.Config.Mode = "production"
-	a.Config.PublicOrigin = "https://rscsiyu-sit.baozun.com"
+	a.Config.PublicOrigin = setTestSITPortalOrigin(t)
 	a.Config.OperationReceipts = true
 	a.Config.HA = &HAConfig{DeploymentEnvironment: "sit"}
 	if err := a.ValidatePlatformValidationRuntime(); err != nil {

@@ -3,6 +3,7 @@ import React, {useCallback, useEffect, useId, useRef, useState} from 'react';
 import {Link, useLocation, useSearchParams} from 'react-router-dom';
 import {ApiError, coreAll, coreRequest} from '../api/core';
 import {brandName, type Application, type Brand} from './catalog';
+import {defaultWorkbenchRegistrations, resolveLaunchRegistration, type WorkbenchAppRegistration} from './appRegistry';
 import {workflowTemplateEndpoint,isPlainTemplate,type WorkflowTemplate} from './workflowTemplate';
 import {validExecutionName} from '../api/executionNames';
 import type {NotificationPreference} from '../api/taskNotifications';
@@ -67,7 +68,7 @@ type TaskEntry = {
   brand_id: string;
   application_id: string;
   module_id: string;
-  entry: '' | 'PLATFORM_VALIDATION';
+  entry: string;
   reason: keyof typeof unavailable | 'AVAILABLE';
 };
 
@@ -114,9 +115,13 @@ function TaskTemplatePicker({templates,selectedId,select,refresh}:{
 }
 
 type TaskDirectory = {accessSnapshot?:object;brands:Brand[]; loading?:boolean; refreshing?:boolean; error?:string; retryDirectory?:()=>void};
-type TaskLaunchProps = {brand:string; apps:Application[]; directory?:TaskDirectory; employee?:string; isSuperadmin?:boolean; onClose?:()=>void};
+type TaskLaunchProps = {
+  brand:string; apps:Application[]; directory?:TaskDirectory; employee?:string; isSuperadmin?:boolean; onClose?:()=>void;
+  registrations?:readonly WorkbenchAppRegistration[];
+};
 
-export default function TaskLaunch({brand, apps, directory, employee, isSuperadmin=false, onClose}: TaskLaunchProps) {
+export default function TaskLaunch({brand, apps, directory, employee, isSuperadmin=false, onClose,
+  registrations=defaultWorkbenchRegistrations}: TaskLaunchProps) {
   const [notify,setNotify]=useState(true);
   const [sensitive,setSensitive]=useState(false);
   const [taskName,setTaskName]=useState('');
@@ -170,9 +175,13 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   const selectRecipient=useCallback((choice:RecipientChoice|undefined)=>{
     setRecipient(choice?{choice,key,snapshot:accessSnapshot}:undefined);
   },[key,accessSnapshot]);
-  const [access, setAccess] = useState<{key:string; snapshot?:object; response?:TaskEntry; error?:string} | null>(null);
+  const [access, setAccess] = useState<{
+    key:string; snapshot?:object; response?:TaskEntry; error?:string;
+    registrations:readonly WorkbenchAppRegistration[]; registration?:WorkbenchAppRegistration;
+  } | null>(null);
   const [attempt, refresh] = useState(0);
-  const current = access?.key === key && access.snapshot === accessSnapshot && canExecute ? access : null;
+  const current = access?.key === key && access.snapshot === accessSnapshot &&
+    access.registrations === registrations && canExecute ? access : null;
 
   useEffect(() => {
     setAccess(null);
@@ -181,19 +190,29 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
     const query = new URLSearchParams({brand_id:brand, application_id:appId});
     coreRequest<TaskEntry>('/me/workbench-task-entry?' + query, {signal:controller.signal}).then(response => {
       if (controller.signal.aborted) return;
-      if (!response || response.brand_id !== brand || response.module_id !== module || response.application_id !== appId ||
-          (response.reason === 'AVAILABLE' ? !canOpenValidation || response.entry!=='PLATFORM_VALIDATION'
-            : response.entry !== '' || typeof response.reason!=='string' || !Object.hasOwn(unavailable, response.reason))) {
+      if (!response || response.brand_id !== brand || response.module_id !== module || response.application_id !== appId) {
         throw new ApiError(200, 'INVALID_RESPONSE');
       }
-      setAccess({key, snapshot:accessSnapshot, response});
+      const {entry,reason}=response;
+      if (reason === 'AVAILABLE') {
+        if (typeof entry !== 'string' || !entry.trim()) throw new ApiError(200, 'INVALID_RESPONSE');
+        if (!(canOpenValidation && entry === 'PLATFORM_VALIDATION')) {
+          const registration=resolveLaunchRegistration({brandId:brand,moduleId:module,applicationId:appId,entry},registrations);
+          if (!registration) throw new ApiError(200, 'INVALID_RESPONSE');
+          setAccess({key,snapshot:accessSnapshot,response,registrations,registration});
+          return;
+        }
+      } else if (entry !== '' || typeof reason !== 'string' || !Object.hasOwn(unavailable,reason)) {
+        throw new ApiError(200, 'INVALID_RESPONSE');
+      }
+      setAccess({key,snapshot:accessSnapshot,response,registrations});
     }).catch(error => {
       if (controller.signal.aborted) return;
       const denied=error instanceof ApiError&&[401,403,404].includes(error.status);
-      setAccess({key,snapshot:accessSnapshot,error:denied?'当前账号无权使用该应用创建任务。':'暂时无法核对应用状态。'});
+      setAccess({key,snapshot:accessSnapshot,registrations,error:denied?'当前账号无权使用该应用创建任务。':'暂时无法核对应用状态。'});
     });
     return () => controller.abort();
-  }, [brand, module, appId, canExecute, canOpenValidation, key, attempt, accessSnapshot]);
+  }, [brand, module, appId, canExecute, canOpenValidation, key, attempt, accessSnapshot, registrations]);
 
   function choose(nextModule: string, nextApp?: string, templateId?: string, nextBrand = brand) {
     const next = new URLSearchParams();
@@ -205,7 +224,9 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   }
 
   const canLaunch = canOpenValidation && current?.response?.reason==='AVAILABLE' && current.response.entry==='PLATFORM_VALIDATION';
-  const canReadTemplates = current?.response?.reason==='NOT_RELEASED' || canLaunch;
+  const LaunchPanel = current?.registration?.LaunchPanel;
+  const canPrepare = canLaunch || Boolean(LaunchPanel);
+  const canReadTemplates = current?.response?.reason==='NOT_RELEASED' || canPrepare;
   const {templates,refresh:refreshTemplates} = useTaskTemplates(brand,module,appId,key,accessSnapshot,canReadTemplates);
   const selectedTemplate = templates?.find(item=>item.template_id===templateId);
   const templateReady = !templateId || Boolean(selectedTemplate);
@@ -301,11 +322,17 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
       <label className="task-create-check"><input type="checkbox" checked={notify} onChange={event=>{setNotify(event.target.checked);setRecipient(undefined);}}/>
         {isSuperadmin?'通过飞书发送提醒':'通过飞书提醒我'}</label>
       {notify && <TaskNotificationFields key={key} employee={employee??''} isSuperadmin={isSuperadmin}
-        brand={brand} app={appId} allowed={canLaunch}
+        brand={brand} app={appId} allowed={canPrepare}
         accessSnapshot={directory.accessSnapshot} onSelection={selectRecipient}/>}
       <label className="task-create-check"><input type="checkbox" checked={sensitive} onChange={event=>setSensitive(event.target.checked)}/>此任务包含敏感操作（如发布、正式配置变更）</label>
       <p className="task-create-note" role={sensitive?'alert':undefined}>{sensitive?'该应用尚未接入敏感操作审批，暂不能创建此类任务。':'敏感操作不会因选择立即执行而自动越过审批。系统会在执行前暂停并要求有权限的员工确认。'}</p>
     </>}
+    {LaunchPanel && application && current?.response && <LaunchPanel
+      key={JSON.stringify([brand,appId,application.revision,current.response.entry])}
+      employee={employee??''} isSuperadmin={isSuperadmin} brandId={brand} brand={availableBrands?.find(item=>item.brand_id===brand)}
+      application={application} entry={current.response.entry} taskName={taskName} plannedTime={plannedTime}
+      reminderTime={reminderTime} notify={notify} recipient={chosenRecipient} templateId={templateId}
+      sensitive={sensitive} accessSnapshot={accessSnapshot} onClose={onClose}/>}
     {current?.response && current.response.reason !== 'AVAILABLE' && <p>{unavailable[current.response.reason]}</p>}
   </section>
   {validationConflict && <p role="alert">{validationConflict}</p>}
@@ -313,15 +340,16 @@ export default function TaskLaunch({brand, apps, directory, employee, isSuperadm
   {preparationError && <p role="alert">{preparationError}</p>}
   {onClose && <footer className="task-create-actions">
     <button className="dw-button" type="button" onClick={onClose}>取消</button>
-    <button className="dw-button" type="button"
+    {!LaunchPanel && <button className="dw-button" type="button"
       disabled={!canLaunch||validationBusy||Boolean(validationConflict)||sensitive||(!validationPending&&(!validExecutionName(taskName.trim())||!validPlannedTime||!validReminder||!templateReady))}
-      onClick={()=>void submitValidation()}>{validationBusy?'正在核对…':validationPending?'核对原任务':'创建任务'}</button>
+      onClick={()=>void submitValidation()}>{validationBusy?'正在核对…':validationPending?'核对原任务':'创建任务'}</button>}
   </footer>}
   </>;
 }
 
-export function TaskLaunchModal({open=true, brands, brand, apps, loading, refreshing, error, retryDirectory, accessSnapshot, employee, isSuperadmin=false, onClose}: TaskDirectory & {
-  open?:boolean; brand:string; apps:Application[]; employee?:string; isSuperadmin?:boolean; onClose:()=>void;
+export function TaskLaunchModal({open=true, brands, brand, apps, loading, refreshing, error, retryDirectory, accessSnapshot,
+  employee, isSuperadmin=false, onClose, registrations=defaultWorkbenchRegistrations}: TaskDirectory & Omit<TaskLaunchProps,'directory'> & {
+  open?:boolean; onClose:()=>void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
@@ -347,7 +375,8 @@ export function TaskLaunchModal({open=true, brands, brand, apps, loading, refres
         <button className="task-create-close" type="button" aria-label="关闭创建任务" onClick={onClose}>×</button>
       </header>
       <p id={description}>选择品牌、业务工作台和应用，核对当前是否可以创建任务。</p>
-      <TaskLaunch brand={brand} apps={apps} employee={employee} isSuperadmin={isSuperadmin} onClose={onClose} directory={{brands,loading,refreshing,error,retryDirectory,accessSnapshot}}/>
+      <TaskLaunch brand={brand} apps={apps} employee={employee} isSuperadmin={isSuperadmin} onClose={onClose}
+        registrations={registrations} directory={{brands,loading,refreshing,error,retryDirectory,accessSnapshot}}/>
     </div>
   </dialog>;
 }

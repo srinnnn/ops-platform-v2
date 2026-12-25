@@ -15,7 +15,6 @@ import (
 	"gorm.io/gorm"
 )
 
-const employeeDeviceOrigin = "https://rscsiyu-sit.baozun.com"
 const employeeDeviceBearerPrefix = "opsd."
 const employeeDeviceApprovalTTL = 5 * time.Minute
 
@@ -122,7 +121,7 @@ func (c Config) validateEmployeeDeviceBindings() error {
 	if !c.EmployeeDeviceBindings {
 		return nil
 	}
-	if (c.Mode != "production" && c.Mode != "test") || c.PublicOrigin != employeeDeviceOrigin || c.HA == nil || c.HA.DeploymentEnvironment != "sit" || !c.OperationReceipts {
+	if (c.Mode != "production" && c.Mode != "test") || !isSITPortalOrigin(c.PublicOrigin) || c.HA == nil || c.HA.DeploymentEnvironment != "sit" || !c.OperationReceipts {
 		return errors.New("EMPLOYEE_DEVICE_CONFIGURATION_INVALID")
 	}
 	return nil
@@ -373,7 +372,7 @@ func (a *App) employeeDeviceBearer(b employeeDeviceBinding, verifier string) (st
 }
 
 func (a *App) redeemEmployeeDeviceBinding(w http.ResponseWriter, r *http.Request) {
-	if !a.Config.EmployeeDeviceBindings {
+	if !a.Config.EmployeeDeviceBindings || !isSITPortalOrigin(a.Config.PublicOrigin) {
 		a.error(w, fail("EMPLOYEE_DEVICE_BINDINGS_NOT_AVAILABLE", 503))
 		return
 	}
@@ -460,7 +459,7 @@ func (a *App) redeemEmployeeDeviceBinding(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.Header().Set("X-Device-Time", now().UTC().Format(time.RFC3339Nano))
-	a.respond(w, map[string]any{"device_bearer": bearer, "resource_id": b.ResourceID, "resource_generation": b.Generation, "employee_id": b.EmployeeID, "expires_at": b.ExpiresAt.UTC(), "origin": employeeDeviceOrigin})
+	a.respond(w, map[string]any{"device_bearer": bearer, "resource_id": b.ResourceID, "resource_generation": b.Generation, "employee_id": b.EmployeeID, "expires_at": b.ExpiresAt.UTC(), "origin": a.Config.PublicOrigin})
 }
 
 func deviceBindingResourceMatches(b employeeDeviceBinding, r Resource) bool {

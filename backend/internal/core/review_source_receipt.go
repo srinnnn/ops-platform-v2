@@ -66,7 +66,7 @@ func (a *App) confirmReviewSourceApproval(tx *gorm.DB, g reviewSessionGrant, sou
 }
 
 func (a *App) reviewSourceReceiptRequired(g reviewSessionGrant) bool {
-	return g.ApplicationID == reviewProfiles["primary"].ApplicationID && a.Config.PublicOrigin == reviewAcceptanceOrigin &&
+	return g.ApplicationID == reviewProfiles["primary"].ApplicationID && isSITPortalOrigin(a.Config.PublicOrigin) &&
 		a.Config.HA != nil && a.Config.HA.DeploymentEnvironment == "sit"
 }
 

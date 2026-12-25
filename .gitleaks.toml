@@ -10,6 +10,12 @@ paths = ['(?:^|/)functions/p4/source-manifest\.json$']
 regexes = ['^[a-f0-9]{64}$']
 
 [[allowlists]]
+description = "Generated SHA-256 checksums in the public extension SDK source pin"
+condition = "AND"
+paths = ['(?:^|/)frontend/public-extension/sdk-source\.json$']
+regexes = ['^[a-f0-9]{64}$']
+
+[[allowlists]]
 description = "Git object IDs in the migration source and history registers"
 condition = "AND"
 paths = ['(?:^|/)governance/source-(?:refs|history)\.json$']

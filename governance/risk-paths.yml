@@ -1,0 +1,110 @@
+# High-risk classification rules for srinnnn/ops-platform-v2 (Dual-AI Governance Gate 2).
+# Any PR touching a matching path is classified as `high`, requiring:
+# - acceptance tests + failure mapping + incremental mutation testing (phase 4b)
+# - `ci-gate` + `review-gate` (held in pending_approval until Qian Chen approves)
+
+version: 1
+
+# Locked paths enforced by Gate 1 (`locked-paths`).
+locked_paths:
+  - "tests/acceptance/**"
+  - "governance/**"
+  - ".github/workflows/**"
+  - "AGENTS.md"
+
+# Public SDK paths (any addition or breaking change requires Qian Chen approval at spec & merge).
+# Matches the actual `sdk/` layout in ops-platform-v2 (and keeps `packages/sdk/**` as alias).
+public_sdk_paths:
+  - "sdk/**"
+  - "packages/sdk/**"
+
+# Paths classified as HIGH RISK.
+high_risk_rules:
+  - id: public-sdk
+    category: 公共 SDK
+    patterns:
+      - "sdk/**"
+      - "packages/sdk/**"
+
+  - id: auth-and-isolation
+    category: 权限与店铺隔离
+    patterns:
+      - "backend/internal/core/*auth*"
+      - "backend/internal/core/*perm*"
+      - "backend/internal/core/*scope*"
+      - "backend/internal/core/*shop*"
+      - "backend/internal/core/*brand*"
+      - "backend/internal/core/*tenant*"
+      - "backend/internal/core/*device*"
+      - "backend/internal/core/*csrf*"
+      - "functions/**/core_auth.py"
+      - "frontend/**/auth/**"
+
+  - id: pricing-and-funds
+    category: 资金/核价规则
+    patterns:
+      - "backend/internal/core/*price*"
+      - "backend/internal/core/*pricing*"
+      - "backend/internal/core/*promo*"
+      - "backend/internal/core/*clearance*"
+      - "backend/internal/core/*settlement*"
+      - "backend/internal/core/*order*"
+      - "functions/**/price*/**"
+      - "functions/**/pricing*/**"
+      - "functions/**/promo*/**"
+      - "functions/**/clearance*/**"
+
+  - id: inflight-recovery
+    category: 在途任务恢复
+    patterns:
+      - "backend/internal/core/*task*"
+      - "backend/internal/core/*resume*"
+      - "backend/internal/core/*recover*"
+      - "backend/internal/core/*lock*"
+      - "backend/internal/core/*dispatch*"
+      - "backend/internal/core/*execution*"
+
+  - id: cross-boundary-contracts
+    category: 跨边界数据流转
+    patterns:
+      - "backend/cmd/openapi/**"
+      - "backend/docs/openapi.json"
+      - "backend/docs/execution-envelope.schema.json"
+      - "**/contracts/**"
+      - "**/*.schema.json"
+
+  - id: governance-and-ci
+    category: 门禁与发布配置
+    patterns:
+      - ".github/workflows/**"
+      - ".gitlab-ci.yml"
+      - "governance/risk-paths.yml"
+      - "scripts/dual_ai/**"
+      - "backend/scripts/build-bee.sh"
+
+# Brand registry for Gate 2 zero-brand (`main`) and cross-brand (`brand/*`) isolation scans.
+brands:
+  af:
+    aliases: ["af", "anf", "abercrombie"]
+    branch_names: ["brand/af", "brand/af-hco", "brand/anf"]
+  hco:
+    aliases: ["hco", "hollister"]
+    branch_names: ["brand/hco", "brand/af-hco"]
+  bape:
+    aliases: ["bape", "aape"]
+    branch_names: ["brand/bape", "brand/aape"]
+  rapido:
+    aliases: ["rapido"]
+    branch_names: ["brand/rapido"]
+  rituals:
+    aliases: ["rituals"]
+    branch_names: ["brand/rituals"]
+  biore:
+    aliases: ["biore"]
+    branch_names: ["brand/biore"]
+
+# Paths exempt from brand-keyword filename checks on `main` (e.g., governance config itself).
+brand_scan_exempt_paths:
+  - "governance/risk-paths.yml"
+  - "governance/memory/lessons.md"
+  - "scripts/dual_ai/**"

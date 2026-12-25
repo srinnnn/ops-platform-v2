@@ -1,0 +1,290 @@
+# Dual-AI Governance Gate 1 + Gate 2 Workflow (Phase 4a Backbone Draft).
+# Security baseline (Plan Section 9):
+# - Never uses `pull_request_target`
+# - Minimal permissions (`contents: read`, `pull-requests: read`, `checks: read`)
+# - Third-party Actions pinned to exact commit SHAs (matching existing migration.yml)
+#
+# Required repository Variables (Settings -> Secrets and variables -> Actions -> Variables):
+# - DUAL_AI_TEST_BOT_LOGIN   : e.g. `srin-test-bot[bot]` (the Test/Governance GitHub App login)
+# - DUAL_AI_REVIEW_APP_SLUG  : e.g. `srin-review-bot` (the Review GitHub App slug, optional for audit)
+
+name: ci-gate
+
+on:
+  pull_request:
+    branches:
+      - main
+      - 'brand/*'
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  preflight:
+    name: Gate 1 & Gate 2 preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      targets: ${{ steps.select.outputs.targets }}
+      run_sdk: ${{ steps.select.outputs.run_sdk }}
+      risk_level: ${{ steps.risk.outputs.level }}
+      requires_user_approval: ${{ steps.risk.outputs.requires_user_approval }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Ensure PyYAML is available
+        run: python3 -c "import yaml" 2>/dev/null || python3 -m pip install --quiet pyyaml
+
+      - name: Verify dual-ai gate scripts unit tests
+        run: python3 -m unittest discover -s scripts/dual_ai -p 'test_*.py'
+
+      - name: Gate 1 - Verify locked paths author & signature
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ALLOWED_TEST_BOT: ${{ vars.DUAL_AI_TEST_BOT_LOGIN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [[ -z "${ALLOWED_TEST_BOT}" ]]; then
+            echo "ERROR: Repository variable DUAL_AI_TEST_BOT_LOGIN is not configured." >&2
+            exit 1
+          fi
+          python3 scripts/dual_ai/check_locked_paths.py \
+            --allowed-bot "${ALLOWED_TEST_BOT}" \
+            --config governance/risk-paths.yml \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pr "${PR_NUMBER}" \
+            --use-git \
+            --output "${RUNNER_TEMP}/locked-paths.json"
+
+      - name: Gate 2 - Zero-brand / cross-brand isolation scan
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/dual_ai/check_brand_isolation.py \
+            --config governance/risk-paths.yml \
+            --base-ref "${BASE_REF}" \
+            --head-ref "${HEAD_REF}" \
+            --base-sha "${BASE_SHA}" \
+            --head-sha "${HEAD_SHA}" \
+            --output "${RUNNER_TEMP}/brand-isolation.json"
+
+      - id: risk
+        name: Gate 2 - Classify risk level
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [[ "${BASE_SHA}" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            python3 scripts/dual_ai/classify_risk.py \
+              --config governance/risk-paths.yml \
+              --base "${BASE_SHA}" \
+              --head "${HEAD_SHA}" \
+              --output "${RUNNER_TEMP}/risk-classification.json"
+          else
+            echo '{"level":"normal","touches_public_sdk":false,"requires_user_approval":false,"changed_high_risk_files":[],"matched_rules":[]}' \
+              > "${RUNNER_TEMP}/risk-classification.json"
+          fi
+          jq -r '"level=" + .level' "${RUNNER_TEMP}/risk-classification.json" >> "${GITHUB_OUTPUT}"
+          jq -r '"requires_user_approval=" + (.requires_user_approval | tostring)' "${RUNNER_TEMP}/risk-classification.json" >> "${GITHUB_OUTPUT}"
+
+      - name: Existing repository boundary & security checks
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -f scripts/check_boundaries.py ]]; then
+            python3 scripts/check_boundaries.py
+          fi
+          if [[ -f scripts/ci-security.sh ]]; then
+            if [[ "${BASE_SHA}" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+              bash scripts/ci-security.sh "${BASE_SHA}"
+            else
+              bash scripts/ci-security.sh --all
+            fi
+          fi
+
+      - id: select
+        name: Select affected app targets (frontend / backend / functions / sdk)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            selection=$(python3 scripts/select_builds.py --all)
+            run_sdk=true
+          else
+            selection=$(python3 scripts/select_builds.py --base "${BASE_SHA}")
+            if git diff --name-only "${BASE_SHA}...${HEAD_SHA}" | grep -Eq '^(sdk/|packages/sdk/|governance/|tests/)'; then
+              selection='{"targets":["frontend","backend","functions"]}'
+              run_sdk=true
+            else
+              run_sdk=false
+            fi
+          fi
+          jq -er '"targets=" + (.targets | tojson)' <<< "${selection}" >> "${GITHUB_OUTPUT}"
+          echo "run_sdk=${run_sdk}" >> "${GITHUB_OUTPUT}"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: preflight-reports-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/locked-paths.json
+            ${{ runner.temp }}/brand-isolation.json
+            ${{ runner.temp }}/risk-classification.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  sdk-tests:
+    name: Verify public SDK
+    needs: preflight
+    if: ${{ needs.preflight.outputs.run_sdk == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.19.0'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Run SDK test suite
+        run: |
+          if [[ -d sdk/core/test ]]; then
+            node --test sdk/core/test/*.test.mjs sdk/plugin/test/*.test.mjs
+          fi
+
+  components:
+    name: Verify ${{ matrix.target }}
+    needs: preflight
+    if: ${{ needs.preflight.outputs.targets != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.preflight.outputs.targets) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: matrix.target == 'frontend'
+        with:
+          node-version: '24.19.0'
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        if: matrix.target == 'backend'
+        with:
+          go-version: '1.26.2'
+          cache: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        if: matrix.target == 'functions'
+        with:
+          python-version: '3.12'
+      - name: Run component tests & build
+        env:
+          TARGET: ${{ matrix.target }}
+          PORTAL_CORE_TARGET: http://127.0.0.1:19444
+          VITE_CORE_OPERATION_RECEIPTS: 'false'
+          VITE_CORE_OPERATION_RECEIPT_UPLOADS: 'false'
+        run: bash scripts/ci-target.sh "${TARGET}"
+
+  acceptance-and-system:
+    name: Acceptance & system integration
+    needs: preflight
+    if: ${{ needs.preflight.outputs.targets != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.26.2'
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Run acceptance tests (if present)
+        run: |
+          if [[ -d tests/acceptance ]]; then
+            python3 -m unittest discover -s tests/acceptance -p 'test_*.py'
+          fi
+      - name: Run same-commit system integration
+        env:
+          EXPECTED_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash tests/system/run-linux.sh
+
+  ci-gate:
+    name: ci-gate
+    needs: [preflight, sdk-tests, components, acceptance-and-system]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Aggregate required gate results
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          TARGETS: ${{ needs.preflight.outputs.targets }}
+          RISK_LEVEL: ${{ needs.preflight.outputs.risk_level }}
+          REQUIRES_USER_APPROVAL: ${{ needs.preflight.outputs.requires_user_approval }}
+          PREFLIGHT: ${{ needs.preflight.result }}
+          SDK_TESTS: ${{ needs.sdk-tests.result }}
+          COMPONENTS: ${{ needs.components.result }}
+          ACCEPTANCE: ${{ needs.acceptance-and-system.result }}
+        run: |
+          test "${PREFLIGHT}" = "success"
+          test "${SDK_TESTS}" = "success" || test "${SDK_TESTS}" = "skipped"
+          if [[ "${TARGETS}" != "[]" ]]; then
+            test "${COMPONENTS}" = "success"
+            test "${ACCEPTANCE}" = "success"
+          fi
+          jq -n \
+            --arg head_sha "${HEAD_SHA}" \
+            --arg repository "${GITHUB_REPOSITORY}" \
+            --arg run_id "${GITHUB_RUN_ID}" \
+            --arg event "${GITHUB_EVENT_NAME}" \
+            --arg risk_level "${RISK_LEVEL}" \
+            --argjson requires_user_approval "${REQUIRES_USER_APPROVAL:-false}" \
+            --argjson targets "${TARGETS:-[]}" \
+            --arg preflight "${PREFLIGHT}" \
+            --arg sdk_tests "${SDK_TESTS}" \
+            --arg components "${COMPONENTS}" \
+            --arg acceptance "${ACCEPTANCE}" \
+            '{schema_version:1, head_sha:$head_sha, repository:$repository, run_id:$run_id, event:$event,
+              risk_level:$risk_level, requires_user_approval:$requires_user_approval,
+              targets:$targets, jobs:{preflight:$preflight, sdk_tests:$sdk_tests, components:$components, acceptance:$acceptance},
+              ci_gate:"PASS"}' \
+            > "${RUNNER_TEMP}/ci-gate-summary.json"
+          cat "${RUNNER_TEMP}/ci-gate-summary.json"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ci-gate-summary-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/ci-gate-summary.json
+          if-no-files-found: error
+          retention-days: 14

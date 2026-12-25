@@ -398,6 +398,31 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checker._check_assembly_split(history, before, {**after, "sdk/new.py": other})
 
+    def test_template_split_pins_history_and_exact_result(self):
+        from check_delivery_source import tree
+        history, before, after = map(tree, (checker.REFERENCE, checker.TEMPLATE_BASE, checker.TEMPLATE_SOURCE))
+        verified = checker._check_template_split(history, before, after)
+        removed = before.keys() - after.keys()
+        changed = {p for p in before.keys() & after.keys() if before[p] != after[p]}
+        self.assertEqual((len(removed), len(changed)), (40, 4))
+        other = after[checker.CONSUMERS["p1"]]
+        for name in removed | changed:
+            self.assertIn(history[name][1], verified)
+            self.assertIn(before[name][1], verified)
+            with self.assertRaises(ValueError):
+                checker._check_template_split({**history, name: other}, before, after)
+            with self.assertRaises(ValueError):
+                checker._check_template_split(history, {**before, name: other}, after)
+            with self.assertRaises(ValueError):
+                checker._check_template_split(history, before, {**after, name: before[name]})
+        for name in changed:
+            with self.assertRaises(ValueError):
+                checker._check_template_split(history, before, {**after, name: ("100755", after[name][1])})
+        with self.assertRaises(ValueError):
+            checker._check_template_split({p: v for p, v in history.items() if p in after}, before, after)
+        with self.assertRaises(ValueError):
+            checker._check_template_split(history, before, {**after, "sdk/new.py": other})
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

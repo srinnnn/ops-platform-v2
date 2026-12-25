@@ -87,6 +87,11 @@ ASSEMBLY_SOURCE = "1104d17fa9d2a2c119b6870760d77a5b691b8220"
 ASSEMBLY_HISTORY_SHA256 = "bf0f8ebbb51ee487d0c04a02edc7bff104d19d67333c0d8845437c86e67c0199"
 ASSEMBLY_BEFORE_SHA256 = "5bc918428284c375dbaf7ca75fac52c37e466d0ff65b84b414d01abc92658b03"
 ASSEMBLY_RESULT_SHA256 = "021102f47ce459e857565ea3872540028f66f3b33ba705815234794fe484f342"
+TEMPLATE_BASE = "60beb188f4c80c54ec33a9f03acc9ace79bdfd01"
+TEMPLATE_SOURCE = "8ba479be3178d8932bedb462a4cfc1d10b2ae0be"
+TEMPLATE_HISTORY_SHA256 = "77d886340938777eebef2a3df845111c7a92970a817f90214f3b79b198c04e15"
+TEMPLATE_BEFORE_SHA256 = "55d61b8d6a84c19b0b2dde9c51151b8158a1dbfa14cb22f24667848c28e4adc4"
+TEMPLATE_RESULT_SHA256 = "9b95dddf827156b2abe89fee606315ef1e7c2053ad88b996a3f8ea41cb28d549"
 EXTRACTION = "6a2b96ffbfddc1a20882378794f47ce437c8834e"
 CLEANUP_BRANCH = "codex/core-governance"
 CHECK_FILES = {
@@ -486,6 +491,20 @@ def _check_assembly_split(history, before, after):
     return {tree[p][1] for tree in (history, before) for p in sources}
 
 
+def _check_template_split(history, before, after):
+    removed = before.keys() - after.keys()
+    changed = {p for p in before.keys() & after.keys() if before[p] != after[p]}
+    sources = removed | changed
+    if (after.keys() - before.keys() or len(removed) != 40 or len(changed) != 4
+            or not sources <= history.keys()
+            or any(before[p] != history[p] for p in removed)
+            or _originals_digest(history, sources) != TEMPLATE_HISTORY_SHA256
+            or _originals_digest(before, sources) != TEMPLATE_BEFORE_SHA256
+            or _originals_digest(after, changed) != TEMPLATE_RESULT_SHA256):
+        raise ValueError("只可移出指定的 40 份历史材料并更新三份引用和公共模板联测，须保留历史原件")
+    return {tree[p][1] for tree in (history, before) for p in sources}
+
+
 def _check_profile_batch(before, after):
     """Bind each path to its pre-change mode and blob in the approved ten-file batch."""
     changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
@@ -516,7 +535,8 @@ def _check_extraction(root, branch, base):
                            (SUMMARY_BASE, SUMMARY_SOURCE), (SUMMARY_SOURCE, REPORT_BASE),
                            (REPORT_BASE, REPORT_SOURCE), (REPORT_SOURCE, READBACK_BASE),
                            (READBACK_BASE, READBACK_SOURCE), (READBACK_SOURCE, ASSEMBLY_BASE),
-                           (ASSEMBLY_BASE, ASSEMBLY_SOURCE), (ASSEMBLY_SOURCE, "HEAD")):
+                           (ASSEMBLY_BASE, ASSEMBLY_SOURCE), (ASSEMBLY_SOURCE, TEMPLATE_BASE),
+                           (TEMPLATE_BASE, TEMPLATE_SOURCE), (TEMPLATE_SOURCE, "HEAD")):
         if _git(root, "merge-base", earlier, later).strip() != earlier:
             raise ValueError("清理版本与原件历史不一致")
     before, fixed = tree(COVERAGE["commit"]), tree(EXTRACTION)
@@ -535,7 +555,8 @@ def _check_extraction(root, branch, base):
     corrected, reports = tree(SUMMARY_SOURCE), tree(REPORT_BASE)
     retired_reports, initial = tree(REPORT_SOURCE), tree(READBACK_BASE)
     readback, assembly = tree(READBACK_SOURCE), tree(ASSEMBLY_BASE)
-    packaged, current = tree(ASSEMBLY_SOURCE), tree("HEAD")
+    packaged, legacy = tree(ASSEMBLY_SOURCE), tree(TEMPLATE_BASE)
+    split, current = tree(TEMPLATE_SOURCE), tree("HEAD")
     _check_profile_batch(scoped, source)
     check_source_blobs({scoped[p][1] for p in scoped if scoped[p] != source[p]})
     history = tree(REFERENCE)
@@ -552,18 +573,20 @@ def _check_extraction(root, branch, base):
     check_source_blobs(_check_report_retirement(history, reports, retired_reports))
     check_source_blobs(_check_readback_fix(initial, readback))
     check_source_blobs(_check_assembly_split(history, assembly, packaged))
+    check_source_blobs(_check_template_split(history, legacy, split))
     for start, end, allowed in ((fixed, previous, CHECK_FILES), (previous, scoped, SCOPE_FILES),
                                 (source, archived, PROFILE_CHECKS), (public, desktop, PROFILE_CHECKS),
                                 (candidate, combined, PROFILE_CHECKS), (public_tools, services, PROFILE_CHECKS),
                                 (coordinator, daily, PROFILE_CHECKS), (shared, overview, PROFILE_CHECKS),
                                 (corrected, reports, PROFILE_CHECKS), (retired_reports, initial, PROFILE_CHECKS),
                                 (readback, assembly, PROFILE_CHECKS),
-                                (packaged, current, PROFILE_CHECKS)):
+                                (packaged, legacy, PROFILE_CHECKS),
+                                (split, current, PROFILE_CHECKS)):
         changed = {p for p in start.keys() | end.keys() if start.get(p) != end.get(p)}
         if changed - allowed:
             raise ValueError(f"清理后出现范围外改动 {sorted(changed - allowed)[0]}")
     validate_public_candidate(current)
-    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != ASSEMBLY_SOURCE:
+    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != TEMPLATE_SOURCE:
         raise ValueError("清理范围必须与登记的公共版本一致")
 
 
@@ -580,7 +603,7 @@ def check_delta(root, base):
     cleanup = requested == REFERENCE and branch == CLEANUP_BRANCH
     if cleanup:
         _check_extraction(root, branch, base)
-        base = ASSEMBLY_SOURCE
+        base = TEMPLATE_SOURCE
     new = _names(root, "ls-files", "--others", "--exclude-standard")
     diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv")
     # Also examine the index: an unstaged reversal must not hide a staged violation.

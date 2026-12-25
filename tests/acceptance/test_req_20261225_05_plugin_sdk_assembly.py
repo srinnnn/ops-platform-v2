@@ -251,6 +251,86 @@ test('test_duplicate_collector_namespace_rejected', () => {
   const dup = { namespace: 'same_ns', async handleMessage() { return {}; } };
   assert.throws(() => makeFakeBrowser([dup, dup]), /INVALID_OR_DUPLICATE_COLLECTOR_MODULE/);
 });
+
+test('test_site_access_request_preserves_user_gesture_before_ipc', async (t) => {
+  globalThis.indexedDB = makeIndexedDB();
+  t.after(() => { delete globalThis.indexedDB; });
+
+  const events = [];
+  const granted = new Set();
+  const onMessage = makeEvent();
+  const optionsUrl = 'chrome-extension://ext-gesture/options.html';
+  const sender = { id: 'ext-gesture', frameId: 0, url: optionsUrl, tab: { id: 12, url: optionsUrl } };
+
+  const runtime = {
+    id: 'ext-gesture',
+    onMessage,
+    getURL: (file) => 'chrome-extension://ext-gesture/' + file,
+    onStartup: makeEvent(),
+    onInstalled: makeEvent(),
+    getManifest: () => ({ version: '0.3.0', options_ui: { page: 'options.html', open_in_tab: true } }),
+    sendMessage(message) {
+      events.push('ipc:' + message.action);
+      return new Promise((resolve) => {
+        let handled = false;
+        for (const fn of onMessage.listeners) {
+          if (fn(message, sender, resolve) === true) { handled = true; break; }
+        }
+        if (!handled) resolve(undefined);
+      });
+    },
+  };
+
+  // Worker permissions MUST NOT be used for interactive request() when page permissions exist.
+  const workerPermissions = {
+    contains: async ({ origins }) => origins.every((o) => granted.has(o)),
+    request: async () => { throw new Error('MUST_NOT_REQUEST_IN_SERVICE_WORKER'); },
+  };
+  const pagePermissions = {
+    contains: async ({ origins }) => origins.every((o) => granted.has(o)),
+    request({ origins }) {
+      events.push('page.permissions.request');
+      origins.forEach((o) => granted.add(o));
+      return Promise.resolve(true);
+    },
+  };
+
+  sdk.installWorker(
+    {
+      runtime,
+      tabs: { create: async () => ({}) },
+      alarms: { onAlarm: makeEvent(), get: async () => undefined, create: async () => {}, clear: async () => true },
+      permissions: workerPermissions,
+    },
+    {
+      modules: [
+        {
+          namespace: 'gesture_mod',
+          sites: [{ id: 'gesture-site', label: '示例商家', origins: ['https://gesture.example.invalid/*'] }],
+          async handleMessage() { return {}; },
+        },
+      ],
+    },
+  );
+
+  const client = sdk.createSiteAccessClient(runtime, pagePermissions);
+  const initial = await client.list();
+  assert.equal(initial.length, 1);
+  assert.equal(initial[0].granted, false);
+
+  // Clear log and verify page.permissions.request runs SYNCHRONOUSLY before any IPC sendMessage!
+  events.length = 0;
+  const reqPromise = client.request('gesture-site');
+  assert.equal(events[0], 'page.permissions.request', 'permissions.request must run synchronously in click stack before any IPC');
+  const updated = await reqPromise;
+  assert.equal(updated.id, 'gesture-site');
+  assert.equal(updated.granted, true);
+
+  // Unregistered siteId must reject without invoking page.permissions.request
+  events.length = 0;
+  await assert.rejects(client.request('unregistered-site'));
+  assert.equal(events.includes('page.permissions.request'), false);
+});
 '''
 
 

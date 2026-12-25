@@ -36,18 +36,24 @@ const standard={standard_id:'demo-standard',version:'1',sha256:digest('demo-stan
 const columns={item_id:'A',label:'B',activity_price:'C',target_price:'D'};
 const option={id:'demo-sheet',sheet:'商品',start_row:2,end_row:2,item_rows:1,columns,period:{start:'2026-12-01T00:00',end:'2026-12-31T23:59'}};
 export function reviewFixture({employee,reviewBrand,reviewApp,storePath,hasGrant=()=>false,now=Date.now}) {
+  const unrelated=[];
   const tasks=new Map(),keys=new Map(),grants=new Map();
   if (storePath) {
     try {
       for (const record of JSON.parse(readFileSync(storePath, 'utf8'))) {
-        tasks.set(record.row.task_id, record);
+        const {row} = record;
+        if (row.employee_id !== employee || row.brand_id !== reviewBrand || row.application_id !== reviewApp) {
+          unrelated.push(record);
+          continue;
+        }
+        tasks.set(row.task_id, record);
         keys.set(record.row.idempotency_key, record.row.task_id);
       }
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   function save() {
     if (!storePath) return;
-    writeFileSync(storePath + '.tmp', JSON.stringify([...tasks.values()]));
+    writeFileSync(storePath + '.tmp', JSON.stringify([...tasks.values(), ...unrelated]));
     renameSync(storePath + '.tmp', storePath);
   }
   const schedulesPath='/api/core/v1/automation/my-review-schedules';

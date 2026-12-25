@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, rm, rmdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -15,6 +15,19 @@ test('granted review access is effective for both identities and tasks remain pr
   await mkdir(dist);
   await writeFile(join(dist, 'index.html'), '');
   const port = 30000 + process.pid % 30000;
+  const key = randomUUID();
+  const previous = join(root, 'preview-review-' + port + '.json');
+  const legacy = JSON.stringify([{row: {
+    task_id: 'previous', employee_id: 'fixture-employee', brand_id: 'previous-brand',
+    application_id: 'previous-app', idempotency_key: key, archive_state: 'ARCHIVED',
+    original_file_id: 'previous-file',
+  }}]);
+  await writeFile(previous, legacy);
+  const current = join(root, 'sample-v1-review-' + port + '-fixture-employee.json');
+  const unrelated = JSON.parse(legacy)[0];
+  unrelated.row.original_file_id = 'unrelated-file';
+  unrelated.row.task_id = 'unrelated';
+  await writeFile(current, JSON.stringify([unrelated]));
   const child = spawn(process.execPath, [fileURLToPath(new URL('./workstation-preview/workstation-preview.mjs', import.meta.url)), dist], {
     env: { ...process.env, PORTAL_FIXTURE_BASE_PORT: String(port) }, stdio: 'ignore',
   });
@@ -22,7 +35,7 @@ test('granted review access is effective for both identities and tasks remain pr
   t.after(async () => {
     child.kill();
     await exited;
-    for (const file of ['automation-'+(port+1)+'-grant.json','preview-review-'+port+'.json', 'preview-review-'+(port+1)+'.json', 'dist/index.html']) await rm(join(root, file), { force: true });
+    for (const file of ['automation-'+(port+1)+'-grant.json','preview-review-'+port+'.json', 'preview-review-'+(port+1)+'.json', 'sample-v1-review-'+port+'-fixture-employee.json', 'sample-v1-review-'+(port+1)+'-fixture-admin.json', 'dist/index.html']) await rm(join(root, file), { force: true });
     await rmdir(dist);
     await rmdir(root);
   });
@@ -36,8 +49,14 @@ test('granted review access is effective for both identities and tasks remain pr
   const brand = 'demo-review';
   const scope = '?brand_id=' + brand + '&application_id=p4-sample-review';
   const path = '/api/p4/v2/tasks';
+  for (const file of ['previous-file', 'unrelated-file']) {
+    const access = await fetch(employee + '/api/core/v1/files/' + file + '/access-authorizations', {
+      method: 'POST', body: JSON.stringify({brand_id: brand}),
+    });
+    assert.equal(access.status, 404);
+  }
+  assert.deepEqual((await (await fetch(employee + path + scope)).json()).items, []);
   const body = Buffer.from(await (await fetch(admin + '/__fixture/sample.xlsx')).arrayBuffer());
-  const key = randomUUID();
   for (const host of [employee, admin]) {
     const me = await (await fetch(host + '/api/core/v1/me')).json();
     const grants = await (await fetch(host + '/api/core/v1/me/permissions' + scope)).json();
@@ -49,11 +68,16 @@ test('granted review access is effective for both identities and tasks remain pr
     assert.equal(draft.status, 200);
     const row = await draft.json();
     assert.equal(row.employee_id, me.employee_id);
+    assert.equal(row.brand_id, brand);
+    assert.notEqual(row.task_id, 'previous');
     const listing = await (await fetch(host + path + scope)).json();
     assert.deepEqual(listing.items.map(item => item.task_id), [row.task_id]);
     const other = host === admin ? employee : admin;
     assert.equal((await fetch(other + path + '/' + row.task_id + scope)).status, 404);
   }
+  assert.equal(await readFile(previous, 'utf8'), legacy);
+  const records = JSON.parse(await readFile(current, 'utf8'));
+  assert.deepEqual(records.filter(entry => entry.row.task_id === 'unrelated'), [unrelated]);
   const summary = '/api/core/v1/statistics/task-summary';
   assert.equal((await fetch(employee + summary)).status, 403);
   const stats = await (await fetch(admin + summary)).json();

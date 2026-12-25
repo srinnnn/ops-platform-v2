@@ -132,16 +132,22 @@ function feedbackApplications(brandId) {
   }));
 }
 
+// New sample identities must never take ownership of earlier project data.
+// Keep grantFile independent so a previous denial survives the change.
+function sampleStore(name) {
+  return resolve(dist, '..', 'sample-v1-' + name + '.json');
+}
+
 function startRoleServer(port, isAdmin, reviews, allTasks, csrf) {
   const grantFile=resolve(dist,'..','automation-'+port+'-grant.json');
   let denied=existsSync(grantFile) && JSON.parse(readFileSync(grantFile,'utf8')).denied!==false;
   let signedOut = false;
   let authorizationRevision=1;
   const owner=isAdmin?adminEmployee:employee;
-  const review=reviewFixture({employee:owner,reviewBrand,reviewApp,storePath:resolve(dist,'..','preview-review-'+port+'.json'),
+  const review=reviewFixture({employee:owner,reviewBrand,reviewApp,storePath:sampleStore('review-'+port+'-'+owner),
     hasGrant:(who,brand,app)=>who===owner && !denied && applications(brand).some(grant=>grant.application_id===app && grant.actions.includes('execute'))});
   reviews.push(review);
-  const automation=createAutomationApi({storePath:resolve(dist,'..','automation-'+port+'-'+owner+'.json'),owner,isAdmin,sharedPath:resolve(dist,'..','automation-'+basePort+'-shared.json'),hasGrant:()=>!denied && applications('demo-assets').some(app=>app.actions.includes('asset.search'))});
+  const automation=createAutomationApi({storePath:sampleStore('automation-'+port+'-'+owner),owner,isAdmin,sharedPath:sampleStore('automation-'+basePort+'-shared'),hasGrant:()=>!denied && applications('demo-assets').some(app=>app.actions.includes('asset.search'))});
   timingSources.push(()=>automation.timingRows().map(row=>({...row,brand:'demo-assets'})));
   createServer(async (req, res) => {
     const expectedHost = '127.0.0.1:' + port;
@@ -178,7 +184,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, csrf) {
     if (/^\/(?:api\/)?p1(?:\/|$)/.test(path)) return json({error:{code:'PREVIEW_NOT_CONFIGURED'}},404);
     if (req.method==='POST' && (path.endsWith('/schedule') || path.startsWith('/api/core/v1/automation/my-review-schedules/') || path==='/api/workstation/automation' || path.startsWith('/api/p3/') || path.startsWith('/workbench/p2/')) &&
         (req.headers.origin!==origin(port) || req.headers['x-csrf-token']!==csrf)) return json({error:'PERMISSION_DENIED'},403);
-    if (await handleFeedback(req,url,json,{employee:id,isAdmin,denied,signedOut,csrf,origin:origin(port),feedbackApplications,store:resolve(dist,'..','feedback-'+basePort+'.json')})) return;
+    if (await handleFeedback(req,url,json,{employee:id,isAdmin,denied,signedOut,csrf,origin:origin(port),feedbackApplications,store:sampleStore('feedback-'+basePort)})) return;
     if(path==='/api/workstation/automation')return automation(req,res,url,json,{signedOut,denied});
     if (path === '/workbench/p2/api/vector/search') {
       if (signedOut || denied) return json({error:'PERMISSION_DENIED'},signedOut?401:403);

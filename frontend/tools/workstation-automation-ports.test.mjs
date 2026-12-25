@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -53,7 +53,16 @@ test('多个预览进程共用 dist 时按端口隔离计划、模板及重启�
     }
     throw Error('预览启动超时');
   }
-  const a=await portPair();await start(a);
+  const a=await portPair();
+  const oldPlan=join(dir,'automation-'+a+'-fixture-employee.json');
+  const oldShared=join(dir,'automation-'+a+'-shared.json');
+  const previous=JSON.stringify([{owner:'fixture-employee',id:'old-plan',status:'CANCELLED'}]);
+  await writeFile(oldPlan,previous);
+  await writeFile(oldShared,JSON.stringify([{id:'old-template',name:'旧模板'}]));
+  await start(a);
+  const initial=await (await request(a)).json();
+  assert.deepEqual(initial.plans,[]);
+  assert.ok(!initial.templates.some(row=>row.id==='old-template'));
   const input={operation:'schedule',requiresApproval:true,skus:['DEMO-01'],dueAt:new Date().toISOString(),requestId:'same-key'};
   const planA=(await (await request(a,input)).json()).plans[0];
   assert.equal((await request(a+1,{operation:'publishTemplate',name:'A模板',skus:['DEMO-01']})).status,200);
@@ -69,6 +78,7 @@ test('多个预览进程共用 dist 时按端口隔离计划、模板及重启�
   assert.equal((await fetch(address(a)+'/__fixture/role?denied=no',{method:'POST',headers:{Origin:address(a)}})).status,200);
   const restored=await (await request(a)).json();
   assert.deepEqual(restored.plans.map(row=>row.id),[planA.id]);
+  assert.equal(await readFile(oldPlan,'utf8'),previous);
   assert.ok(restored.templates.some(row=>row.name==='A模板'));
   assert.deepEqual((await (await request(b)).json()).plans.map(row=>row.id),[planB.id]);
 });

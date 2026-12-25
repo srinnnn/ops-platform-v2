@@ -3,7 +3,7 @@ import test from 'node:test';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
-import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -33,7 +33,11 @@ test('employee feedback persists across restart, respects identity and reaches t
     const csrf=resp.headers.get('set-cookie').split(';')[0].split('=')[1];
     return fetch(host+path,{method,headers:{origin:host,'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify(body)});
   }
+  const previous=join(root,'feedback-'+port+'.json');
+  const legacy=JSON.stringify([{id:randomUUID(),owner:'fixture-employee',content:'旧反馈'}]);
+  await writeFile(previous,legacy);
   await start();
+  assert.deepEqual((await (await fetch(admin+queue)).json()).items,[]);
   const draft={id:randomUUID(),category:'problem',content:'筛选后找不到任务'};
   assert.equal((await fetch(employee+mine,{method:'POST',body:JSON.stringify(draft)})).status,403);
   for (let i=0;i<2;i++)assert.equal((await write(employee,mine,'POST',draft)).status,200);
@@ -54,6 +58,7 @@ test('employee feedback persists across restart, respects identity and reaches t
     ['demo-assets','示例乙（合成）','demo-assets-search','按货号查询素材']);
   assert.equal((await write(employee,mine,'POST',{...scoped,brand_id:'synthetic-brand',application_id:'daily'})).status,409);
   await stop();await start();
+  assert.equal(await readFile(previous,'utf8'),legacy);
   const list=await (await fetch(admin+queue)).json();
   assert.equal(list.items.length,2);assert.deepEqual(list.items.find(r=>r.id===scoped.id),placed);assert.equal(list.items[0].content,draft.content);
   assert.ok(!('owner' in list.items[0]));

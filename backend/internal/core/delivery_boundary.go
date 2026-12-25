@@ -19,9 +19,7 @@ func blocksHistoricalExecution(r *http.Request) bool {
 	if strings.HasPrefix(path, "/api/core/v1/service-task-workspaces/") && strings.HasSuffix(path, "/report-rules") {
 		return true
 	}
-	relative, api := strings.CutPrefix(path, "/api/core/v1/")
-	_, suffix, _ := strings.Cut(relative, "/")
-	if strings.HasPrefix(path, "/api/core/v1/p3-sort-collections/") || api && strings.HasPrefix(suffix, "workbench-images/") {
+	if strings.HasPrefix(path, "/api/core/v1/p3-sort-collections/") || retiredImagePath(path) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			return true
 		}
@@ -62,4 +60,21 @@ func blocksHistoricalExecution(r *http.Request) bool {
 		}
 	}
 	return false
+}
+
+// The former image endpoint was /{store}/workbench-images/{id}[/content].
+// A resource named "workbench-images" on a public route still uses its normal authorization.
+func retiredImagePath(path string) bool {
+	relative, api := strings.CutPrefix(path, "/api/core/v1/")
+	store, tail, _ := strings.Cut(relative, "/")
+	value, image := strings.CutPrefix(tail, "workbench-images/")
+	if !api || !image || store == "" {
+		return false
+	}
+	switch store {
+	case "employees", "brands", "files", "operations", "service-file-uploads", "service-task-workspaces", "service-task-bindings":
+		return false
+	}
+	id := strings.TrimSuffix(value, "/content")
+	return validID(id)
 }

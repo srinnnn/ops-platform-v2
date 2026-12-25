@@ -225,6 +225,69 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 	check("GET", "/audit-events", "", 404)
 }
 
+func TestPrivateListenerRejectsAuthenticatedImageAccess(t *testing.T) {
+	seed := testApp(t)
+	const own, other, appID = "own-store", "other-store", "p2-test-images"
+	actions := []string{"view", "workbench.post"}
+	mgWrite(t, seed, "POST", "/applications", map[string]any{"application_id": appID, "module_id": "P2", "name": "Synthetic images", "actions": actions}, 201)
+	for _, id := range []string{own, other} {
+		if err := seed.DB.Create(&Brand{ID: id, Name: id, Status: "ACTIVE", Epoch: 1, Revision: 1}).Error; err != nil {
+			t.Fatal(err)
+		}
+		mgWrite(t, seed, "PUT", "/brands/"+id+"/applications/"+appID, map[string]any{"module_id": "P2", "enabled": true, "expected_revision": 0, "reason": "fixture"}, 200)
+	}
+	for _, suffix := range []string{"", "/modules/P2"} {
+		mgWrite(t, seed, "PUT", "/employees/user/brands/"+own+suffix, map[string]any{"active": true, "expected_revision": 0, "expected_brand_epoch": 1, "reason": "fixture"}, 200)
+	}
+	mgWrite(t, seed, "POST", "/employees/user/grants", map[string]any{"brand_id": own, "module_id": "P2", "application_id": appID, "actions": actions, "expected_revision": 1, "reason": "fixture"}, 201)
+	session := newID()
+	if err := seed.DB.Create(&LoginSession{EmployeeID: "user", SessionHash: textHash(session), CSRFHash: textHash(newID()), Active: true, ExpiresAt: now().Add(time.Hour)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	cfg := seed.Config
+	cfg.EnableLocal = false
+	cfg.SharedNASRoot = t.TempDir()
+	a, err := NewApp(cfg, seed.DB, &MemoryVault{}, &SessionIdentity{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	private := a.registerBAPEShops(http.DefaultClient, "https://fixture.invalid")
+	check := func(h http.Handler, method, path string, want int) {
+		t.Helper()
+		r := httptest.NewRequest(method, "/api/core/v1"+path, nil)
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: session})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s got %d want %d", method, path, w.Code, want)
+		}
+		if want == http.StatusOK {
+			var reply struct {
+				EmployeeID  string `json:"employee_id"`
+				Permissions []Permission
+			}
+			if json.Unmarshal(w.Body.Bytes(), &reply) != nil || reply.EmployeeID != "user" || len(reply.Permissions) != len(actions) {
+				t.Fatal("employee grant not established")
+			}
+		}
+	}
+	const query = "/me/permissions?module_id=P2&application_id=" + appID + "&brand_id="
+	check(a, "GET", query+own, 200)
+	check(private, "GET", query+own, 403)
+	check(private, "GET", query+other, 403)
+	check(private, "GET", "/audit-events", 404)
+	path := "/fixture/workbench-images/" + newID()
+	for _, h := range []http.Handler{a, private} {
+		check(h, "GET", path, 404)
+		check(h, "GET", path+"/content", 404)
+		want := 404
+		if h == a && basePlatformDelivery {
+			want = 503
+		}
+		check(h, "PUT", path, want)
+	}
+}
+
 func TestTaskDashboardNeverPollsRetiredReports(t *testing.T) {
 	for _, appID := range []string{bioreDailyApp, anfHcoDailyWorkspaceApp} {
 		t.Run(appID, func(t *testing.T) {

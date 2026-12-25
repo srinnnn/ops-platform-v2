@@ -61,6 +61,30 @@ func TestBaseDeliveryRejectsCompanyBusinessRelays(t *testing.T) {
 
 func TestBaseDeliveryRejectsAuthorizedCompanyBusinessWrites(t *testing.T) {
 	a := testApp(t)
+	t.Run("public resource ID overlapping a retired route", func(t *testing.T) {
+		const id = "workbench-images"
+		if err := a.DB.Create(&Employee{ID: id, Name: "fixture", Status: "ACTIVE", Superadmin: true, Revision: 1}).Error; err != nil {
+			t.Fatal(err)
+		}
+		path := "/employees/" + id + "/superadmin"
+		body := map[string]any{"enabled": false, "expected_revision": 1, "reason": "fixture"}
+		mgRequest(t, a, "PUT", path, "user", newID(), body, 403)
+		mgWrite(t, a, "PUT", path, body, 200)
+		var saved Employee
+		if err := a.DB.First(&saved, "id = ?", id).Error; err != nil || saved.Superadmin || saved.Revision != 2 {
+			t.Fatal("administrator could not revoke privilege", err)
+		}
+		for _, route := range []struct{ method, path string }{
+			{"POST", "/employees/workbench-images/grants/grant/revoke"},
+			{"POST", "/files/workbench-images/access-authorizations"},
+			{"PUT", "/brands/workbench-images/applications/fixture"},
+		} {
+			req := httptest.NewRequest(route.method, "/api/core/v1"+route.path, nil)
+			if _, pattern := a.Mux.Handler(req); pattern == "" || blocksHistoricalExecution(req) {
+				t.Errorf("public route incorrectly closed: %s %s", route.method, route.path)
+			}
+		}
+	})
 	for _, path := range []string{"/p3-sort-collections/brand/ticket/request", "/p3-sort-collections/brand/ticket/capture", "/p3-sort-collections/brand/ticket/execution/claim", "/fixture/workbench-images/image"} {
 		for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
 			mgRequest(t, a, method, path, "admin", "fixture", map[string]any{}, 503)

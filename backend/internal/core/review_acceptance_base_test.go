@@ -32,7 +32,7 @@ func TestReviewAcceptanceExactTaskInputAndDefault(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.a.Config.HA = &HAConfig{DeploymentEnvironment: "sit"}
-			f.a.Config.PublicOrigin = reviewAcceptanceOrigin
+			f.a.Config.PublicOrigin = setTestSITPortalOrigin(t)
 			item := ReviewAcceptanceTask{TaskID: g.TaskID, ExecutionID: ex, EmployeeID: "user", BrandID: brand, StandardSHA256: sum, ExpiresAt: now().Add(time.Hour)}
 			f.a.Config.ReviewAcceptanceTasks = []ReviewAcceptanceTask{item}
 			source, err := f.a.reviewAcceptanceSource(f.a.DB, g)

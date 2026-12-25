@@ -130,7 +130,7 @@ func TestReviewAcceptanceSourceReceiptProjectionAndFreeze(t *testing.T) {
 	if _, err := f.a.frozenReviewSource(f.a.DB, g); err != nil {
 		t.Fatal("unrelated legacy environment changed", err)
 	}
-	f.a.Config.PublicOrigin = reviewAcceptanceOrigin
+	f.a.Config.PublicOrigin = setTestSITPortalOrigin(t)
 	f.a.Config.HA = &HAConfig{DeploymentEnvironment: "sit"}
 	if _, err := f.a.frozenReviewSource(f.a.DB, g); err == nil {
 		t.Fatal("unknown legacy SIT source guessed")
@@ -147,7 +147,7 @@ func TestReviewSourceSITRealReceiptAndMissingHistory(t *testing.T) {
 	// A grant approved before source tracking must not borrow a later approval.
 	legacy := portableTestProof(t)
 	scheduledSourceApprove(t, f, "real-receipt-history", legacy)
-	f.a.Config.PublicOrigin = reviewAcceptanceOrigin
+	f.a.Config.PublicOrigin = setTestSITPortalOrigin(t)
 	f.a.Config.HA = &HAConfig{DeploymentEnvironment: "sit"}
 	var live HAContract
 	if err := f.a.DB.Where("id = ?", "core").FirstOrCreate(&live, HAContract{ID: "core"}).Error; err != nil {

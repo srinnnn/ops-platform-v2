@@ -77,7 +77,7 @@ func isolatedBEEOriginTestConfig(c Config) Config {
 
 func TestBEEBundledProfilePreservesSITValidationBoundary(t *testing.T) {
 	c := bundledBEETestConfig(t)
-	t.Setenv(beePublicOriginVariable, "https://rscsiyu-sit.baozun.com")
+	t.Setenv(beePublicOriginVariable, setTestSITPortalOrigin(t))
 	got, err := loadBundledBEETestConfig(t, c)
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestBEEBundledEmployeeDeviceProfilesKeepFullSITAndGenericOriginsSeparate(t 
 		t.Run(name, func(t *testing.T) {
 			full := beeRuntimeTestConfig(t)
 			full.EmployeeDeviceBindings = enabled
-			t.Setenv(beePublicOriginVariable, employeeDeviceOrigin)
+			t.Setenv(beePublicOriginVariable, setTestSITPortalOrigin(t))
 			got, err := loadBundledBEETestConfig(t, full)
 			if err != nil {
 				t.Fatal(err)

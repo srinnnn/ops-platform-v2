@@ -42,7 +42,7 @@ func (c Config) validatePlatformValidation() error {
 		return nil
 	}
 	s := c.PlatformValidation
-	if c.Mode != "production" || c.PublicOrigin != "https://rscsiyu-sit.baozun.com" ||
+	if c.Mode != "production" || !isSITPortalOrigin(c.PublicOrigin) ||
 		c.HA == nil || c.HA.DeploymentEnvironment != "sit" || !validID(s.BrandID) || !validID(s.EmployeeID) || !c.OperationReceipts {
 		return errors.New("PLATFORM_VALIDATION_CONFIGURATION_INVALID")
 	}

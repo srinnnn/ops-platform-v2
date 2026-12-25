@@ -159,6 +159,41 @@ def verify_archived_receipts(records):
         raise ValueError('Incomplete joint receipt set')
 
 
+def _historical_proofs():
+    # Keep these facts independent of the workspace supplying new release
+    # evidence. File names and JSON formatting are not receipt identities.
+    archive = _read_archived(archived_delivery_files())
+    verify_archived_receipts(archive)
+    identities, digests = set(), set()
+    for name, raw in archive.items():
+        if name.startswith('governance/evidence/'):
+            digests.update((hashlib.sha256(raw).hexdigest(), _manifest_digest(json.loads(raw))))
+        if 'joint-three-component-built-source' in name or name == 'governance/v2-base-delivery.json':
+            for component, info in json.loads(raw)['components'].items():
+                job = info['BEE']
+                identities.update({
+                    ('delivery', info.get('delivery_sha') or info['company_sha']),
+                    ('image', info['image_digest_ref'].rsplit('@', 1)[-1].lower()),
+                    ('build', job['id']),
+                    ('job', component, info.get('target_branch') or info['company_branch'], job['number']),
+                })
+    return frozenset(identities), frozenset(digests)
+
+
+PRIOR_BUILDS, PRIOR_RECEIPTS = _historical_proofs()
+
+
+def _require_current_build(name, component):
+    job = component['BEE']
+    if (('delivery', component['delivery_sha']) in PRIOR_BUILDS
+            or ('image', component['image_digest_ref'].rsplit('@', 1)[-1].lower()) in PRIOR_BUILDS
+            or ('build', job['id']) in PRIOR_BUILDS
+            or ('job', name, component['target_branch'], job['number']) in PRIOR_BUILDS
+            or job.get('receipt_sha256') in PRIOR_RECEIPTS
+            or component.get('preservation_receipt_sha256') in PRIOR_RECEIPTS):
+        raise ValueError('Historical delivery or build cannot certify this release: ' + name)
+
+
 def check_archived_delivery():
     files = archived_delivery_files()
     current = tree('HEAD')
@@ -294,7 +329,10 @@ def fixed_evidence(path, expected_hash):
         raise ValueError('Fixed evidence must use LF line endings so Git preserves its hash')
     if not HEX256.fullmatch(expected_hash or '') or hashlib.sha256(raw).hexdigest() != expected_hash:
         raise ValueError('Release evidence hash mismatch')
-    return json.loads(raw)
+    receipt = json.loads(raw)
+    if expected_hash in PRIOR_RECEIPTS or _manifest_digest(receipt) in PRIOR_RECEIPTS:
+        raise ValueError('Historical receipt cannot certify this release')
+    return receipt
 
 
 def replaced_portal_client_artifacts(repo, name, component, before, after):
@@ -507,6 +545,7 @@ def validate_release_builds(record):
                 or type(build.get('id')) is not int or build['id'] <= 0
                 or not DIGEST.fullmatch(component.get('image_digest_ref') or '')):
             raise ValueError('Release requires actual successful BEE builds and full image digests: ' + name)
+        _require_current_build(name, component)
         receipt = evidence(build.get('receipt_path'), build.get('receipt_sha256'))
         expected = {'repository': component['target_repository'], 'delivery_sha': component['delivery_sha'],
                     'target_tree_id': component['target_tree_id'], 'source_commit': record['source_commit'],

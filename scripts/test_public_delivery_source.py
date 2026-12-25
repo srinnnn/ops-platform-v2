@@ -156,5 +156,44 @@ class FixedHistoryTests(unittest.TestCase):
                     with self.assertRaises((ValueError, json.JSONDecodeError)):
                         checker.verify_archived_receipts({**frozen, path: raw + b"!"})
 
+    def test_renamed_and_reformatted_historical_receipts_are_rejected(self):
+        frozen = checker._read_archived(checker.archived_delivery_files())
+        with tempfile.TemporaryDirectory() as tmp, patch.object(checker, "ROOT", Path(tmp).resolve()):
+            rel = "governance/evidence/current.json"
+            target = checker.ROOT / rel
+            target.parent.mkdir(parents=True)
+            for name, raw in frozen.items():
+                if not name.startswith("governance/evidence/joint-"):
+                    continue
+                with self.subTest(path=name):
+                    for data in (raw, json.dumps(json.loads(raw), sort_keys=True).encode() + b" "):
+                        target.write_bytes(data)
+                        with self.assertRaisesRegex(ValueError, "Historical receipt"):
+                            checker.fixed_evidence(rel, checker.hashlib.sha256(data).hexdigest())
+
+    def test_each_previous_build_identity_is_blocked_even_without_the_old_receipt_name(self):
+        frozen = checker._read_archived(checker.archived_delivery_files())
+        for path, raw in frozen.items():
+            if "joint-three-component-built-source" not in path:
+                continue
+            record = json.loads(raw)
+            with self.assertRaisesRegex(ValueError, "Historical delivery"):
+                checker.validate_release_builds(record)
+            for name, prior in record["components"].items():
+                fresh = {"target_branch": prior["target_branch"], "delivery_sha": "9" * 40,
+                         "BEE": {"id": 99999999, "number": 99999999},
+                         "image_digest_ref": "registry.invalid/new@sha256:" + "1" * 64}
+                checker._require_current_build(name, fresh)
+                for field in ("delivery_sha", "image_digest_ref", "preservation_receipt_sha256"):
+                    value = prior[field]
+                    if field == "image_digest_ref":
+                        value = "registry.invalid/renamed@" + value.rsplit("@", 1)[-1]
+                    with self.subTest(name=name, field=field), self.assertRaisesRegex(ValueError, "Historical"):
+                        checker._require_current_build(name, {**fresh, field: value})
+                for field in ("id", "number", "receipt_sha256"):
+                    changed = {**fresh, "BEE": {**fresh["BEE"], field: prior["BEE"][field]}}
+                    with self.subTest(name=name, field=field), self.assertRaisesRegex(ValueError, "Historical"):
+                        checker._require_current_build(name, changed)
+
     def test_original_files_including_migrations_are_accessible(self):
         self.assertEqual(checker.check_public_history(), 2471)

@@ -50,6 +50,20 @@ class PublicSourceTests(unittest.TestCase):
             replacement.start()
             self.addCleanup(replacement.stop)
 
+    def test_published_public_record_cannot_prepare_or_certify_a_project(self):
+        with patch.object(checker, "validate_foundation_history", return_value=7), \
+                patch.object(checker, "candidate_record", side_effect=AssertionError("unexpected write")), \
+                patch.object(checker, "select_candidate", side_effect=AssertionError("project fallback")):
+            original = self.manifest.read_bytes()
+            self.manifest.unlink()
+            try:
+                for args in ({"prepare": True}, {"candidate_kind": checker.P4_CANDIDATE_KIND},
+                             {"release": True, "company_repositories": {k: "not-opened" for k in checker.COMPONENT_TARGETS}}):
+                    with self.subTest(args=args), self.assertRaisesRegex(ValueError, "separate project"):
+                        checker.candidate_main(**args)
+            finally:
+                self.manifest.write_bytes(original)
+
     def test_default_cli_checks_public_record_and_both_historical_checks_without_release(self):
         output = io.StringIO()
         with patch('sys.argv', ['check_delivery_source.py', '--candidate']), redirect_stdout(output), \
@@ -127,6 +141,20 @@ class FixedHistoryTests(unittest.TestCase):
         for payload in (b'0\n', b'4\nab', b'1\nx\n', b'X\n\n'):
             with self.subTest(payload=payload), self.assertRaises(ValueError):
                 checker.verify_source_blob(io.BytesIO(header + payload), oid)
+
+    def test_historical_objects_never_substitute_for_current_release_files(self):
+        files = checker.archived_delivery_files()
+        self.assertEqual(len(files), 33)
+        frozen = checker._read_archived(files)
+        checker.verify_archived_receipts(frozen)
+        for path, raw in frozen.items():
+            with self.subTest(path=path):
+                if path.startswith("governance/evidence/"):
+                    with self.assertRaisesRegex(ValueError, "missing"):
+                        checker.fixed_evidence(path, checker.hashlib.sha256(raw).hexdigest())
+                if path.startswith("governance/evidence/joint-"):
+                    with self.assertRaises((ValueError, json.JSONDecodeError)):
+                        checker.verify_archived_receipts({**frozen, path: raw + b"!"})
 
     def test_original_files_including_migrations_are_accessible(self):
         self.assertEqual(checker.check_public_history(), 2471)

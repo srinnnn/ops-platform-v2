@@ -76,7 +76,7 @@ class CandidateSourceTests(unittest.TestCase):
     def test_prepare_only_replaces_its_own_manifest(self):
         with tempfile.TemporaryDirectory() as temp:
             output=Path(temp).resolve()/'candidate.json';output.write_text('{"kind":"important-document"}')
-            with patch.object(checker,'CANDIDATE_PATH',output),patch.object(checker,'validate_foundation_history',return_value=772),patch.object(
+            with patch.object(checker,'tree',return_value=checker.application_entries(self.source)),patch.object(checker,'CANDIDATE_PATH',output),patch.object(checker,'validate_foundation_history',return_value=772),patch.object(
                 checker.subprocess,'check_output',return_value=''),patch.object(checker,'candidate_record',return_value=self.record):
                 with self.assertRaisesRegex(ValueError,'unrelated'):checker.candidate_main(prepare=True)
             self.assertEqual(json.loads(output.read_text()),{'kind':'important-document'})
@@ -316,10 +316,9 @@ class FunctionsBranchExclusionTests(unittest.TestCase):
             checker.validate_company_git_trees(self.record, self.repos)
 
     def test_three_reviewed_exclusions_accept_clean_base_and_its_successor(self):
-        self.assertEqual(checker.FUNCTIONS_BRANCH_EXCLUSIONS, {
-            'p4/tools/columbia/manifest.json': 'employee_client',
-            'p4/tools/rapido/manifest.json': 'employee_client',
-            'p2-image/backend/requirements.txt': 'outside_component_scope'})
+        self.assertEqual(len(checker.FUNCTIONS_BRANCH_EXCLUSIONS), 3)
+        self.assertEqual(checker._manifest_digest(checker.FUNCTIONS_BRANCH_EXCLUSIONS),
+                         '108a12cd50ee56d19ab2ce59e0e4e4171577d407abfce84f6b3d02a8d94bdebc')
         for successor in (False, True):
             with self.subTest(successor=successor):
                 self.configure(successor=successor)
@@ -562,7 +561,7 @@ class ClientArtifactReplacementTests(unittest.TestCase):
 
     def test_source_deletion_and_old_02_artifacts_cannot_be_retired(self):
         self.fixture()
-        for path in ('company-only.cfg', 'frontend/src/AF.tsx', self.old.replace('/0.3.0/','/0.2.0/'), self.folder+'*.exe'):
+        for path in ('company-only.cfg', 'frontend/src/Example.tsx', self.old.replace('/0.3.0/','/0.2.0/'), self.folder+'*.exe'):
             self.retired['path']=path; self.bind()
             with self.subTest(path=path), self.assertRaises(ValueError):self.validate()
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 from pathlib import Path, PurePosixPath
 import os
@@ -19,20 +20,9 @@ CANDIDATE_PATH = ROOT / 'governance/p4-three-brand-candidate.json'
 DICTIONARY_CANDIDATE_PATH = ROOT / 'governance/tencent-platform-dictionary-candidate.json'
 P4_CANDIDATE_KIND = 'P4_THREE_BRAND_CANDIDATE'
 DICTIONARY_CANDIDATE_KIND = 'TENCENT_PLATFORM_DICTIONARY_CANDIDATE'
-AF_HCO_CANDIDATE_PATH = ROOT / 'governance/af-hco-candidate.json'
-AF_HCO_CANDIDATE_KIND = 'AF_HCO_CANDIDATE'
-RITUALS_CANDIDATE_PATH = ROOT / 'governance/rituals-review-candidate.json'
-RITUALS_CANDIDATE_KIND = 'RITUALS_REVIEW_CANDIDATE'
-CANDIDATE_KINDS = (P4_CANDIDATE_KIND, DICTIONARY_CANDIDATE_KIND, AF_HCO_CANDIDATE_KIND, RITUALS_CANDIDATE_KIND)
 COMPONENT_TARGETS = {'core': ('backend', 'ops-core', 'main'),
                      'portal': ('frontend', 'ops-portal', 'build/portal-bee-static-build'),
                      'functions': ('functions', 'ops-p1-data', 'master')}
-APPROVED_FUNCTIONS_BRANCH = 'codex/af-hco-p4-n13-15e7683'
-FUNCTIONS_BRANCH_EXCLUSIONS = {
-    'p4/tools/columbia/manifest.json': 'employee_client',
-    'p4/tools/rapido/manifest.json': 'employee_client',
-    'p2-image/backend/requirements.txt': 'outside_component_scope',
-}
 HEX256 = re.compile(r'[a-f0-9]{64}')
 PUBLIC_PATH = 'governance/public-platform-candidate.json'
 PUBLIC_HISTORY = '7306631645d973796cc2326f08043a47438cc8da'
@@ -77,6 +67,108 @@ def tree(ref: str) -> dict[str, tuple[str, str]]:
                 raise ValueError("Unexpected non-file source entry")
             result[path.decode()] = (mode, oid)
     return result
+
+
+
+def _manifest_digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def archived_delivery_files():
+    """Read only fixed Git objects. Historical receipts cannot satisfy fixed_evidence()."""
+    files = {name: entry for name, entry in tree(PUBLIC_HISTORY).items()
+             if (name.startswith('governance/evidence/joint-')
+                 or name.startswith('governance/evidence/p4-company-')
+                 or name.startswith('governance/evidence/tencent-youshu-sit-acceptance-')
+                 or name == 'governance/v2-base-delivery.json'
+                 or re.fullmatch(r'governance/[^/]+-candidate\.json', name))}
+    if len(files) != 33 or _manifest_digest(files) != 'ede2f01d4649c549b6290e49f541e15e975ffe34d659085f2280f0f6c6f016ad':
+        raise ValueError('Original delivery inventory changed')
+    return files
+
+
+def _read_archived(files):
+    ids = ''.join(oid + '\n' for _, oid in files.values())
+    stream = io.BytesIO(source_git('cat-file', '--batch', input_data=ids.encode()))
+    records = {}
+    for path, (mode, oid) in files.items():
+        fields = stream.readline(128).split()
+        if (mode != '100644' or len(fields) != 3 or fields[:2] != [oid.encode(), b'blob'] or
+                not fields[2].isdigit()):
+            raise ValueError('Missing historical delivery record')
+        raw = stream.read(int(fields[2]))
+        if (len(raw) != int(fields[2]) or stream.read(1) != b'\n' or
+                hashlib.sha1(b'blob ' + fields[2] + b'\0' + raw, usedforsecurity=False).hexdigest() != oid):
+            raise ValueError('Corrupt historical delivery record')
+        records[path] = raw
+    if stream.read(1):
+        raise ValueError('Unexpected historical delivery object')
+    return records
+
+
+def _project_policy():
+    # The approved project names, exact delivery branch and three reviewed
+    # exclusions belong to the historical delivery, never to a new registration.
+    built = 'governance/evidence/joint-three-component-built-source-8c03188.json'
+    original = _read_archived({p: entry for p, entry in archived_delivery_files().items()
+                               if p.endswith('-candidate.json') or p == built})
+    record = json.loads(original.pop(built))
+    kinds = {name: json.loads(raw)['kind'] for name, raw in original.items()}
+    branch = record['components']['functions']['target_branch']
+    excluded = {}
+    for item in record['file_mapping']:
+        path = item['component_path']
+        if (item['component'] == 'functions' and item['role'] == 'source_only' and
+                (re.fullmatch('p4/tools/[^/]+/manifest[.]json', path) or path == 'p2-image/backend/requirements.txt')):
+            excluded[path] = item['source_only_kind']
+    if _manifest_digest([kinds, branch, excluded]) != 'cec02acb2b9586a12c8dfefa7191696ea3a019601ed67f53f42ec4d2746049c2':
+        raise ValueError('Unexpected historical candidate, branch or exception')
+    return {kind: ROOT / name for name, kind in kinds.items()
+            if kind not in (P4_CANDIDATE_KIND, DICTIONARY_CANDIDATE_KIND)}, branch, excluded
+
+
+PROJECT_PATHS, APPROVED_FUNCTIONS_BRANCH, FUNCTIONS_BRANCH_EXCLUSIONS = _project_policy()
+CANDIDATE_KINDS = (P4_CANDIDATE_KIND, DICTIONARY_CANDIDATE_KIND, *PROJECT_PATHS)
+
+
+def verify_archived_receipts(records):
+    # Validate historic links against Git bytes only. Old workstation paths
+    # recorded as provenance are never opened.
+    referenced = set()
+    for suffix in ('', '-a5ebfe9', '-8c03188'):
+        prefix = 'governance/evidence/joint-three-component-'
+        built = prefix + 'built-source' + suffix + '.json'
+        check = prefix + 'release-validation' + suffix + '.json'
+        release = json.loads(records[built])
+        result = json.loads(records[check])
+        if (result.get('exit_code') != 0 or result.get('status') != 'PASS' or result.get('error')
+                or result.get('source_only_candidate_restored_byte_exact') is not True
+                or result['source_commit'] != release['source_commit']
+                or result['built_record_sha256'] != hashlib.sha256(records[built]).hexdigest()
+                or release['release_state'] != 'BUILT' or set(release['components']) != set(COMPONENT_TARGETS)):
+            raise ValueError('Historical joint validation mismatch')
+        referenced.update((built, check))
+        for component in release['components'].values():
+            for record, key in ((component, 'preservation_receipt'), (component['BEE'], 'receipt')):
+                path = record[key + '_path']
+                if (path not in records or path in referenced
+                        or hashlib.sha256(records[path]).hexdigest() != record[key + '_sha256']):
+                    raise ValueError('Historical receipt mismatch')
+                referenced.add(path)
+    if referenced != {p for p in records if p.startswith('governance/evidence/joint-')}:
+        raise ValueError('Incomplete joint receipt set')
+
+
+def check_archived_delivery():
+    files = archived_delivery_files()
+    current = tree('HEAD')
+    for path in files:
+        target = ROOT / path
+        if path in current or target.exists() or target.is_symlink() or target.resolve() != target:
+            raise ValueError('Historical delivery record must stay outside the public tree')
+    if source_git('ls-files', '-z', '--stage', '--', *sorted(files)):
+        raise ValueError('Historical delivery record must stay outside the index')
+    verify_archived_receipts(_read_archived(files))
 
 
 def validate(manifest: dict, current: dict[str, tuple[str, str]], baseline: dict[str, tuple[str, str]], documentation_changes: dict | None = None) -> int:
@@ -434,10 +526,8 @@ def candidate_path(kind):
         return CANDIDATE_PATH
     if kind == DICTIONARY_CANDIDATE_KIND:
         return DICTIONARY_CANDIDATE_PATH
-    if kind == AF_HCO_CANDIDATE_KIND:
-        return AF_HCO_CANDIDATE_PATH
-    if kind == RITUALS_CANDIDATE_KIND:
-        return RITUALS_CANDIDATE_PATH
+    if kind in PROJECT_PATHS:
+        return PROJECT_PATHS[kind]
     raise ValueError('Unsupported fixed candidate kind')
 
 
@@ -603,6 +693,7 @@ def check_public_history():
                             for name, (prefix, _, _) in COMPONENT_TARGETS.items()})
         objects.update(oid for _, oid in source.values())
     check_source_blobs(objects)
+    check_archived_delivery()
     return len(original)
 
 
@@ -666,6 +757,8 @@ def candidate_main(*, prepare=False, source_ref='HEAD', release=False, company_r
     if release and (not company_repositories or set(company_repositories) != set(COMPONENT_TARGETS)):
         raise ValueError('RELEASE_PENDING: explicit local Git repositories for core, portal and functions are required')
     public = not (prepare or release or candidate_kind)
+    if not public and PUBLIC_PATH in tree('HEAD'):
+        raise ValueError('Project preparation and release require a separate project checkout')
     paths = ['backend', 'frontend', 'functions'] + (['sdk', PUBLIC_PATH] if public else [])
     dirty = subprocess.check_output(['git', '--no-optional-locks', '-C', str(ROOT), 'status', '--porcelain', '--untracked-files=all',
                                      '--', *paths], text=True)
@@ -698,7 +791,7 @@ def candidate_main(*, prepare=False, source_ref='HEAD', release=False, company_r
         {name: git_object(commit + ':' + prefix) for name, (prefix, _, _) in COMPONENT_TARGETS.items()},
         release=release, company_repositories=company_repositories)
     if release:
-        legacy = json.loads((ROOT / 'governance/v2-base-delivery.json').read_text(encoding='utf-8'))
+        legacy = historical_record('governance/v2-base-delivery.json')
         if any(component['image_digest_ref'] in {value['image_digest_ref'] for value in legacy['components'].values()}
                or component['delivery_sha'] in {value['company_sha'] for value in legacy['components'].values()}
                for component in record['components'].values()):
@@ -732,7 +825,7 @@ def main() -> None:
         candidate_main(prepare=args.prepare_candidate, source_ref=args.source_ref, release=args.release,
                        company_repositories=repositories, candidate_kind=args.candidate_kind)
         return
-    manifest = json.loads((ROOT / "governance/v2-base-delivery.json").read_text(encoding="utf-8"))
+    manifest = historical_record('governance/v2-base-delivery.json')
     current = tree("HEAD")
     record = json.loads((ROOT / "governance/core-documentation-maintenance.json").read_text(encoding="utf-8"))
     changes = documentation_updates(record, tree(record["source_commit"]), current)

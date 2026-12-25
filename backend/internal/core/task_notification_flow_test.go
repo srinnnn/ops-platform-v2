@@ -62,7 +62,7 @@ func TestTaskNotificationSearchReuseAndOwnerOnly(t *testing.T) {
 	if err := a.DB.Create(&event).Error; err != nil {
 		t.Fatal(err)
 	}
-	a.Config.PublicOrigin = "https://" + shanghaiPortalHost + "@evil.invalid"
+	a.Config.PublicOrigin += "@evil.invalid"
 	pass()
 	pass()
 	if len(sender.cards) != 2 || sender.cards[1].to != "ou_fixture" || !strings.Contains(sender.cards[1].title, "本人") || sender.cards[1].link != "" {

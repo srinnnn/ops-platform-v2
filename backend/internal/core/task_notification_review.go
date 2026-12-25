@@ -212,7 +212,7 @@ func (a *App) reviewNotificationText(tx *gorm.DB, ex Execution, to TaskNotificat
 	if to.EmployeeID != ex.EmployeeID {
 		return text + "\n如需查看详情，请联系任务创建人。", nil
 	}
-	if a.Config.PublicOrigin == "https://"+shanghaiPortalHost {
+	if isSITPortalOrigin(a.Config.PublicOrigin) {
 		return text + "\n登录查看：" + a.Config.PublicOrigin + "/workspace/review-result?brand_id=" + url.QueryEscape(ex.BrandID) + "&task_id=" + url.QueryEscape(task), nil
 	}
 	return text + "\n请登录员工工作站查看详情。", nil

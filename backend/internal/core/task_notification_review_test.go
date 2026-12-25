@@ -23,7 +23,7 @@ const reviewNotifyPath = "/me/executions/review-ex/notifications"
 func reviewNotifyFixture(t *testing.T, brand string) *App {
 	t.Helper()
 	a := seedNotificationFixture(t, reviewCollectionFixture(t))
-	a.Config.PublicOrigin = "https://" + shanghaiPortalHost
+	a.Config.PublicOrigin = setTestSITPortalOrigin(t)
 	a.Config.SharedWorkload.ReviewPilots = []ReviewPilotScope{{BrandID: brand, ApplicationID: "p4-paired-review"}}
 	addSelfTarget(t, a, peerBinding)
 	for _, v := range []any{
@@ -170,7 +170,7 @@ func TestTaskNotificationReviewResultGuards(t *testing.T) {
 			case "unknown":
 				must(exec.Update("state", "OUTCOME_UNKNOWN").Error)
 			case "untrusted-origin":
-				a.Config.PublicOrigin = "https://" + shanghaiPortalHost + ".invalid"
+				a.Config.PublicOrigin += ".invalid"
 			case "missing-file":
 				must(a.DB.Model(&FileRecord{}).Where("id = ?", "sensitive-id").Update("task_id", "other-task").Error)
 			case "failed-check":

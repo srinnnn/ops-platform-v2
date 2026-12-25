@@ -552,6 +552,27 @@ class CatalogTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     checker._check_reference_split(history, before, {**after, p: before[p]})
 
+    def test_historical_delivery_cannot_restore_old_release_claims(self):
+        from check_delivery_source import archived_delivery_files, tree
+        history, before, after = map(tree, (checker.REFERENCE, checker.LEDGER_BASE, checker.LEDGER_SOURCE))
+        verified = checker._check_ledger_split(history, before, after)
+        removed = before.keys() - after.keys()
+        self.assertEqual(len(verified), 40)
+        self.assertEqual({p: before[p] for p in removed}, archived_delivery_files())
+        inputs = {p for p in after if p.startswith("governance/evidence/")}
+        self.assertEqual(len(inputs), 7)
+        for p in inputs:
+            self.assertEqual(history[p], after[p])
+        for p in removed:
+            with self.assertRaises(ValueError):
+                checker._check_ledger_split({k: v for k, v in history.items() if k != p}, before, after)
+            with self.assertRaises(ValueError):
+                checker._check_ledger_split(history, before, {**after, p: before[p]})
+        for p in before.keys() & after.keys():
+            if before[p] != after[p]:
+                with self.assertRaises(ValueError):
+                    checker._check_ledger_split(history, before, {**after, p: before[p]})
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

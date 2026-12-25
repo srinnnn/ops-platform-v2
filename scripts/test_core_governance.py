@@ -501,6 +501,35 @@ class CatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 checker._check_contract_split(history, before, {**after, name: after[checker.CONSUMERS["p3"]]})
 
+    def test_roster_removal_preserves_history_and_default_contract_selection(self):
+        import re
+        from check_delivery_source import tree
+        history, before, after = map(tree, (checker.REFERENCE, checker.ROSTER_BASE, checker.ROSTER_SOURCE))
+        verified = checker._check_roster_split(history, before, after)
+        removed = before.keys() - after.keys()
+        changed = {p for p in before.keys() & after.keys() if before[p] != after[p]}
+        self.assertEqual((len(removed), len(changed)), (4, 10))
+        self.assertFalse(any(p.startswith("backend/data/") for p in after))
+        name = "backend/cmd/openapi/review_source_protocol_test.go"
+        old = "TestBoundedReviewCollectionRedemptionSourceContract"
+        new = "TestReviewStartBoundedCollectionRedemptionSourceContract"
+        source = checker._git(ROOT, "cat-file", "blob", before[name][1])
+        self.assertEqual(source.count(old), 1)
+        self.assertEqual(source.replace(old, new), checker._git(ROOT, "cat-file", "blob", after[name][1]))
+        script = checker._git(ROOT, "cat-file", "blob", after["backend/scripts/verify-company-base.sh"][1])
+        selected = re.search(r"^base_tests='([^']+)'", script, re.MULTILINE).group(1)
+        for test in (new, "TestBrandMasterMissingRosterStopsBothEntrypoints",
+                     "TestBrandMasterInitializationCommandFailure"):
+            self.assertRegex(test, selected)
+        self.assertEqual(verified, {tree[p][1] for tree in (history, before) for p in removed | changed})
+        for p in removed | changed:
+            with self.assertRaises(ValueError):
+                checker._check_roster_split({k: v for k, v in history.items() if k != p}, before, after)
+            with self.assertRaises(ValueError):
+                checker._check_roster_split(history, before, {**after, p: before[p]})
+        with self.assertRaises(ValueError):
+            checker._check_roster_split(history, before, {**after, "sdk/roster.js": before[name]})
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

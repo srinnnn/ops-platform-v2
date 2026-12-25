@@ -108,6 +108,12 @@ CONTRACT_SOURCE = "0a24780ebe73b7ba729394dcd3e9cbf6e9ebfbe8"
 CONTRACT_BEFORE_SHA256 = "16bf3d422919d48540736b5bd63141b3f036e08ca42b3b9d616c28b24fd679e7"
 CONTRACT_REMOVED_SHA256 = "8361084ed218cdf8a2e31edf3c6fe4f494a4e06d572279064004d56d13c0be71"
 CONTRACT_RESULT_SHA256 = "152e367cc61a4a4304a13d97b9db98eec44c8f80c8468de2303b2699cb515d8f"
+ROSTER_BASE = "e03331b2393ad8e5ec0ebb367a05d502cd4fa518"
+ROSTER_SOURCE = "27f299f34819756ba2bd870764a03d8cf6e89f9d"
+ROSTER_HISTORY_SHA256 = "1fa1169634caf5ca151ae1d16e7b95aabde362dd0536edaed95b548fd3400c5b"
+ROSTER_BEFORE_SHA256 = "1e596b9f7d37fb8b6007d5058cecb7d8beeec220da0eb69046d7cda2ce692694"
+ROSTER_REMOVED_SHA256 = "131dec4298e0914be4dfbc4e4265507c5a5af5abc3356287b8e2b94d2adc258c"
+ROSTER_RESULT_SHA256 = "4b3a7e2b9c456250c538827a1bc50a61e07a380cdf80933244c7894f0adb2893"
 EXTRACTION = "6a2b96ffbfddc1a20882378794f47ce437c8834e"
 CLEANUP_BRANCH = "codex/core-governance"
 CHECK_FILES = {
@@ -561,6 +567,20 @@ def _check_contract_split(history, before, after):
     return {before[p][1] for p in sources}
 
 
+def _check_roster_split(history, before, after):
+    removed = before.keys() - after.keys()
+    changed = {p for p in before.keys() & after.keys() if before[p] != after[p]}
+    sources = removed | changed
+    if (after.keys() - before.keys() or len(removed) != 4 or len(changed) != 10
+            or not sources <= history.keys()
+            or _originals_digest(history, sources) != ROSTER_HISTORY_SHA256
+            or _originals_digest(before, sources) != ROSTER_BEFORE_SHA256
+            or _originals_digest(before, removed) != ROSTER_REMOVED_SHA256
+            or _originals_digest(after, changed) != ROSTER_RESULT_SHA256):
+        raise ValueError("名单拆分须核对原版、前版和结果，仅允许原定资料、缺资料保护、选测修正和验证说明")
+    return {tree[p][1] for tree in (history, before) for p in sources}
+
+
 def _check_profile_batch(before, after):
     """Bind each path to its pre-change mode and blob in the approved ten-file batch."""
     changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
@@ -595,7 +615,8 @@ def _check_extraction(root, branch, base):
                            (TEMPLATE_BASE, TEMPLATE_SOURCE), (TEMPLATE_SOURCE, PREVIEW_BASE),
                            (PREVIEW_BASE, PREVIEW_SOURCE), (PREVIEW_SOURCE, ADAPTER_BASE),
                            (ADAPTER_BASE, ADAPTER_SOURCE), (ADAPTER_SOURCE, CONTRACT_BASE),
-                           (CONTRACT_BASE, CONTRACT_SOURCE), (CONTRACT_SOURCE, "HEAD")):
+                           (CONTRACT_BASE, CONTRACT_SOURCE), (CONTRACT_SOURCE, ROSTER_BASE),
+                           (ROSTER_BASE, ROSTER_SOURCE), (ROSTER_SOURCE, "HEAD")):
         if _git(root, "merge-base", earlier, later).strip() != earlier:
             raise ValueError("清理版本与原件历史不一致")
     before, fixed = tree(COVERAGE["commit"]), tree(EXTRACTION)
@@ -604,7 +625,13 @@ def _check_extraction(root, branch, base):
     if _git(root, "diff", "--no-renames", "--name-only", COVERAGE["commit"], "HEAD", "--", "sdk"):
         raise ValueError("清理不得更改公共 SDK")
     # Only the exact contract split below can change the generator or tracked output.
-    for start, end in ((COVERAGE["commit"], CONTRACT_BASE), (CONTRACT_SOURCE, "HEAD")):
+    # The next batch only restores the existing test selector, with both blobs pinned below.
+    selected = "backend/cmd/openapi/review_source_protocol_test.go"
+    if _git(root, "diff", "--no-renames", "--name-only", ROSTER_BASE, ROSTER_SOURCE,
+            "--", "backend/docs/openapi.json", "backend/cmd/openapi").splitlines() != [selected]:
+        raise ValueError("仅允许修正基础选测的单个测试名")
+    for start, end in ((COVERAGE["commit"], CONTRACT_BASE), (CONTRACT_SOURCE, ROSTER_BASE),
+                       (ROSTER_SOURCE, "HEAD")):
         if _git(root, "diff", "--no-renames", "--name-only", start, end,
                 "--", "backend/docs/openapi.json", "backend/cmd/openapi"):
             raise ValueError("接口说明或生成器在核准范围外发生变化")
@@ -622,7 +649,8 @@ def _check_extraction(root, branch, base):
     split, previews = tree(TEMPLATE_SOURCE), tree(PREVIEW_BASE)
     common, proxy = tree(PREVIEW_SOURCE), tree(ADAPTER_BASE)
     adapted, documented = tree(ADAPTER_SOURCE), tree(CONTRACT_BASE)
-    published, current = tree(CONTRACT_SOURCE), tree("HEAD")
+    published, bundled = tree(CONTRACT_SOURCE), tree(ROSTER_BASE)
+    detached, current = tree(ROSTER_SOURCE), tree("HEAD")
     _check_profile_batch(scoped, source)
     check_source_blobs({scoped[p][1] for p in scoped if scoped[p] != source[p]})
     history = tree(REFERENCE)
@@ -643,6 +671,7 @@ def _check_extraction(root, branch, base):
     check_source_blobs(_check_preview_split(history, before, previews, common))
     check_source_blobs(_check_preview_adapter(history, proxy, adapted))
     check_source_blobs(_check_contract_split(history, documented, published))
+    check_source_blobs(_check_roster_split(history, bundled, detached))
     for start, end, allowed in ((fixed, previous, CHECK_FILES), (previous, scoped, SCOPE_FILES),
                                 (source, archived, PROFILE_CHECKS), (public, desktop, PROFILE_CHECKS),
                                 (candidate, combined, PROFILE_CHECKS), (public_tools, services, PROFILE_CHECKS),
@@ -653,12 +682,13 @@ def _check_extraction(root, branch, base):
                                 (split, previews, PROFILE_CHECKS),
                                 (common, proxy, PROFILE_CHECKS),
                                 (adapted, documented, PROFILE_CHECKS),
-                                (published, current, PROFILE_CHECKS)):
+                                (published, bundled, PROFILE_CHECKS),
+                                (detached, current, PROFILE_CHECKS)):
         changed = {p for p in start.keys() | end.keys() if start.get(p) != end.get(p)}
         if changed - allowed:
             raise ValueError(f"清理后出现范围外改动 {sorted(changed - allowed)[0]}")
     validate_public_candidate(current)
-    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != CONTRACT_SOURCE:
+    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != ROSTER_SOURCE:
         raise ValueError("清理范围必须与登记的公共版本一致")
 
 
@@ -675,7 +705,7 @@ def check_delta(root, base):
     cleanup = requested == REFERENCE and branch == CLEANUP_BRANCH
     if cleanup:
         _check_extraction(root, branch, base)
-        base = CONTRACT_SOURCE
+        base = ROSTER_SOURCE
     new = _names(root, "ls-files", "--others", "--exclude-standard")
     diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv")
     # Also examine the index: an unstaged reversal must not hide a staged violation.

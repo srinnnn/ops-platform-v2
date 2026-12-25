@@ -7,6 +7,7 @@ import {useAuth} from '../auth/AuthProvider.jsx';
 import {ValidationLookupInterrupted,PLATFORM_VALIDATION_APP,readValidationTask,confirmValidationTask,acknowledgeValidationNotApplied,type ValidationTask,type ValidationConfirmRequest} from '../api/platformValidation';
 import {platformTasksChanged} from '../api/platformTasks';
 import {useTaskAccess} from './useTaskAccess';
+import {defaultWorkbenchRegistrations, resolveDetailRegistration, type WorkbenchAppRegistration} from './appRegistry';
 
 interface TaskDetail extends DispatchRow {
   module_id: string;
@@ -25,7 +26,7 @@ const errors: Record<string,string> = {
   EXECUTION_EXPIRED:'执行已过期', HEARTBEAT_EXPIRED:'客户端连接已超时',
 };
 
-type DetailProps={row:DispatchRow;brands:Brand[];apps:Application[]};
+type DetailProps={row:DispatchRow;brands:Brand[];apps:Application[];registrations?:readonly WorkbenchAppRegistration[]};
 export default function EmployeeTaskDetail(props:DetailProps) {
   return props.row.application_id===PLATFORM_VALIDATION_APP
     ? <ValidationTaskDetail {...props}/>
@@ -33,12 +34,21 @@ export default function EmployeeTaskDetail(props:DetailProps) {
 }
 
 function AuthorizedDetail(props:DetailProps) {
-  const {app,checking,failed}=useTaskAccess(props);
+  const {app,brand,checking,failed}=useTaskAccess(props);
   if(checking)return <p role="status">正在核对任务所属品牌的查看权限…</p>;
   if(failed)return <p role="alert">暂时无法核对品牌权限，请稍后重新打开任务详情。</p>;
   if(!app?.actions.includes('view'))return <p role="alert">当前账号无权查看此任务。</p>;
-  return <CoreTaskDetail key={JSON.stringify([props.row.brand_id,props.row.application_id,props.row.execution_id,app.revision])}
-    row={props.row} brands={props.brands} apps={[app]}/>;
+  const {row,brands,registrations=defaultWorkbenchRegistrations}=props;
+  const key=JSON.stringify([row.brand_id,row.application_id,row.execution_id,app.revision]);
+  let registration;
+  try {
+    registration=resolveDetailRegistration(row,app,registrations);
+  } catch {
+    return <p role="alert">无法确定任务详情对应的应用，请联系管理员核对应用配置。</p>;
+  }
+  const TaskDetailPanel=registration?.TaskDetailPanel;
+  if(TaskDetailPanel)return <TaskDetailPanel key={key} row={row} brand={brand} application={app} brands={brands}/>;
+  return <CoreTaskDetail key={key} row={row} brands={brands} apps={[app]}/>;
 }
 
 function CoreTaskDetail({row, brands, apps}: {

@@ -2,14 +2,14 @@ package main
 
 import "strings"
 
-func afReviewCollectionOperation(op, responses map[string]any, path string, params []any) {
-	op["description"] = "Session-only AF/HCO P4 workspace summary projection. Employee reads require current own view permission; admin reads require superadmin. No workspace payload is selected. Valid v1 producer facts are AVAILABLE; missing collection is NOT_CONNECTED/UNKNOWN, invalid collection is UNAVAILABLE/UNKNOWN. Nullable counts remain null. Collection completion, business outcome and archive status are independent. review_result contains bounded product differences, duplicates, cumulative additions and activity-label overlaps; truncation never means a complete result. schedule_id, scheduled_for and schedule_status are read from the original Core-bound schedule and never dispatch on GET. review_input exposes only the bounded original approved parameters and standard SHA under af-hco-review-rules-v1; missing or oversized plans are NOT_CONNECTED or UNAVAILABLE without truncation. execution_source identifies the execution-bound current employee-agent resource and worker protocol version, not an attested installed package or historical runtime version. See API_CONTRACT.md for the full versioned response."
+func boundedReviewCollectionOperation(op, responses map[string]any, path string, params []any) {
+	op["description"] = "Session-only P4 workspace summary projection. Employee reads require current own view permission; admin reads require superadmin. No workspace payload is selected. Valid v1 producer facts are AVAILABLE; missing collection is NOT_CONNECTED/UNKNOWN, invalid collection is UNAVAILABLE/UNKNOWN. Nullable counts remain null. Collection completion, business outcome and archive status are independent. review_result contains bounded product differences, duplicates, cumulative additions and activity-label overlaps; truncation never means a complete result. schedule_id, scheduled_for and schedule_status are read from the original Core-bound schedule and never dispatch on GET. review_input exposes only the bounded original approved parameters and standard SHA under the approved version of the rules; missing or oversized plans are NOT_CONNECTED or UNAVAILABLE without truncation. execution_source identifies the execution-bound current employee-agent resource and worker protocol version, not an attested installed package or historical runtime version. See API_CONTRACT.md for the full versioned response."
 	op["description"] = op["description"].(string) + " Optional top-level collection_source_mode=SIT_SYNTHETIC_ACCEPTANCE is projected only from an independent Core-issued receipt matching the actual resource, employee, brand, application, task, execution, original SHA and dataset. Approval reservations alone are not evidence of use. Historical classification survives configuration expiry/removal without granting access or backfilling legacy records. Damaged evidence is isolated: list omits the entry and detail returns 404; it is never relabelled as a real source."
 	text := fields{"type": "string"}
 	stamp := fields{"type": "string", "format": "date-time"}
 	props := fields{
 		"task_created_at": stamp, "scheduled_for": stamp, "module_id": fields{"const": "P4"},
-		"application_id": fields{"const": "p4-anf-hco-review"}, "review_outcome": fields{"enum": []string{"PASS", "FAIL", "UNKNOWN"}},
+		"application_id": fields{"type": "string", "minLength": 1}, "review_outcome": fields{"enum": []string{"PASS", "FAIL", "UNKNOWN"}},
 		"collection_source_mode": map[string]any{"type": "string", "const": "SIT_SYNTHETIC_ACCEPTANCE", "description": "Optional trusted historical source classification; absent without an issued source receipt. DATA_QUERY is a reading method and does not prove a real merchant source."},
 	}
 	for _, key := range []string{"task_id", "employee_id", "brand_id", "state", "shop_id", "standard_sha256", "execution_id", "schedule_id", "schedule_status"} {
@@ -47,8 +47,8 @@ func afReviewCollectionOperation(op, responses map[string]any, path string, para
 	params = append(params, dateBasisParameter(bases...))
 	responses["200"] = map[string]any{"description": "Permission-filtered review collection projection", "content": map[string]any{"application/json": map[string]any{"schema": response}}}
 	params = append(params,
-		map[string]any{"name": "brand_id", "in": "query", "required": true, "schema": map[string]any{"enum": []string{"e4df136a99874a164cf5910e8f8921c9", "ac21743329a6a4f80f7be4438c19c5ef"}}},
-		map[string]any{"name": "application_id", "in": "query", "required": true, "schema": map[string]any{"const": "p4-anf-hco-review"}},
+		map[string]any{"name": "brand_id", "in": "query", "required": true, "schema": map[string]any{"type": "string", "minLength": 1}},
+		map[string]any{"name": "application_id", "in": "query", "required": true, "schema": map[string]any{"type": "string", "minLength": 1}},
 		map[string]any{"name": "employee_id", "in": "query", "schema": map[string]any{"type": "string"}, "description": "Employee endpoint accepts only the current employee; admin may filter one employee."})
 	if !strings.HasSuffix(path, "/{task_id}") {
 		params = append(params,

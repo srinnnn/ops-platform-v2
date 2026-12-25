@@ -44,11 +44,10 @@ func workflowTemplateOperation(op, responses map[string]any, method, path string
 			request = object([]string{"expected_revision"}, map[string]any{"expected_revision": map[string]any{"type": "integer", "minimum": 1}})
 			result = object([]string{"template_id", "archived", "revision"}, map[string]any{"template_id": text, "archived": map[string]any{"const": true}, "revision": map[string]any{"type": "integer"}})
 		} else {
-			op["description"] = "Create template metadata and optional AF/HCO review preset, limited to 64 KiB UTF-8 JSON and exact AF/HCO brand/P4/application scope. No file, credential, permission, schedule or recipient is saved. Personal scope is default; company requires an active superadmin. Existing idempotency covers the canonical preset."
+			op["description"] = "Create ordinary template metadata. Project-specific presets require a separate registered contract. No file, credential, permission, schedule or recipient is saved. Personal scope is default; company requires an active superadmin. Idempotency covers the original input."
 			request = object([]string{"name", "brand_id", "application_id"}, map[string]any{
 				"name": map[string]any{"type": "string", "minLength": 1, "maxLength": 60}, "description": map[string]any{"type": "string", "maxLength": 500},
 				"brand_id": text, "application_id": text, "scope": scope,
-				"preset": map[string]any{"anyOf": []any{workflowPresetSchema(), map[string]any{"type": "null"}}},
 			})
 		}
 		op["requestBody"] = map[string]any{"required": true, "content": jsonContent(request)}
@@ -77,8 +76,8 @@ func workflowPresetSchema() map[string]any {
 	})
 	header := object([]string{"sheet_name", "column_index", "label"}, map[string]any{"sheet_name": sheet, "column_index": column, "label": map[string]any{"type": "string", "minLength": 1, "maxLength": 256}})
 	result := object([]string{"kind", "schema_version", "parameters", "column_headers"}, map[string]any{
-		"kind": map[string]any{"const": "af-hco-review"}, "schema_version": map[string]any{"const": 1}, "parameters": parameters, "column_headers": array(header, 0, 7680),
+		"kind": map[string]any{"type": "string", "minLength": 1}, "schema_version": map[string]any{"const": 1}, "parameters": parameters, "column_headers": array(header, 0, 7680),
 	})
-	result["description"] = "64 KiB maximum UTF-8 JSON; exact AF/HCO scope only. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields."
+	result["description"] = "Read-only projection of an existing preset. The registered application determines the exact kind and scope. Maximum 64 KiB UTF-8 JSON. Unique filter sheet names and column indices, an independent baseline, and exactly one header for every selected filter column are checked by Core. No unknown/duplicate JSON fields."
 	return result
 }

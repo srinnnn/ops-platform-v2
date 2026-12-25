@@ -7,13 +7,13 @@ func reviewCollectionOperation(op map[string]any, method, path string, params []
 	const employee = "/api/core/v1/me/review-collections"
 	if method == "get" && (path == employee || path == employee+"/{task_id}") {
 		responses := op["responses"].(map[string]any)
-		afReviewCollectionOperation(op, responses, path, params)
+		boundedReviewCollectionOperation(op, responses, path, params)
 		return
 	}
 	if method != "get" || path != base && path != base+"/summary" && path != base+"/{task_id}" {
 		return
 	}
-	op["description"] = "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. Rituals distinguishes INCOMPLETE from UNKNOWN in review outcomes and summary counts. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result."
+	op["description"] = "Read only authenticated, explicitly registered P4 task workspace summaries. Require administrator and current brand/application view permission. The collector distinguishes INCOMPLETE from UNKNOWN in review outcomes and summary counts. Merchant-global coupon scope remains UNKNOWN independently of the original algorithm result."
 	for _, name := range []string{"brand_id", "application_id", "employee_id", "state", "operation", "from", "to"} {
 		value := map[string]any{"type": "string"}
 		if name == "from" || name == "to" {
@@ -46,7 +46,7 @@ func reviewCollectionOperation(op map[string]any, method, path string, params []
 	default:
 		result = item
 	}
-	// The existing AF reader and registered collector reader share admin URLs;
+	// The bounded workspace reader and registered collector reader share admin URLs;
 	// application_id selects the original response contract, never its producer.
 	if path != base+"/summary" {
 		params = append(params, dateBasisParameter("task_created", "business_completed"))
@@ -54,10 +54,10 @@ func reviewCollectionOperation(op map[string]any, method, path string, params []
 			result["required"] = []string{"source_state", "items", "next_cursor"}
 		} else {
 			result["required"] = []string{"task_id", "application_id"}
-			result["properties"].(map[string]any)["application_id"] = map[string]any{"type": "string", "not": map[string]any{"const": "p4-anf-hco-review"}}
+			result["not"] = map[string]any{"required": []string{"review_result", "execution_source"}}
 		}
-		result = map[string]any{"oneOf": []any{result, afReviewCollectionResponseSchema(path)}}
-		op["description"] = op["description"].(string) + " Exact application_id=p4-anf-hco-review retains the original AF/HCO v1 response; its bounded input and result never use the registered collector FUNCTIONS producer contract."
+		result = map[string]any{"oneOf": []any{result, boundedReviewCollectionResponseSchema(path)}}
+		op["description"] = op["description"].(string) + " The authorized application selects the registered response variant. Bounded review inputs and results retain their original producer contract."
 	}
 	op["parameters"] = params
 	op["responses"].(map[string]any)["200"] = reviewCollectionSchemaResponse(result)
@@ -67,8 +67,8 @@ func reviewCollectionSchemaResponse(value map[string]any) map[string]any {
 	return map[string]any{"description": "Scoped task facts; null means unknown or disconnected, not zero or confirmed", "content": map[string]any{"application/json": map[string]any{"schema": value}}}
 }
 
-func afReviewCollectionResponseSchema(path string) map[string]any {
+func boundedReviewCollectionResponseSchema(path string) map[string]any {
 	op, responses := map[string]any{}, map[string]any{}
-	afReviewCollectionOperation(op, responses, path, nil)
+	boundedReviewCollectionOperation(op, responses, path, nil)
 	return responses["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
 }

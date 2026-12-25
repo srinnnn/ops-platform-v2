@@ -42,8 +42,8 @@ func TestReviewCollectionContractKeepsUnknownScopesAndHidesInternalExecution(t *
 			t.Fatal("coupon scope uncertainty was promoted to an approved scope")
 		}
 	}
-	af := variants[1].(map[string]any)["properties"].(map[string]any)
-	if af["application_id"].(map[string]any)["const"] != "p4-anf-hco-review" || af["review_input"] == nil {
-		t.Fatal("original AF bounded input contract was replaced")
+	bounded := variants[1].(map[string]any)["properties"].(map[string]any)
+	if bounded["application_id"].(map[string]any)["minLength"] != 1 || bounded["review_input"] == nil || bounded["review_result"] == nil || bounded["execution_source"] == nil {
+		t.Fatal("original bounded input contract was replaced")
 	}
 }

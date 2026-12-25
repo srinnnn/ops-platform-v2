@@ -19,7 +19,7 @@ func TestReviewCollectionFiltersAndWorkbenchEntriesStayDocumented(t *testing.T) 
 		if detail {
 			path += "/{task_id}"
 		}
-		afReviewCollectionOperation(op, map[string]any{}, path, nil)
+		boundedReviewCollectionOperation(op, map[string]any{}, path, nil)
 		for _, field := range []string{"review_result", "review_input", "execution_source", "schedule_status", "collection_source_mode"} {
 			if !strings.Contains(op["description"].(string), field) {
 				t.Fatal("undocumented review response field", field)
@@ -56,7 +56,7 @@ func TestReviewCollectionFiltersAndWorkbenchEntriesStayDocumented(t *testing.T) 
 	op, responses := map[string]any{}, map[string]any{}
 	workbenchTaskEntryOperation(op, responses, nil)
 	entry := responses["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)["properties"].(map[string]any)["entry"].(map[string]any)["enum"].([]string)
-	want := []string{"", "BIORE_REVIEW", "PLATFORM_VALIDATION", "ANF_HCO_REVIEW", "P4_COLLECTOR_REVIEW", "RITUALS_REVIEW"}
+	want := []string{"", "PLATFORM_VALIDATION", "P4_COLLECTOR_REVIEW"}
 	if len(entry) != len(want) {
 		t.Fatal(entry)
 	}
@@ -87,7 +87,7 @@ func TestReviewCollectionSourceProjectionMachineContracts(t *testing.T) {
 	}
 	for _, path := range []string{"/api/core/v1/me/review-collections", "/api/core/v1/me/review-collections/{task_id}", "/api/core/v1/admin/review-collections", "/api/core/v1/admin/review-collections/{task_id}"} {
 		op, responses := map[string]any{}, map[string]any{}
-		afReviewCollectionOperation(op, responses, path, nil)
+		boundedReviewCollectionOperation(op, responses, path, nil)
 		result := responses["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
 		stored := paths[path].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"]
 		if strings.HasPrefix(path, "/api/core/v1/admin/") {
@@ -191,5 +191,52 @@ func TestWorkflowPresetAndUnknownRecoveryContracts(t *testing.T) {
 				t.Fatal("missing current object field", name)
 			}
 		}
+	}
+}
+
+func TestProjectOperationsAreSeparateFromSharedRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		method, path string
+		project      bool
+	}{
+		{"get", "sample-pdf/{task_id}/{file_id}/content", true},
+		{"get", "sample-evidence/{task_id}/{file_id}/content", true},
+		{"post", "service-task-workspaces/{module_id}/{application_id}/{brand_id}/sample-promotions/{operation}", true},
+		{"get", "files/{file_id}/content", false},
+		{"get", "service-file-uploads/{operation_id}/content", false},
+		{"get", "service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/files/{operation_id}/content", false},
+		{"get", "evidence/{task_id}/{file_id}/content", false},
+		{"post", "service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{operation}", false},
+	} {
+		if projectOnlyOperation(tc.method, "/api/core/v1/"+tc.path) != tc.project {
+			t.Fatal(tc)
+		}
+	}
+}
+
+func TestCommonReviewStatusAndOfferScope(t *testing.T) {
+	const prefix = "/api/core/v1/automation/"
+	responses := map[string]any{}
+	op := map[string]any{"responses": responses}
+	params := []any{map[string]any{"name": "execution_id", "in": "path", "required": true}}
+	sharedIntegrationOperation(op, "get", prefix+"my-review-starts/{execution_id}", params)
+	if p := op["parameters"].([]any); len(p) != 1 || p[0].(map[string]any)["in"] != "path" {
+		t.Fatal("device approval query advertised as ordinary status", p)
+	}
+	response := func() map[string]any {
+		return responses["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+	}
+	status := response()
+	if status["oneOf"] != nil || !slices.Equal(status["required"].([]string), []string{"execution_id", "task_id", "start_status"}) {
+		t.Fatal("ordinary status must not promise a project approval", status)
+	}
+	props := map[string]any{"code_challenge": true, "enabled": true, "pilot_auto": true, "private_flag": true}
+	body := map[string]any{"type": "object", "additionalProperties": false, "properties": props}
+	op["requestBody"] = map[string]any{"content": map[string]any{"application/json": map[string]any{"schema": body}}}
+	sharedIntegrationOperation(op, "post", prefix+"resources/{resource_id}/review-starts", nil)
+	offer := response()
+	if len(props) != 3 || props["private_flag"] != nil || body["additionalProperties"] != false || responses["410"] == nil ||
+		!slices.Equal(offer["then"].(map[string]any)["required"].([]string), []string{"brand_id", "application_id", "task_id", "execution_id"}) {
+		t.Fatal("public poll fields, offer scope or expiration receipt changed")
 	}
 }

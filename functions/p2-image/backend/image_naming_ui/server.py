@@ -747,6 +747,32 @@ def checked_input(path: Path) -> Path:
     return resolved
 
 
+def indexed_image(folder: Path, filename: str) -> Path:
+    if not filename or Path(filename).is_absolute():
+        raise ValueError("请核实当前品牌向量库中的图片名称")
+    path = checked_input(folder / filename)
+    if not path.is_relative_to(folder):
+        raise ValueError("图片不在当前品牌的索引目录内")
+    return path
+
+
+def check_catalog_sources(db, version: str, index: Path | None) -> None:
+    # Check the complete selection before the job can write prices or send files.
+    if not _BRAND_CONTEXT:
+        return
+    for (raw,) in db.execute("SELECT data FROM snapshot WHERE version_id=? AND kind!='missing'", (version,)):
+        for source in json.loads(raw).get('image_sources', []):
+            if urlsplit(source).scheme not in ('http', 'https'):
+                checked_input(Path(source))
+    for (path,) in db.execute("SELECT path FROM assets WHERE path IS NOT NULL AND path!=''"):
+        checked_input(Path(path))
+    if index and index.is_file():
+        with closing(sqlite3.connect(checked_input(index).as_uri() + '?mode=ro', uri=True)) as vectors:
+            folder = checked_input(Path(load_config(vectors)['image_dir_at_build']))
+            for (filename,) in vectors.execute("SELECT filename FROM images"):
+                indexed_image(folder, filename)
+
+
 def _resolve_huopan_path(raw: str) -> Path:
     p = Path(str(raw)).expanduser()
     if not p.is_absolute():
@@ -1794,7 +1820,7 @@ class Handler(BaseHTTPRequestHandler):
                                                   "上传目标不在本机允许的专属图池白名单中")
             client = module.DamClient(config)
             def upload(path):
-                result = client.upload_file(folder_id, path, path.name)
+                result = client.upload_file(folder_id, checked_input(path), path.name)
                 asset = result.get("asset") or {}
                 return asset.get("id") or asset.get("assetId") or ""
         with self.server.catalog_lock:
@@ -1803,6 +1829,7 @@ class Handler(BaseHTTPRequestHandler):
             with product_catalog.connection(CATALOG_DB) as db:
                 if product_catalog.latest_id(db) != version:
                     raise ValueError("请先确认当前大表更新")
+                check_catalog_sources(db, version, database)
             if self.server.vector_job.get("state") == "running":
                 raise ValueError("图片向量建库正在运行，请等待完成")
             self.server.catalog_job = {"state": "running", "done": 0, "total": 0,
@@ -2215,17 +2242,17 @@ class Handler(BaseHTTPRequestHandler):
         folder_id = int(data.get("folder_id") or 0)
         if folder_id <= 0:
             raise ValueError("请填写 DAM 目标图池 folderId")
-        with sqlite3.connect(f"file:{database.resolve().as_posix()}?mode=ro", uri=True) as connection:
+        with closing(sqlite3.connect(checked_input(database).as_uri() + '?mode=ro', uri=True)) as connection:
             config = load_config(connection)
             pending = connection.execute(
                 "SELECT filename FROM images WHERE dam_asset_id IS NULL OR dam_asset_id='' ORDER BY filename"
             ).fetchall()
-        image_dir = Path(config.get("image_dir_at_build") or "")
+        image_dir = checked_input(Path(config["image_dir_at_build"]))
         if not image_dir.is_dir():
             raise ValueError(f"向量库记录的图片目录不存在：{image_dir}")
         files: list[tuple[Path, str]] = []
         for (filename,) in pending:
-            path = image_dir / filename
+            path = indexed_image(image_dir, filename)
             if not path.is_file():
                 raise ValueError(f"图片不在磁盘上：{filename}")
             files.append((path, filename))
@@ -2570,7 +2597,7 @@ class Handler(BaseHTTPRequestHandler):
                 raw_files = body.get("files") or []
                 files: list[tuple[Path, str]] = []
                 for item in raw_files:
-                    path = Path(str(item.get("path") or ""))
+                    path = checked_input(Path(str(item.get("path") or "")))
                     name = str(item.get("originalName") or path.name)
                     if not path.is_file():
                         raise module.DamError("FILE_MISSING", f"本地文件不存在：{path}", 400)

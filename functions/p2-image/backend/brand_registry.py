@@ -215,8 +215,11 @@ class Registry:
             if any(value in b['folder_ids'] for b in data['brands'] if b['code']!=record['code']):
                 raise ValueError('该图池 ID 已绑定其他品牌，请使用当前品牌的独立图池')
             added=value not in record['folder_ids']
-            # Keep the original control center allowlist in sync, without exposing credentials.
-            dam_folder_settings.add(control_module,value)
+            # The global allowlist is not proof of which project owns a pool.
+            # Use the result of the locked update, not a separate pre-read.
+            result=dam_folder_settings.add(control_module,value)
+            if added and not result['added']:
+                raise ValueError('该图池已在全局配置中，请先由管理员核实归属并登记到对应品牌')
             if added:
                 record['folder_ids'].append(value)
                 self._save(data)

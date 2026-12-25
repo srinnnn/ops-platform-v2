@@ -1,3 +1,4 @@
+from contextlib import closing
 import http.client
 import importlib.util
 import json
@@ -9,7 +10,7 @@ import threading
 from types import SimpleNamespace
 import unittest
 import uuid
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from openpyxl import Workbook
 import brand_registry as brands
@@ -23,7 +24,7 @@ class RegistryTests(unittest.TestCase):
         self.root=Path(self.temp.name)
         self.registry=brands.Registry(self.root)
         self.registry.add('示例甲','DEMO',['示例甲子系列'])
-        with patch('dam_folder_settings.add'):
+        with patch('dam_folder_settings.add', return_value={'added':True}):
             self.registry.add_pool('DEMO',7156,SimpleNamespace())
 
     def test_register_persist_and_no_data_copy(self):
@@ -76,14 +77,20 @@ class RegistryTests(unittest.TestCase):
 
     def test_scoped_pools_and_foreign_pool_rejected(self):
         self.registry.add('示例乙','RIVER')
-        module=SimpleNamespace(load_config=lambda:{'allowed_folder_ids':[7156,8000],'secret':'hidden'})
+        config_path=self.root/'test-pools.json'
+        config_path.write_text(json.dumps({'allowed_folder_ids':[7156,8000]}))
+        module=SimpleNamespace(CONFIG_PATH=config_path,load_config=lambda:json.loads(config_path.read_text()))
         scoped=brands.ScopedDam(module,self.registry,'RIVER')
         self.assertEqual(scoped.load_config()['allowed_folder_ids'],[])
         with self.assertRaises(ValueError): self.registry.add_pool('RIVER',7156,module)
-        with patch('dam_folder_settings.add'):
-            self.assertTrue(self.registry.add_pool('RIVER',8000,module)['added'])
-            self.assertFalse(self.registry.add_pool('RIVER',8000,module)['added'])
-        self.assertEqual(scoped.load_config()['allowed_folder_ids'],[8000])
+        with self.assertRaisesRegex(ValueError,'归属'):
+            self.registry.add_pool('RIVER',8000,module)
+        self.assertEqual(self.registry.get('RIVER')['folder_ids'],[])
+        self.assertEqual(scoped.load_config()['allowed_folder_ids'],[])
+        self.assertTrue(self.registry.add_pool('RIVER',8001,module)['added'])
+        self.assertFalse(self.registry.add_pool('RIVER',8001,module)['added'])
+        self.assertEqual(scoped.load_config()['allowed_folder_ids'],[8001])
+        self.assertEqual(module.load_config()['allowed_folder_ids'],[7156,8000,8001])
         self.assertEqual(self.registry.get('DEMO')['folder_ids'],[7156])
 
     def workbook(self,brand,sku='A001'):
@@ -191,6 +198,71 @@ class GatewayTests(RegistryTests):
         self.assertEqual(status,200,result)
         self.assertEqual(self.request('GET','/api/price/status',brand='DEMO')[1]['priced'],0)
         self.assertEqual(self.request('GET','/api/price/status',brand='RIVER')[1]['priced'],1)
+
+    def upload_fixture(self):
+        self.register()
+        token=self.request('GET','/api/config')[1]['token']
+        worker,module_name=self.httpd.gateway.workers['DEMO']
+        module=sys.modules[module_name]
+        client=Mock()
+        client.upload_files_batch.return_value=[{'status':'uploaded','asset':{'id':1}}]
+        control=SimpleNamespace(load_config=lambda:{'allowed_folder_ids':[7156]},
+            DamClient=lambda _:client, DamError=RuntimeError, ControlHandler=Mock())
+        self.enterContext(patch.object(module,'dam_control',control))
+        own=self.registry.data_dir('DEMO')/'first.jpg'
+        other=self.registry.data_dir('RIVER')/'other.jpg'
+        old=self.root/'old.jpg'
+        for path in (own,other,old):
+            path.write_bytes(b'synthetic')
+        return worker,token,client,own,other,old
+
+    def test_batch_checks_every_source_before_upload(self):
+        worker,token,client,own,other,old=self.upload_fixture()
+        def send(paths):
+            body={'folderId':7156,'confirmation':'UPLOAD','files':[{'path':str(p)} for p in paths]}
+            return self.request('POST','/dam/api/upload/batch',body,token=token)
+        for forbidden in (old,other):
+            self.assertEqual(send([own,forbidden])[0],400)
+            client.upload_files_batch.assert_not_called()
+        self.assertEqual(send([own])[0],200)
+        client.upload_files_batch.assert_called_once_with(7156,[(own,own.name)],batch_size=10)
+
+    def test_index_upload_rejects_foreign_directory_and_file(self):
+        worker,token,client,own,other,old=self.upload_fixture()
+        worker.active_database=own.parent/'images_upload.sqlite'
+        self.enterContext(patch.dict(sys.modules, {'alibabacloud_oss_v2': SimpleNamespace()}))
+        client._upload_sub_batch.side_effect=ValueError('不应开始上传')
+        with closing(sqlite3.connect(worker.active_database)) as db, db:
+            initialize_db(db)
+            db.executemany("INSERT INTO config VALUES (?,?)",
+                           [('schema_version','2'),('metric','cosine_normalized')])
+        for folder,filename in [(other.parent,other.name),(own.parent,str(other)),
+                                (old.parent,old.name),(own.parent,'../../RIVER/data/other.jpg')]:
+            with closing(sqlite3.connect(worker.active_database)) as db, db:
+                db.execute("INSERT OR REPLACE INTO config VALUES ('image_dir_at_build',?)",(str(folder),))
+                db.execute("DELETE FROM images")
+                db.execute("INSERT INTO images VALUES (?,?,?,?,?)",(filename,'','hash','{}',b'data'))
+            status,result=self.request('POST','/api/dam/push',{'folder_id':7156},token=token)
+            self.assertEqual(status,400,result)
+            self.assertIn('当前品牌',result['error'])
+            client._upload_sub_batch.assert_not_called()
+
+    def test_catalog_rejects_cross_project_local_image_before_processing(self):
+        worker,token,client,own,other,old=self.upload_fixture()
+        book=Workbook()
+        book.active.append(['品牌','货号','标题','商品主图'])
+        book.active.append(['DEMO','A001','本地图片',str(other)])
+        source=own.parent/'item.xlsx'
+        book.save(source)
+        book.close()
+        status,result=self.request('PUT','/api/catalog/file?name=new.xlsx',source.read_bytes(),token=token)
+        self.assertEqual(status,200,result)
+        data={'version_id':result['version']['id']}
+        self.assertEqual(self.request('POST','/api/catalog/confirm',data,token=token)[0],200)
+        status,result=self.request('POST','/api/catalog/run',dict(data,upload=True,folder_id=7156),token=token)
+        self.assertEqual(status,400,result)
+        self.assertEqual(worker.catalog_job['state'],'idle')
+        client.upload_file.assert_not_called()
 
     def test_registry_mutation_needs_management_token(self):
         status,result=self.request('POST','/api/brands/add',{'code':'RIVER','name':'示例乙'},token='invalid')

@@ -74,7 +74,7 @@ func employeeDeviceFixture(t *testing.T, withoutDeviceSchema ...bool) *deviceFix
 		c.HA.ExpectedDatabaseFingerprint = fingerprint
 	}
 
-	c.PublicOrigin = employeeDeviceOrigin
+	c.PublicOrigin = setTestSITPortalOrigin(t)
 	c.EmployeeDeviceBindings = len(withoutDeviceSchema) == 0 || !withoutDeviceSchema[0]
 	c.OperationReceipts = true
 	c.HA.DeploymentEnvironment = "sit"
@@ -109,7 +109,7 @@ func (f *deviceFixture) send(t *testing.T, method, path string, body any, cookie
 		request.AddCookie(&http.Cookie{Name: sessionCookie, Value: f.login})
 		request.AddCookie(&http.Cookie{Name: csrfCookie, Value: f.csrf})
 		request.Header.Set("X-CSRF-Token", f.csrf)
-		request.Header.Set("Origin", employeeDeviceOrigin)
+		request.Header.Set("Origin", f.config.PublicOrigin)
 	}
 	if bearer != "" {
 		request.Header.Set("Authorization", "Bearer "+bearer)
@@ -169,7 +169,7 @@ func TestEmployeeDeviceOrdinaryOwnerReceiptRedeemHeartbeatAndLostResponse(t *tes
 	if digest(first) != digest(second) {
 		t.Fatal("response-loss recovery changed identity")
 	}
-	if first["employee_id"] != "user" || first["origin"] != employeeDeviceOrigin {
+	if first["employee_id"] != "user" || first["origin"] != f.config.PublicOrigin {
 		t.Fatal("wrong device owner/origin")
 	}
 	var count int64

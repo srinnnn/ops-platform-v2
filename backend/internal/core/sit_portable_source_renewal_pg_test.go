@@ -21,7 +21,7 @@ func TestPortableSourceOnlyRenewalPostgres(t *testing.T) {
 	if err != nil || port < 1 || port > 65535 {
 		t.Fatal("invalid loopback port")
 	}
-	dsn := fmt.Sprintf("postgres://bape_release_fixture@127.0.0.1:%d/synthetic_bape_release?sslmode=disable", port)
+	dsn := fmt.Sprintf("postgres://source_release_fixture@127.0.0.1:%d/synthetic_source_release?sslmode=disable", port)
 	db, err := gorm.Open(postgres.Open(dsn))
 	if err != nil {
 		t.Fatal("local fixture unavailable")

@@ -30,7 +30,7 @@ class BuildSelectionTests(unittest.TestCase):
     def test_shared_contract(self):
         for path in ("governance/contracts/action.schema.json", "backend/docs/openapi.json",
                      "functions/p4/contracts/task.yaml", "backend/docs/execution-envelope.schema.json",
-                     "backend/cmd/openapi/main.go", "functions/p1_anf_daily/contract.py"):
+                     "backend/cmd/openapi/main.go", "functions/p1_fixture_daily/contract.py"):
             self.assertEqual(targets_for([path]), ["frontend", "backend", "functions"])
 
     def test_unknown_dependency_or_pipeline(self):

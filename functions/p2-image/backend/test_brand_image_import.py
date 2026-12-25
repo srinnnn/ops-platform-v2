@@ -17,7 +17,7 @@ class BrandImageImportTests(unittest.TestCase):
         self.images.mkdir()
         self.table = self.root / "products.csv"
         self.profile = {
-            "brand_code": "ANTA", "match_mode": "url_basename", "url_separator": "",
+            "brand_code": "SAMPLE", "match_mode": "url_basename", "url_separator": "",
             "columns": {"sku": "货号", "name": "商品名称", "image_urls": ["图片网址"],
                         "color": "颜色"},
         }
@@ -96,7 +96,7 @@ class BrandImageImportTests(unittest.TestCase):
 
     def test_bad_profile_rejected(self):
         config = self.root / "profile.json"
-        config.write_text('{"brand_code":"ANTA","match_mode":"guess","columns":{}}', encoding="utf-8")
+        config.write_text('{"brand_code":"SAMPLE","match_mode":"guess","columns":{}}', encoding="utf-8")
         with self.assertRaises(ValueError):
             load_profile(config)
 

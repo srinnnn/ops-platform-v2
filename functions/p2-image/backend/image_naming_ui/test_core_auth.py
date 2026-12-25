@@ -9,7 +9,7 @@ from core_auth import CoreAccess, SESSION, CSRF
 class CoreAccessTests(unittest.TestCase):
     def setUp(self):
         self.core = CoreAccess('http://127.0.0.1:9876', 'https://portal.example',
-                               'ANTA', 'brand-1', 'dam', 'read', 'workbench.post')
+                               'SAMPLE', 'brand-1', 'dam', 'read', 'workbench.post')
         self.access = Mock(spec=AccessControl)
         self.access.cookies.return_value = {SESSION: 'test-session', CSRF: 'test-csrf'}
         self.handler = SimpleNamespace(command='GET', path='/auth/me', headers={})
@@ -18,12 +18,12 @@ class CoreAccessTests(unittest.TestCase):
         ]}
         self.core.get = Mock(side_effect=[(200, {'employee_id': 'employee-1'}), (200, self.grants)])
 
-    def handle(self, brand='ANTA'):
+    def handle(self, brand='SAMPLE'):
         return self.core.handle(self.access, self.handler, self.handler.path, brand, MEMBER_GETS, MEMBER_POSTS)
 
     def test_read_uses_exact_core_scope(self):
         self.assertTrue(self.handle())
-        self.assertEqual(self.handler.allowed_brands, {'ANTA'})
+        self.assertEqual(self.handler.allowed_brands, {'SAMPLE'})
         self.core.get.assert_called_with('/me/permissions?brand_id=brand-1&module_id=P2&application_id=dam',
                                          'test-session')
         self.assertEqual(self.access.json.call_args.args[1], 200)

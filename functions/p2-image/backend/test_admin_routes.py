@@ -19,15 +19,15 @@ class AdminRouteTests(unittest.TestCase):
         return handler
 
     def test_admin_and_user_serve_working_shell(self):
-        for path in ['/', '/admin/', '/admin/?brand=GELUNBIYA']:
+        for path in ['/', '/admin/', '/admin/?brand=SECOND']:
             handler = self.request(path)
             handler.send_response.assert_called_once_with(200)
             self.assertIn(b'/admin.js?v=', handler.wfile.getvalue())
 
     def test_slash_redirect_preserves_brand(self):
-        handler = self.request('/admin?brand=GELUNBIYA')
+        handler = self.request('/admin?brand=SECOND')
         handler.send_response.assert_called_once_with(307)
-        handler.send_header.assert_any_call('Location', '/admin/?brand=GELUNBIYA')
+        handler.send_header.assert_any_call('Location', '/admin/?brand=SECOND')
 
     def test_unknown_admin_subpath_returns_not_found(self):
         self.request('/admin/missing').send_error.assert_called_once_with(404)

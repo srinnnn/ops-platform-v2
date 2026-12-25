@@ -124,6 +124,10 @@ LEDGER_SOURCE = "62e1e4bf56a7a9e5f06d08acae24f52831ee4784"
 LEDGER_BEFORE_SHA256 = "2ebe971e3feed4bbfb6aa51cd59d52724113140a391d73e0c36e9c0e02bc98f2"
 LEDGER_REMOVED_SHA256 = "ede2f01d4649c549b6290e49f541e15e975ffe34d659085f2280f0f6c6f016ad"
 LEDGER_RESULT_SHA256 = "5fd94e685760f88796038f0285d2f078d6787d9f26973625d96bd5647f249f63"
+REUSE_BASE = "61beafeebb58184723c499db0097033a3f98418f"
+REUSE_SOURCE = "9a8c5a1c7eef0e7d0caed6dbf3361269430f99f2"
+REUSE_BEFORE_SHA256 = "6748796b9835ac04892f96b6b1ad7fe2ab6e708d0758758f8da1dca2fc986d6e"
+REUSE_RESULT_SHA256 = "89913e59e84bbbab8cb41d9dc26611e9bb772926b2701e61e6ca6b3466d5fc7d"
 EXTRACTION = "6a2b96ffbfddc1a20882378794f47ce437c8834e"
 CLEANUP_BRANCH = "codex/core-governance"
 CHECK_FILES = {
@@ -617,6 +621,15 @@ def _check_ledger_split(history, before, after):
     return {before[p][1] for p in sources}
 
 
+def _check_receipt_reuse(before, after):
+    changed = {p for p in before if before[p] != after.get(p)}
+    if (before.keys() != after.keys() or len(changed) != 2
+            or _originals_digest(before, changed) != REUSE_BEFORE_SHA256
+            or _originals_digest(after, changed) != REUSE_RESULT_SHA256):
+        raise ValueError("历史回执复用保护只允许核准的两份验证文件")
+    return {before[p][1] for p in changed}
+
+
 def _check_profile_batch(before, after):
     """Bind each path to its pre-change mode and blob in the approved ten-file batch."""
     changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
@@ -654,7 +667,8 @@ def _check_extraction(root, branch, base):
                            (CONTRACT_BASE, CONTRACT_SOURCE), (CONTRACT_SOURCE, ROSTER_BASE),
                            (ROSTER_BASE, ROSTER_SOURCE), (ROSTER_SOURCE, REFERENCE_BASE),
                            (REFERENCE_BASE, REFERENCE_SOURCE), (REFERENCE_SOURCE, LEDGER_BASE),
-                           (LEDGER_BASE, LEDGER_SOURCE), (LEDGER_SOURCE, "HEAD")):
+                           (LEDGER_BASE, LEDGER_SOURCE), (LEDGER_SOURCE, REUSE_BASE),
+                           (REUSE_BASE, REUSE_SOURCE), (REUSE_SOURCE, "HEAD")):
         if _git(root, "merge-base", earlier, later).strip() != earlier:
             raise ValueError("清理版本与原件历史不一致")
     before, fixed = tree(COVERAGE["commit"]), tree(EXTRACTION)
@@ -690,7 +704,8 @@ def _check_extraction(root, branch, base):
     published, bundled = tree(CONTRACT_SOURCE), tree(ROSTER_BASE)
     detached, prior_docs = tree(ROSTER_SOURCE), tree(REFERENCE_BASE)
     references, prior_records = tree(REFERENCE_SOURCE), tree(LEDGER_BASE)
-    archived_receipts, current = tree(LEDGER_SOURCE), tree("HEAD")
+    archived_receipts, checked = tree(LEDGER_SOURCE), tree(REUSE_BASE)
+    protected, current = tree(REUSE_SOURCE), tree("HEAD")
     _check_profile_batch(scoped, source)
     check_source_blobs({scoped[p][1] for p in scoped if scoped[p] != source[p]})
     history = tree(REFERENCE)
@@ -714,6 +729,7 @@ def _check_extraction(root, branch, base):
     check_source_blobs(_check_roster_split(history, bundled, detached))
     check_source_blobs(_check_reference_split(history, prior_docs, references))
     check_source_blobs(_check_ledger_split(history, prior_records, archived_receipts))
+    check_source_blobs(_check_receipt_reuse(checked, protected))
     for start, end, allowed in ((fixed, previous, CHECK_FILES), (previous, scoped, SCOPE_FILES),
                                 (source, archived, PROFILE_CHECKS), (public, desktop, PROFILE_CHECKS),
                                 (candidate, combined, PROFILE_CHECKS), (public_tools, services, PROFILE_CHECKS),
@@ -727,12 +743,13 @@ def _check_extraction(root, branch, base):
                                 (published, bundled, PROFILE_CHECKS),
                                 (detached, prior_docs, PROFILE_CHECKS),
                                 (references, prior_records, PROFILE_CHECKS),
-                                (archived_receipts, current, PROFILE_CHECKS)):
+                                (archived_receipts, checked, PROFILE_CHECKS),
+                                (protected, current, PROFILE_CHECKS)):
         changed = {p for p in start.keys() | end.keys() if start.get(p) != end.get(p)}
         if changed - allowed:
             raise ValueError(f"清理后出现范围外改动 {sorted(changed - allowed)[0]}")
     validate_public_candidate(current)
-    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != LEDGER_SOURCE:
+    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != REUSE_SOURCE:
         raise ValueError("清理范围必须与登记的公共版本一致")
 
 
@@ -749,7 +766,7 @@ def check_delta(root, base):
     cleanup = requested == REFERENCE and branch == CLEANUP_BRANCH
     if cleanup:
         _check_extraction(root, branch, base)
-        base = LEDGER_SOURCE
+        base = REUSE_SOURCE
     new = _names(root, "ls-files", "--others", "--exclude-standard")
     diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv")
     # Also examine the index: an unstaged reversal must not hide a staged violation.

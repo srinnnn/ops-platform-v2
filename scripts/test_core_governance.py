@@ -573,6 +573,17 @@ class CatalogTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     checker._check_ledger_split(history, before, {**after, p: before[p]})
 
+    def test_receipt_reuse_fix_only_changes_the_checker_and_its_regressions(self):
+        from check_delivery_source import tree
+        before, after = map(tree, (checker.REUSE_BASE, checker.REUSE_SOURCE))
+        allowed = {"scripts/check_delivery_source.py", "scripts/test_public_delivery_source.py"}
+        self.assertEqual(checker._check_receipt_reuse(before, after), {before[p][1] for p in allowed})
+        for p in allowed:
+            with self.assertRaises(ValueError):
+                checker._check_receipt_reuse(before, {**after, p: before[p]})
+        with self.assertRaises(ValueError):
+            checker._check_receipt_reuse(before, {**after, "receipt.json": after["README.md"]})
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

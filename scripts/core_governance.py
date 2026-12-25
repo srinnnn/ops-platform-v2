@@ -129,6 +129,9 @@ REUSE_SOURCE = "9a8c5a1c7eef0e7d0caed6dbf3361269430f99f2"
 REUSE_BEFORE_SHA256 = "6748796b9835ac04892f96b6b1ad7fe2ab6e708d0758758f8da1dca2fc986d6e"
 REUSE_RESULT_SHA256 = "89913e59e84bbbab8cb41d9dc26611e9bb772926b2701e61e6ca6b3466d5fc7d"
 
+FIXTURE_SOURCE = "dc528bd04dc4d55b21685f04056ac23ee9e3efa4"
+FIXTURE_RESULT_SHA256 = "d434c41ae557c4eab87009e5277af227af0471758da8a5f96d01cb0230f7d993"
+
 # Every removal must be an intact original from the fixed main snapshot.
 # Each pair of commits separately binds the previous and the resulting contents.
 CLEANUP_BATCHES = (
@@ -140,6 +143,10 @@ CLEANUP_BATCHES = (
      "27cf21aa6d05c2fab36b60ff28120cfbbe25666574adc992f75b42687225ee49",
      "b01492f680ce86532e666e72275099b0d49816b6062ee717cee32a003df222ba",
      "70be2015a3e03648fd0c8ebe6dd8b984c819f118876bc7533ae7b8fbf85478a5"),
+    ("4b4c64ef2eea5fe7561cbb9f8ee384d7a883ee31", "dc528bd04dc4d55b21685f04056ac23ee9e3efa4", 8, 14,
+     "b7921b89d95de971051926bf75b30de3ce34bca0767d645a6a82d200829bf5ac",
+     "f348b39c08017f794b16e17be939ae8c4dc46609bb3496f3950d357a6855d679",
+     "bbc34770372c3d457a85604ca8c62f29c0c5295bf82a0cea4da22dc4eb352908"),
 )
 EXTRACTION = "6a2b96ffbfddc1a20882378794f47ce437c8834e"
 CLEANUP_BRANCH = "codex/core-governance"
@@ -648,7 +655,17 @@ def _check_fixed_batch(history, before, after, batch):
     removed = before.keys() - after.keys()
     changed = {p for p in before.keys() & after.keys() if before[p] != after[p]}
     sources = removed | changed
-    if (after.keys() - before.keys() or len(removed) != removals or len(changed) != edits
+    added = after.keys() - before.keys()
+    if batch[1] == FIXTURE_SOURCE:
+        def originals(tree, paths):
+            return sorted((Path(p).parent.as_posix(), tree[p]) for p in paths)
+
+        if (_originals_digest(after, added) != FIXTURE_RESULT_SHA256
+                or originals(before, removed) != originals(after, added)):
+            raise ValueError("协议样例只允许在原目录更名，保留原件、文件模式及两端内容")
+    elif added:
+        raise ValueError("当前清理批次不允许新增文件")
+    if (len(removed) != removals or len(changed) != edits
             or any(history.get(p) != before[p] for p in removed)
             or _originals_digest(before, sources) != original
             or _originals_digest(before, removed) != removed_digest

@@ -623,6 +623,23 @@ class CatalogTests(unittest.TestCase):
             p = f"backend/internal/core/{name}_test.go"
             self.assertEqual(before[p], after[p])
 
+    def test_fixture_names_bind_both_ends_to_unchanged_originals(self):
+        from check_delivery_source import tree
+        batch, = (b for b in checker.CLEANUP_BATCHES if b[1] == checker.FIXTURE_SOURCE)
+        history = tree(checker.REFERENCE)
+        before, after = map(tree, batch[:2])
+        names = after.keys() - before.keys()
+        self.assertEqual(len(names), 8)
+        for p in names:
+            copies = [q for q in names if Path(q).name == Path(p).name]
+            self.assertEqual(len(copies), 2)
+            self.assertEqual({after[q] for q in copies}, {after[p]})
+            missing = {q: row for q, row in after.items() if q != p}
+            with self.assertRaises(ValueError):
+                checker._check_fixed_batch(history, before, missing, batch)
+            with self.assertRaises(ValueError):
+                checker._check_fixed_batch(history, before, {**missing, "other/" + p: after[p]}, batch)
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

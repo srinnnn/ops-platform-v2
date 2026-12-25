@@ -146,15 +146,6 @@ func (a *App) registerBAPEShopList(client *http.Client, origin string) {
 func (a *App) registerBAPEBusinessOperations(private *http.ServeMux, client *http.Client, origin string) {
 	businessClient := *client
 	businessClient.Timeout = 15 * time.Minute
-	for _, prefix := range []string{bapeVerificationBase, "/api/core/v1/bape/price-workspaces/{shop}"} {
-		a.Mux.HandleFunc("POST "+prefix+"/files/{file}/inspection", a.bapeArchivedCompute(&businessClient, origin, false))
-		a.Mux.HandleFunc("POST "+prefix+"/verifications", a.bapeArchivedCompute(&businessClient, origin, true))
-	}
-	if private != nil {
-		private.Handle("GET /api/core/v1/bape/price-workspaces/{shop}/batches/{batch}", a)
-		private.Handle("POST "+bapeVerificationBase+"/files", a)
-		private.Handle("POST /api/core/v1/bape/price-workspaces/{shop}/files", a)
-	}
 	for _, operation := range bapeRelayOperations {
 		if private == nil && operation.action == "device" {
 			continue
@@ -207,8 +198,7 @@ func (a *App) registerBAPEShops(client *http.Client, origin string) http.Handler
 	m.HandleFunc("GET /api/core/v1/me/permissions", func(w http.ResponseWriter, r *http.Request) {
 		q, err := url.ParseQuery(r.URL.RawQuery)
 		exact := url.Values{"brand_id": {bapeToolkitBrand}, "module_id": {"P4"}, "application_id": {bapeToolkitApp}}
-		price := url.Values{"brand_id": {bapeToolkitBrand}, "module_id": {"P3"}, "application_id": {bapePriceApp}}
-		if r.Method != http.MethodGet || err != nil || (q.Encode() != exact.Encode() && q.Encode() != price.Encode() && !a.businessCallbackPermissions(q)) {
+		if r.Method != http.MethodGet || err != nil || (q.Encode() != exact.Encode() && !a.businessCallbackPermissions(q)) {
 			a.error(w, fail("PERMISSION_DENIED", 403))
 			return
 		}

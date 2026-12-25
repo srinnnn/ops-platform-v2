@@ -196,7 +196,7 @@ func scanPlatformExecutions(db *gorm.DB, q url.Values, cursor Execution, visit f
 	}
 	at := now()
 	for {
-		page := db.Session(&gorm.Session{}).Select("id, employee_id, source_application, brand_id, envelope, state, created_at, kind, expires_at, resource_id, lease_id, fence")
+		page := db.Session(&gorm.Session{}).Select("id, employee_id, source_application, brand_id, envelope, state, created_at, kind, expires_at, resource_id, lease_id, fence, account_ref")
 		if cursor.ID != "" {
 			page = page.Where("created_at < ? OR (created_at = ? AND id < ?)", cursor.CreatedAt, cursor.CreatedAt, cursor.ID)
 		}

@@ -300,12 +300,12 @@ func (a *App) checkChromeDispatch(tx *gorm.DB, employee, brand, app, task, execu
 	if err := authorizationLookup(tx.Take(&ex, "id = ? AND employee_id = ?", execution, employee).Error, "PERMISSION_DENIED", 403); err != nil {
 		return err
 	}
-	return validateChromeDispatch(row.Payload, ex, in)
+	return a.validateChromeDispatch(row.Payload, ex, in)
 }
 
 // Serialize an owner's Chrome approval with the legacy manual capture path.
 // Whichever locks the workspace first establishes who may record the capture.
-func guardChromeWrite(tx *gorm.DB, scope workspaceScope, row serviceTaskWorkspace, payload workspaceJSON) error {
+func (a *App) guardChromeWrite(tx *gorm.DB, scope workspaceScope, row serviceTaskWorkspace, payload workspaceJSON) error {
 	if _, err := findWorkspace(lock(tx).Select("sequence_id"), scope, row.TaskID); err != nil {
 		return err
 	}
@@ -333,7 +333,7 @@ func guardChromeWrite(tx *gorm.DB, scope workspaceScope, row serviceTaskWorkspac
 			return err
 		}
 	}
-	return validateChromeDispatch(payload, ex, &in)
+	return a.validateChromeDispatch(payload, ex, &in)
 }
 
 func (a *App) readChromeAssignment(tx *gorm.DB, r *http.Request, expected reviewSessionGrant) (any, error) {

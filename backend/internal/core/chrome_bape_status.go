@@ -51,7 +51,7 @@ func (a *App) chromeReviewStatus(tx *gorm.DB, p Principal, fields map[string]any
 	if err := authorizationLookup(tx.Take(&ex, "id = ?", execution).Error, "REVIEW_SESSION_APPROVAL_CONFLICT", 409); err != nil {
 		return nil, err
 	}
-	shop, _ := registeredPilotShop(brand, app)
+	shop, _ := a.registeredPilotShop(brand, app)
 	if ex.EmployeeID != g.EmployeeID || ex.BrandID != g.BrandID || mapString(ex.Envelope, "application_id") != g.ApplicationID || mapString(ex.Envelope, "task_id") != task ||
 		!reviewDispatchEnvelope(ex.Envelope) || mapString(ex.Envelope, "task_type") != "review" || mapString(ex.Envelope, "target_account_ref") != ex.AccountRef ||
 		ex.Kind != "EMPLOYEE_AGENT" || ex.SourceApplication != "ops-p4-review" || ex.ResourceID != g.ResourceID || ex.AccountRef != digest([]string{g.BrandID, shop}) ||

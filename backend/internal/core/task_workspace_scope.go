@@ -33,8 +33,9 @@ func (s TaskWorkspaceScope) scopeKey() taskWorkspaceScopeKey {
 }
 
 type taskWorkspaceGrant struct {
-	verifier string
-	report   string
+	registration *reviewPilotGrant
+	verifier     string
+	report       string
 }
 
 var bioreWorkspaceScope = taskWorkspaceScopeKey{"P4", bioreToolkitApp, bioreToolkitBrand}
@@ -128,6 +129,21 @@ func loadWorkspaceGrants(c *SharedWorkloadConfig, vault SecretStore, archiveFing
 		}
 		grants[scope.scopeKey()] = taskWorkspaceGrant{verifier: verifier, report: scope.Report}
 		seen[verifier] = true
+	}
+	// Bind a private snapshot to the verified grant, never to a request or a task.
+	for _, entry := range c.ReviewRegistrations {
+		key := taskWorkspaceScopeKey{"P4", entry.ApplicationID, entry.BrandID}
+		grant, ok := grants[key]
+		if !ok || grant.registration != nil || grant.report != "" {
+			return nil, errors.New("INVALID_REVIEW_REGISTRATION")
+		}
+		entry.Operations = append([]string(nil), entry.Operations...)
+		workspace, valid := c.reviewWorkspace(entry.ReviewPilotScope)
+		if !valid {
+			return nil, errors.New("INVALID_REVIEW_REGISTRATION")
+		}
+		grant.registration = &reviewPilotGrant{entry, workspace, c.ServiceID, c.VerifierRef, c.SigningKeyRef}
+		grants[key] = grant
 	}
 	return grants, nil
 }

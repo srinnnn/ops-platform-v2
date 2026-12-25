@@ -3,8 +3,10 @@ package core
 import (
 	"bytes"
 	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Exercise the file handlers with synthetic P1 identities in memory. The
@@ -30,6 +32,54 @@ func installFileTestGrants(t *testing.T, a *App, fixture *SharedWorkloadConfig, 
 			a.taskWorkspaceGrants[s] = g
 		}
 	}
+}
+
+func postReportAutomation(t *testing.T, a *App, path, actor string, body map[string]any, status int) map[string]any {
+	t.Helper()
+	if !basePlatformDelivery {
+		return mgRequest(t, a, "POST", path, actor, "", body, status)
+	}
+	checkQueue := unchangedRows[Execution](t, a)
+	checkWorkers := unchangedRows[Resource](t, a)
+	requireClosedBusinessRoute(t, mgRequest(t, a, "POST", path, actor, "", body, 503))
+	checkQueue()
+	checkWorkers()
+	t.Logf("base public HTTP POST %s: 503 NOT_APPLIED, queue and workers unchanged", path)
+	req := httptest.NewRequest("POST", "/api/core/v1"+path, bytes.NewReader(mustJSON(body)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Synthetic-Identity", actor)
+	reply := checkHistoricalHandler(t, a, req, status)
+	if status == 403 {
+		if strings.HasSuffix(path, "/claims") {
+			failure, ok := reply["error"].(map[string]any)
+			if !ok || failure["code"] != "PERMISSION_DENIED" || reply["assignment"] != nil {
+				t.Fatal("expected the review-only claim policy to deny the worker")
+			}
+		}
+		checkQueue()
+		checkWorkers()
+	}
+	return reply
+}
+
+func reportWorkerFixture(t *testing.T, a *App) string {
+	t.Helper()
+	if !basePlatformDelivery {
+		return armReady(t, a)
+	}
+	// Model an already enrolled service worker. Registration still has to
+	// authenticate the service and check its runtime policy and approval.
+	res := postReportAutomation(t, a, "/automation/resources", "service", map[string]any{
+		"enrollment_approval_ref": "approval", "resource_kind": "SERVER_WORKER", "runtime_version": "1.0.0",
+		"capabilities": []string{"report"}, "idempotency_key": newID(),
+	}, 201)
+	id := res["resource_id"].(string)
+	a.Identity.(*SyntheticIdentity).Principals[id] = Principal{Subject: id, Kind: "resource", ResourceID: id, ResourceGeneration: 1}
+	mgRequest(t, a, "POST", "/automation/resources/"+id+"/heartbeats", id, "", map[string]any{
+		"resource_generation": 1, "expected_revision": 1, "event_id": newID(),
+		"runtime_version": "1.0.0", "observed_at": now().Format(time.RFC3339Nano),
+	}, 200)
+	return id
 }
 
 func testRetiredReportAccess(t *testing.T, legacy string) {
@@ -85,15 +135,15 @@ func testRetiredReportAccess(t *testing.T, legacy string) {
 	if scope.valid() {
 		t.Fatal("retired scope can receive a new credential")
 	}
-	worker := armReady(t, a)
+	worker := reportWorkerFixture(t, a)
 	retired := armBody(brand, "retired")
 	retired["application_id"] = legacy
-	mgRequest(t, a, "POST", "/automation/executions", "service", "", retired, 403)
+	postReportAutomation(t, a, "/automation/executions", "service", retired, 403)
 	if err := a.DB.Model(&Execution{}).Count(&count).Error; err != nil || count != 0 {
 		t.Fatal("a rejected execution reached the queue", err)
 	}
 	// Reproduce a previously authorized job that remained queued during the upgrade.
-	mgRequest(t, a, "POST", "/automation/executions", "service", "", armBody(brand, "queued"), 202)
+	postReportAutomation(t, a, "/automation/executions", "service", armBody(brand, "queued"), 202)
 	var queued Execution
 	if err := a.DB.Take(&queued, "state = ?", "QUEUED").Error; err != nil {
 		t.Fatal(err)
@@ -102,15 +152,32 @@ func testRetiredReportAccess(t *testing.T, legacy string) {
 	if err := a.DB.Save(&queued).Error; err != nil {
 		t.Fatal(err)
 	}
-	claim := func(key string) map[string]any {
-		return mgRequest(t, a, "POST", "/automation/resources/"+worker+"/claims", worker, "",
-			map[string]any{"resource_generation": 1, "expected_revision": 2, "idempotency_key": key}, 200)
+	claim := func(key string, status int) map[string]any {
+		return postReportAutomation(t, a, "/automation/resources/"+worker+"/claims", worker,
+			map[string]any{"resource_generation": 1, "expected_revision": 2, "idempotency_key": key}, status)
 	}
-	if assignment, ok := claim("old")["assignment"]; !ok || assignment != nil {
+	if err := armReauthorize(a.DB, queued); !isAuthorizationDenial(err) {
+		t.Fatal("retired execution passed reauthorization", err)
+	}
+	if basePlatformDelivery {
+		// The base claim handler admits only the resource bound to an
+		// approved review. Never call the scheduler below that check.
+		claim("old", 403)
+	} else if assignment, ok := claim("old", 200)["assignment"]; !ok || assignment != nil {
 		t.Fatal("a retired execution was assigned")
 	}
-	mgRequest(t, a, "POST", "/automation/executions", "service", "", armBody(brand, "current"), 202)
-	if job := claim("next")["assignment"].(map[string]any); job["task_id"] != "task-current" {
+	postReportAutomation(t, a, "/automation/executions", "service", armBody(brand, "current"), 202)
+	if basePlatformDelivery {
+		var current Execution
+		if err := a.DB.Take(&current, "id <> ? AND state = ?", queued.ID, "QUEUED").Error; err != nil ||
+			mapString(current.Envelope, "task_id") != "task-current" || current.LeaseID != "" || current.Fence != 0 {
+			t.Fatal("expected an unclaimed current task", err)
+		}
+		if err := armReauthorize(a.DB, current); err != nil {
+			t.Fatal("current report lost its authorization", err)
+		}
+		claim("next", 403)
+	} else if job := claim("next", 200)["assignment"].(map[string]any); job["task_id"] != "task-current" {
 		t.Fatal("an old queue entry displaced an authorized task")
 	}
 	var saved Execution

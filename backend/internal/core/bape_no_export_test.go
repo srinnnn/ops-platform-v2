@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestBapeNoExportNeedsServiceProofAndReleasesOnlyOriginalLease(t *testing.T) {
+func TestAuthorizedNoExportNeedsServiceProofAndReleasesOnlyOriginalLease(t *testing.T) {
 	for _, manual := range []bool{false, true} {
 		t.Run(map[bool]string{true: "admin", false: "automatic"}[manual], func(t *testing.T) { exerciseNoExport(t, manual) })
 	}

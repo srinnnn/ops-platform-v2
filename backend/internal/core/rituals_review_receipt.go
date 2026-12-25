@@ -38,17 +38,14 @@ func (a *App) scopedReviewReceipt(tx *gorm.DB, p Principal, brand, app, task str
 	if err := tx.Take(&ex, "id = ?", binding.ExecutionID).Error; err != nil {
 		return nil, err
 	}
-	if !binding.matchesExecution(ex) {
+	if !binding.matchesExecution(ex) || !a.registeredExecutionAccount(ex) {
 		return nil, denied
 	}
-	var row serviceTaskWorkspace
-	if err := tx.Select("task_id, employee_id, employee_scope, revision, summary").Take(&row, "task_key = ?", scope.key("task", task)).Error; err != nil {
-		return nil, err
-	}
-	if row.TaskID != task || row.EmployeeID != p.EmployeeID || row.EmployeeScope != scope.key("employee", p.EmployeeID) {
+	row, ok := a.registeredPilotWorkspace(tx, brand, app, task, p.EmployeeID)
+	if !ok {
 		return nil, denied
 	}
-	item := projectReviewCollection(row, scope, &binding)
+	item := a.projectReviewCollection(row, scope, &binding)
 	if item.chromeBape {
 		if err := projectBapePickupExpiry(tx, &ex); err != nil {
 			return nil, err

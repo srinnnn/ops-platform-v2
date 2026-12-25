@@ -203,6 +203,10 @@ func (a *App) reviewSessionExecution(tx *gorm.DB, grant reviewSessionGrant) (Exe
 	if basePlatformDelivery && !a.admittedReviewExecution(tx, ex) {
 		return ex, fail("RESOURCE_NOT_FOUND", 404)
 	}
+	if registeredPilotPair(grant.BrandID, grant.ApplicationID) && (!a.registeredExecutionAccount(ex) ||
+		a.checkRegisteredTask(tx, scope, grant.EmployeeID) != nil) {
+		return ex, fail("RESOURCE_NOT_FOUND", 404)
+	}
 	return ex, a.checkHCOReviewShop(tx, ex)
 }
 

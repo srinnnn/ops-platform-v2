@@ -4,8 +4,96 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
 	"testing"
 )
+
+// Compare all persisted rows in the isolated fixture, including revisions
+// and leases. A rejected operation must not update an existing row either.
+func unchangedRows[T any](t *testing.T, a *App) func() {
+	t.Helper()
+	read := func() []T {
+		t.Helper()
+		var rows []T
+		if err := a.DB.Order("1").Find(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	before := read()
+	return func() {
+		t.Helper()
+		if !reflect.DeepEqual(before, read()) {
+			t.Fatalf("denied request changed %T", before)
+		}
+	}
+}
+
+func requireClosedBusinessRoute(t *testing.T, reply map[string]any) {
+	t.Helper()
+	failure, ok := reply["error"].(map[string]any)
+	if !ok || failure["code"] != "BUSINESS_FUNCTION_NOT_RELEASED" || failure["outcome"] != "NOT_APPLIED" || len(reply) != 1 {
+		t.Fatal("expected only a business route rejection without a result")
+	}
+}
+
+// Isolate the historical handlers in local fixtures only. Never admit a
+// request on the public base endpoint to test an inner authorization rule.
+func historicalAuthorizationHandler(t *testing.T, a *App) http.Handler {
+	t.Helper()
+	if !basePlatformDelivery {
+		t.Fatal("historical handler test requires a base fixture")
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w, r = beginRequest(w, r)
+		if !employeeDeviceRequestAllowed(r) {
+			a.error(w, fail("UNAUTHENTICATED", http.StatusUnauthorized))
+			return
+		}
+		if a.haCheck != nil {
+			if err := a.haCheck(r.Context()); err != nil {
+				a.error(w, err)
+				return
+			}
+		}
+		a.Mux.ServeHTTP(w, r)
+	})
+}
+
+func checkHistoricalHandler(t *testing.T, a *App, req *http.Request, status int) map[string]any {
+	t.Helper()
+	out := httptest.NewRecorder()
+	historicalAuthorizationHandler(t, a).ServeHTTP(out, req)
+	var reply map[string]any
+	if err := json.Unmarshal(out.Body.Bytes(), &reply); err != nil || out.Code != status {
+		t.Fatalf("internal handler %s %s: got %d want %d, decode error %v", req.Method, req.URL.Path, out.Code, status, err)
+	}
+	t.Logf("internal handler %s %s: %d", req.Method, req.URL.Path, out.Code)
+	return reply
+}
+
+func checkHistoricalWorkspaceRequest(t *testing.T, a *App, method, path, token string, body []byte, status int) map[string]any {
+	t.Helper()
+	if !basePlatformDelivery {
+		return archiveTestRequest(t, a, method, path, token, bytes.NewReader(body), nil, status)
+	}
+	checkWorkspaces := unchangedRows[serviceTaskWorkspace](t, a)
+	checkBindings := unchangedRows[serviceTaskBinding](t, a)
+	requireClosedBusinessRoute(t, archiveTestRequest(t, a, method, path, token, bytes.NewReader(body), nil, 503))
+	checkWorkspaces()
+	checkBindings()
+	t.Logf("base public HTTP %s %s: 503 NOT_APPLIED, workspaces and bindings unchanged", method, path)
+	req := httptest.NewRequest(method, "/api/core/v1"+path, bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	reply := checkHistoricalHandler(t, a, req, status)
+	if status >= 400 {
+		checkWorkspaces()
+		checkBindings()
+	}
+	return reply
+}
 
 func TestScopedTaskWorkspacesProtectEachApplicationAndBrand(t *testing.T) {
 	seed := seedBioreApp(t, "view", "execute")
@@ -87,12 +175,12 @@ func TestScopedTaskWorkspacesProtectEachApplicationAndBrand(t *testing.T) {
 		return a
 	}
 	one, two := open(), open()
-	create := func(owner string) *bytes.Reader {
+	create := func(owner string) []byte {
 		body, _ := json.Marshal(createWorkspaceRequest{
 			TaskID: "task-a", EmployeeID: owner, IdempotencyKey: "same-request", RequestSHA256: textHash("fixture"),
 			Payload: json.RawMessage(`{"state":"ready"}`), Summary: json.RawMessage(`{"state":"ready"}`),
 		})
-		return bytes.NewReader(body)
+		return body
 	}
 	request := func(i int, scope TaskWorkspaceScope) {
 		t.Helper()
@@ -101,9 +189,9 @@ func TestScopedTaskWorkspacesProtectEachApplicationAndBrand(t *testing.T) {
 		archiveTestRequest(t, one, "GET", path+"?employee_id=user", key(1), nil, nil, 401)
 		archiveTestRequest(t, one, "GET", path+"?employee_id=user", key(2), nil, nil, 403)
 		archiveTestRequest(t, one, "GET", path+"?employee_id=user", key(byte(3+(i+1)%len(specs))), nil, nil, 403)
-		archiveTestRequest(t, one, "POST", path, token, create("unknown-employee"), nil, 403)
-		created := archiveTestRequest(t, one, "POST", path, token, create("user"), nil, 201)
-		replayed := archiveTestRequest(t, two, "POST", path, token, create("user"), nil, 200)
+		checkHistoricalWorkspaceRequest(t, one, "POST", path, token, create("unknown-employee"), 403)
+		created := checkHistoricalWorkspaceRequest(t, one, "POST", path, token, create("user"), 201)
+		replayed := checkHistoricalWorkspaceRequest(t, two, "POST", path, token, create("user"), 200)
 		if created["task_id"] != replayed["task_id"] || replayed["revision"] != float64(1) {
 			t.Fatalf("unexpected replay: %v", replayed)
 		}
@@ -118,7 +206,7 @@ func TestScopedTaskWorkspacesProtectEachApplicationAndBrand(t *testing.T) {
 		if value == report {
 			status = 200
 		}
-		archiveTestRequest(t, two, "POST", "/service-task-intents", key(1), bytes.NewReader(data), nil, status)
+		checkHistoricalWorkspaceRequest(t, two, "POST", "/service-task-intents", key(1), data, status)
 	}
 	for _, reused := range []byte{1, 2, 3} {
 		vault.Values["scope-hco"] = textHash(key(reused))

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -78,24 +79,33 @@ func TestEmployeeGatewayBehindPortalTLS(t *testing.T) {
 	defer functions.Close()
 	private := httptest.NewTLSServer(a.registerBAPEShops(functions.Client(), functions.URL))
 	defer private.Close()
-	publicCore := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.TLS != nil {
-			t.Error("expected the Portal to terminate TLS")
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	private.Client().CheckRedirect = noRedirect
+	gateway := func(handler http.Handler) *httptest.Server {
+		t.Helper()
+		core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.TLS != nil {
+				t.Error("expected the Portal to terminate TLS")
+			}
+			handler.ServeHTTP(w, r)
+		}))
+		t.Cleanup(core.Close)
+		target, err := url.Parse(core.URL)
+		if err != nil {
+			t.Fatal(err)
 		}
-		a.ServeHTTP(w, r)
-	}))
-	defer publicCore.Close()
-	target, err := url.Parse(publicCore.URL)
-	if err != nil {
-		t.Fatal(err)
+		server := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(target))
+		t.Cleanup(server.Close)
+		server.Client().CheckRedirect = noRedirect
+		return server
 	}
-	portal := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(target))
-	defer portal.Close()
-	for _, server := range []*httptest.Server{portal, private} {
-		server.Client().CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	}
+	portal := gateway(a)
 	a.Config.PublicOrigin = portal.URL
-	check := func(server *httptest.Server, method, path, login, origin string, withCSRF bool, status int, expectForward bool) {
+	var internalPortal *httptest.Server
+	if basePlatformDelivery {
+		internalPortal = gateway(historicalAuthorizationHandler(t, a))
+	}
+	send := func(server *httptest.Server, method, path, login, origin string, withCSRF bool, status int, expectForward bool) {
 		t.Helper()
 		req, err := http.NewRequest(method, server.URL+path, nil)
 		if err != nil {
@@ -118,7 +128,7 @@ func TestEmployeeGatewayBehindPortalTLS(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		response.Body.Close()
+		defer response.Body.Close()
 		var expectedHits int32
 		if expectForward {
 			expectedHits = 1
@@ -126,6 +136,31 @@ func TestEmployeeGatewayBehindPortalTLS(t *testing.T) {
 		if hits := upstreamHits.Load() - before; response.StatusCode != status || hits != expectedHits {
 			t.Fatalf("%s %s: status %d expected %d, upstream calls %d expected %d", method, path, response.StatusCode, status, hits, expectedHits)
 		}
+		if status == 503 {
+			var reply map[string]any
+			if err := json.NewDecoder(response.Body).Decode(&reply); err != nil {
+				t.Fatal(err)
+			}
+			requireClosedBusinessRoute(t, reply)
+			t.Logf("base public TLS %s %s: 503 NOT_APPLIED, no upstream calls", method, path)
+		}
+		if server == internalPortal {
+			t.Logf("internal TLS handler %s %s: %d, upstream calls %d", method, path, status, expectedHits)
+		}
+	}
+	check := func(server *httptest.Server, method, path, login, origin string, withCSRF bool, status int, expectForward bool) {
+		t.Helper()
+		if basePlatformDelivery && server == portal && path != "/api/core/v1/me" {
+			checkTasks := unchangedRows[serviceTaskWorkspace](t, a)
+			checkBindings := unchangedRows[serviceTaskBinding](t, a)
+			send(portal, method, path, login, origin, withCSRF, 503, false)
+			checkTasks()
+			checkBindings()
+			// The private listener and the public identity endpoint keep their
+			// real HTTP contracts. Only replay closed routes on the inner mux.
+			server = internalPortal
+		}
+		send(server, method, path, login, origin, withCSRF, status, expectForward)
 	}
 	check(portal, "GET", "/api/core/v1/me", "", "", false, 401, false)
 	check(portal, "GET", "/api/core/v1/me", session, "", false, 200, false)

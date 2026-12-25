@@ -45,7 +45,35 @@ MATERIALS = {
         ("color", 78, "df42ed883cb94de67da0355b4f6c3647beba53a272113e88c1d3404124a590f6"),
     "frontend/modules/p2-image/library-status.html":
         ("color", 47, "bda4f8bbdfaedb4e7c79eb96def935892d0e25cc78b40043112693f4a9b4e291"),
+    "functions/p2-image/backend/dam_vision_enricher.py":
+        ("vision-tone", 2, "39e26e29c3ab29db2e0436e4aa67fb7d14efa6e0d1fdccaf8a40dd70f2b8fc2b"),
+    "functions/p2-image/backend/dam_query_parser.py":
+        ("query-tone", 1, "24fec5fcd53b558456081b3a0461775733e0663b334fa85bec56b32a14f801d4"),
 }
+
+
+def _tone_fields(text, kind, count):
+    # Only the reviewed upper-case enum in these three protocol fields.
+    word = "highcontrast".upper()
+    lines = text.split("\n")
+    if kind == "vision-tone":
+        anchors = {38: 'PROMPT = """请只根据这张图片可见的内容作判断，不要猜测 SKU、品牌、季节或产品表信息。'}
+        slots = {
+            37: 'TONES = {"LIGHT", "DARK", "WARM", "COOL", "NEUTRAL", "' + word + '", "LOWCONTRAST"}',
+            44: 'tone：只能是 LIGHT（明亮）、DARK（暗调）、WARM（暖调）、COOL（冷调）、NEUTRAL（中性）、'
+                + word + '（高对比）、LOWCONTRAST（低对比）之一；不确定时填空字符串。',
+        }
+    elif kind == "query-tone":
+        anchors = {31: "ALIASES = {", 73: '    "tone": {'}
+        slots = {79: '        "高对比": "' + word + '", "低对比": "LOWCONTRAST",'}
+    else:
+        raise ValueError("未知图片协议")
+    if (len(slots) != count or text.count(word) != count or
+            any(n > len(lines) or lines[n - 1] != expected for n, expected in {**anchors, **slots}.items())):
+        raise ValueError("图片色调字段、位置或数量不一致")
+    for n in slots:
+        lines[n - 1] = lines[n - 1].replace(word, " ", 1)
+    return "\n".join(lines)
 
 
 def _material_text(name, raw):
@@ -64,6 +92,8 @@ def _material_text(name, raw):
             raise ValueError("字体格式错误")
         return "Noto Serif SC RSC运营一组"
     text = raw.decode("utf-8")
+    if kind in {"vision-tone", "query-tone"}:
+        return _tone_fields(text, kind, count)
     if kind == "metadata":
         return text
     if kind == "license":

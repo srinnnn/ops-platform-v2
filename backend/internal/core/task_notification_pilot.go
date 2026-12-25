@@ -43,7 +43,7 @@ func (a *App) pilotResultContext(tx *gorm.DB, ex Execution) (workspaceScope, ser
 		return s, row, b, err
 	}
 	if row.TaskID != task || row.EmployeeID != ex.EmployeeID || row.EmployeeScope != s.key("employee", ex.EmployeeID) || row.Revision < 1 ||
-		row.OwnerKey != s.key("request", ex.EmployeeID, row.IdempotencyKey) || !registeredPilotMatches(row.Summary, row.Payload, s, task, ex.EmployeeID) {
+		row.OwnerKey != s.key("request", ex.EmployeeID, row.IdempotencyKey) || !a.registeredExecutionAccount(ex) || !a.registeredPilotMatches(row.Summary, row.Payload, s, task, ex.EmployeeID) {
 		return s, row, b, fail("PERMISSION_DENIED", 403)
 	}
 	return s, row, b, nil
@@ -54,8 +54,10 @@ func (a *App) pilotResultText(tx *gorm.DB, ex Execution, to TaskNotificationReci
 	if err != nil {
 		return "", err
 	}
-	_, tool := registeredPilotShop(s.brand, s.app)
-	brand := map[string]string{"bape": "BAPE", "rapido": "Rapido", "columbia": "Columbia"}[tool]
+	brand := notificationBrand(ex)
+	if brand == "" {
+		return "", nil
+	}
 	var identity struct {
 		ExecutionID string `json:"execution_id"`
 	}
@@ -64,7 +66,7 @@ func (a *App) pilotResultText(tx *gorm.DB, ex Execution, to TaskNotificationReci
 	}
 	conclusion := map[string]string{"FAILED": "执行失败", "CANCELLED": "已取消", "EXPIRED": "已过期"}[ex.State]
 	if ex.State == "EXECUTION_COMPLETED" {
-		item := projectReviewCollection(row, s, &b)
+		item := a.projectReviewCollection(row, s, &b)
 		files := item.FileArchive
 		if files == nil || files.State != "VERIFIED" || len(files.Inputs.Files) != 1 || len(files.Output.Files) != 1 {
 			return "", nil
@@ -87,7 +89,7 @@ func (a *App) pilotResultText(tx *gorm.DB, ex Execution, to TaskNotificationReci
 		// Device tasks report the task ID after a verified stop. Columbia server
 		// runs instead commit the result file ID, without a device closure.
 		if workspaceServerExecution(ex) {
-			if ex.ResultRef != out.FileID || verifyWorkspaceServiceResult(tx, s, row, b, ex.ResultRef) != nil {
+			if ex.ResultRef != out.FileID || a.verifyWorkspaceServiceResult(tx, s, row, b, ex.ResultRef) != nil {
 				return "", nil
 			}
 		} else if ex.ClosureState != "RECEIVED" || ex.ResultRef != row.TaskID {

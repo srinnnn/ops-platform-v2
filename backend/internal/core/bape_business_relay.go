@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"mime"
-	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -15,7 +13,6 @@ import (
 	"time"
 )
 
-const bapeEmployeeUploadLimit = 21 << 20
 const bapeDeviceUploadLimit = 130 << 20
 
 type bapeRelayOperation struct {
@@ -26,8 +23,6 @@ type bapeRelayOperation struct {
 var bapeRelayOperations = []bapeRelayOperation{
 	{"GET", "/device", "/device", "execute", 0},
 	{"GET", "/tasks", "/tasks", "view", 0},
-	{"POST", "/price-verifications/inspection", "/bape/price-verifications/inspection", "execute", bapeEmployeeUploadLimit},
-	{"POST", "/price-verifications", "/bape/price-verifications", "execute", bapeEmployeeUploadLimit},
 	{"GET", "/price-verifications/{tid}", "/bape/price-verifications/{tid}", "view", 0},
 	{"GET", "/tasks/{tid}/bape-collection", "/tasks/{tid}/bape-collection", "view", 0},
 	{"POST", "/tasks/{tid}/archive/retry", "/tasks/{tid}/archive/retry", "execute", 0},
@@ -78,45 +73,6 @@ func bapeRelayQuery(op bapeRelayOperation, r *http.Request) (string, error) {
 		return "", fail("VALIDATION_ERROR", 422)
 	}
 	return out.Encode(), nil
-}
-
-func validateBAPEMultipart(body []byte, contentType string) error {
-	typ, params, err := mime.ParseMediaType(contentType)
-	if err != nil || typ != "multipart/form-data" {
-		return fail("VALIDATION_ERROR", 422)
-	}
-	partReader := multipart.NewReader(bytes.NewReader(body), params["boundary"])
-	found := map[string]bool{}
-	for {
-		part, err := partReader.NextPart()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return fail("VALIDATION_ERROR", 422)
-		}
-		name := part.FormName()
-		if name == "brand_id" || name == "application_id" {
-			if found[name] || part.FileName() != "" {
-				return fail("VALIDATION_ERROR", 422)
-			}
-			b, err := io.ReadAll(io.LimitReader(part, 129))
-			if err != nil {
-				return fail("VALIDATION_ERROR", 422)
-			}
-			if (name == "brand_id" && string(b) != bapeToolkitBrand) || (name == "application_id" && string(b) != bapeToolkitApp) {
-				return fail("PERMISSION_DENIED", 403)
-			}
-			found[name] = true
-		}
-		if err := part.Close(); err != nil {
-			return fail("VALIDATION_ERROR", 422)
-		}
-	}
-	if len(found) != 2 {
-		return fail("VALIDATION_ERROR", 422)
-	}
-	return nil
 }
 
 type bapeLeaseResponse struct {
@@ -250,21 +206,7 @@ func (a *App) bapeRelay(op bapeRelayOperation, client *http.Client, origin strin
 		}
 		var body io.Reader
 		if op.maxBody > 0 {
-			bounded := http.MaxBytesReader(w, r.Body, op.maxBody)
-			if op.maxBody == bapeEmployeeUploadLimit {
-				data, err := io.ReadAll(bounded)
-				if err != nil {
-					a.bapeRelayReadError(w, err)
-					return
-				}
-				if err := validateBAPEMultipart(data, r.Header.Get("Content-Type")); err != nil {
-					a.error(w, err)
-					return
-				}
-				body = bytes.NewReader(data)
-			} else {
-				body = bounded
-			}
+			body = http.MaxBytesReader(w, r.Body, op.maxBody)
 		}
 		suffix := strings.NewReplacer("{tid}", r.PathValue("tid"), "{fid}", r.PathValue("fid")).Replace(op.upstream)
 		target := origin + "/api/p4/v1" + suffix

@@ -32,7 +32,7 @@ func af700Counts(t *testing.T, f releasedReviewFixture) []int64 {
 	return counts
 }
 
-func TestAF700RealSourceApprovalAndReplay(t *testing.T) {
+func TestScheduledCollectionRealSourceApprovalAndReplay(t *testing.T) {
 	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
 		t.Run(brand, func(t *testing.T) {
 			f := newReleasedReviewFixture(t, brand)
@@ -70,7 +70,7 @@ func TestAF700RealSourceApprovalAndReplay(t *testing.T) {
 	}
 }
 
-func TestAF700SyntheticSourceRequiresExplicitProtocol(t *testing.T) {
+func TestScheduledCollectionSyntheticSourceRequiresExplicitProtocol(t *testing.T) {
 	f := newReleasedReviewFixture(t, anfToolkitBrand)
 	execution := f.queue(t, "af700-synthetic")
 	row, ok := f.a.releasedReviewWorkspace(f.a.DB, f.brand, anfHcoToolkitApp, "af700-synthetic", "user")
@@ -126,7 +126,7 @@ func TestAF700SyntheticSourceRequiresExplicitProtocol(t *testing.T) {
 	}
 }
 
-func TestAF700UnknownSourceFieldsCannotIssueCredentials(t *testing.T) {
+func TestScheduledCollectionUnknownSourceFieldsCannotIssueCredentials(t *testing.T) {
 	f := newReleasedReviewFixture(t, anfToolkitBrand)
 	f.queue(t, "af700-unknown")
 	proof := portableTestProof(t)

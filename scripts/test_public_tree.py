@@ -1,15 +1,17 @@
 import base64
+import hashlib
 import io
 import json
 import subprocess
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-from public_tree import MATERIALS, PublicScope, inspect_tree, is_public_target
+from public_tree import MATERIALS, PublicScope, inspect_tree, is_public_target, reference_terms
 
 
 class TreeTests(unittest.TestCase):
@@ -83,11 +85,9 @@ class TreeTests(unittest.TestCase):
             PublicScope(set())
 
     def test_reviewed_materials_are_required_and_byte_exact(self):
-        import hashlib
-        from public_tree import reference_terms
         root = Path(__file__).resolve().parents[1]
         actual = PublicScope(reference_terms(root))
-        self.assertEqual(len(MATERIALS), 10)
+        self.assertEqual(len(MATERIALS), 12)
         for name, (kind, _, expected) in MATERIALS.items():
             with self.subTest(path=name):
                 raw = (root / name).read_bytes()
@@ -102,6 +102,52 @@ class TreeTests(unittest.TestCase):
         for name, (kind, _, _) in MATERIALS.items():
             if kind in ("metadata", "font", "icon", "go"):
                 self.assertEqual(scope.inspect(name, (root / name).read_bytes()), [(name, "content")])
+
+    def test_image_protocol_permission_is_limited_to_the_exact_three_fields(self):
+        root = Path(__file__).resolve().parents[1]
+        policy = PublicScope(reference_terms(root))
+        word = "highcontrast".upper()
+        self.assertTrue(policy.contains(word))
+        cases = {
+            "functions/p2-image/backend/dam_vision_enricher.py": ("vision-tone", (37, 44)),
+            "functions/p2-image/backend/dam_query_parser.py": ("query-tone", (79,)),
+        }
+        for name, (kind, positions) in cases.items():
+            with self.subTest(path=name):
+                raw = (root / name).read_bytes()
+                self.assertEqual(MATERIALS[name][:2], (kind, len(positions)))
+                lines = raw.decode().splitlines()
+                self.assertEqual(tuple(i for i, line in enumerate(lines, 1) if word in line), positions)
+                self.assertEqual(policy.inspect(name, raw), [])
+                self.assertEqual(policy.inspect("copy.py", raw), [("copy.py", "content")])
+                self.assertEqual(PublicScope({"LOWCONTRAST"}).inspect(name, raw), [(name, "content")])
+                # Archive members cannot inherit a top-level material's permission.
+                archive = io.BytesIO()
+                with zipfile.ZipFile(archive, "w") as target:
+                    target.writestr(name, raw)
+                self.assertEqual(policy.inspect("x.zip", archive.getvalue()), [("x.zip!" + name, "content")])
+                # Force a matching digest in isolation to test independent field validation.
+                def repinned(text, count=len(positions), scanner=policy):
+                    content = text.encode()
+                    row = (kind, count, hashlib.sha256(content).hexdigest())
+                    with patch.dict(MATERIALS, {name: row}):
+                        return scanner.inspect(name, content)
+
+                text = raw.decode()
+                self.assertEqual(repinned(text, 0), [(name, "unverified")])
+                self.assertEqual(repinned(text + word), [(name, "unverified")])
+                self.assertEqual(repinned(text.replace(word, "OTHER", 1)), [(name, "unverified")])
+                self.assertEqual(repinned("\n" + text), [(name, "unverified")])
+                fields = ({"TONES =": "OTHER =", "PROMPT =": "NOTES =", "tone：": "scope："}
+                          if kind == "vision-tone" else
+                          {"ALIASES =": "MAPPING =", '"tone": {': '"scope": {', '"高对比":': '"其他":'})
+                for field, fake in fields.items():
+                    self.assertIn(field, text)
+                    self.assertEqual(repinned(text.replace(field, fake, 1)), [(name, "unverified")])
+                moved = text.replace(word, "OTHER", 1) + f"\nother_field = '{word}'\n"
+                self.assertEqual(repinned(moved), [(name, "unverified")])
+                other = text + "\nother_field = 'ExampleShop'\n"
+                self.assertEqual(repinned(other, scanner=self.policy), [(name, "content")])
 
     def test_entire_commit_and_not_just_clean_working_copy(self):
         with tempfile.TemporaryDirectory() as repo:

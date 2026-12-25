@@ -1292,6 +1292,17 @@ func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, reque
 	if e := armReauthorize(tx, ex); e != nil {
 		return nil, e
 	}
+	// A replay skips the insert callback. Check the current account and original
+	// workspace before returning any cached dispatch receipt.
+	if source == "ops-p4-review" && registeredPilotPair(ex.BrandID, appID) {
+		if a.needsPilotRegistration(ex.BrandID, appID) && !a.registeredExecutionAccount(ex) {
+			return nil, fail("PERMISSION_DENIED", 403)
+		}
+		scope := SharedTaskScope{ModuleID: "P4", BrandID: ex.BrandID, ApplicationID: appID, TaskID: mapString(body, "task_id")}
+		if err := a.checkRegisteredTask(tx, scope, ex.EmployeeID); err != nil {
+			return nil, err
+		}
+	}
 	out, err := idem(tx, p, mapString(body, "idempotency_key"), operation, request, func() (any, error) {
 		if e := a.linkReviewExecution(tx, ex); e != nil {
 			return nil, e

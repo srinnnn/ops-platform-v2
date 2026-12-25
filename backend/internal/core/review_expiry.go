@@ -29,7 +29,7 @@ func (a *App) ReconcileReviewLeases(ctx context.Context) error {
 	if shared := a.Config.SharedWorkload; shared != nil {
 		for _, scope := range shared.ReviewPilots {
 			if a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
-				shop, _ := registeredPilotShop(scope.BrandID, scope.ApplicationID)
+				shop, _ := a.registeredPilotShop(scope.BrandID, scope.ApplicationID)
 				include(scope, shop)
 			}
 		}

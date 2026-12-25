@@ -31,7 +31,8 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 	cfg.EnableLocal = false
 	cfg.SharedNASRoot = t.TempDir()
 	cfg.SharedWorkload = &SharedWorkloadConfig{ServiceID: "fixture", VerifierRef: "service", SigningKeyRef: "signing", WorkspaceVerifierRef: "biore"}
-	vault := &MemoryVault{Values: map[string]string{"service": textHash(portableTestProof(t)), "signing": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("s", 32)))}}
+	serviceToken := portableTestProof(t)
+	vault := &MemoryVault{Values: map[string]string{"service": textHash(serviceToken), "signing": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("s", 32)))}}
 	tokens := map[taskWorkspaceScopeKey]string{}
 	for _, s := range scopes {
 		token := portableTestProof(t)
@@ -60,18 +61,28 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	private := httptest.NewTLSServer(core.registerBAPEShops(http.DefaultClient, "https://fixture.invalid"))
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("callback unexpectedly reached an upstream business handler")
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer upstream.Close()
+	private := httptest.NewTLSServer(core.registerBAPEShops(upstream.Client(), upstream.URL))
 	defer private.Close()
-	call := func(method, path, bearer string) (int, string) {
+	var internal *httptest.Server
+	if basePlatformDelivery {
+		internal = httptest.NewTLSServer(historicalAuthorizationHandler(t, core))
+		defer internal.Close()
+	}
+	call := func(server *httptest.Server, method, path, bearer string) (int, string) {
 		t.Helper()
-		r, err := http.NewRequest(method, private.URL+"/api/core/v1"+path, nil)
+		r, err := http.NewRequest(method, server.URL+"/api/core/v1"+path, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if bearer != "" {
 			r.Header.Set("Authorization", "Bearer "+bearer)
 		}
-		response, err := private.Client().Do(r)
+		response, err := server.Client().Do(r)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -82,6 +93,13 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 		}
 		var result struct{ Error struct{ Code string } }
 		_ = json.Unmarshal(body, &result)
+		if response.StatusCode == 503 {
+			var reply map[string]any
+			if err := json.Unmarshal(body, &reply); err != nil {
+				t.Fatal(err)
+			}
+			requireClosedBusinessRoute(t, reply)
+		}
 		return response.StatusCode, result.Error.Code
 	}
 	workspace := func(s taskWorkspaceScopeKey) string {
@@ -92,11 +110,14 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 	}
 	check := func(method, path, bearer string, expected int) {
 		t.Helper()
-		got, detail := call(method, path, bearer)
+		got, detail := call(private, method, path, bearer)
 		if got != expected {
 			t.Fatalf("%s %s: got %d (%s) want %d", method, path, got, detail, expected)
 		}
 	}
+	// The private listener deliberately omits P1 routes. Exercise Core's
+	// separate rule handler with the same three credentials as the DB suite.
+	checkMissingHistoricalRules(t, core, workspace(biore), serviceToken, tokens[biore])
 	for _, s := range scopes {
 		path := workspace(s)
 		if s.module == "P1" {
@@ -121,14 +142,42 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 			}
 			continue
 		}
-		for _, op := range []struct{ method, suffix string }{{"GET", ""}, {"POST", ""}, {"GET", "/job"}, {"PUT", "/job"}} {
-			check(op.method, path+op.suffix, "", 401)
-		}
-		check("GET", query(s), "", 401)
 		other := tokens[bioreWorkspaceScope]
 		if s == bioreWorkspaceScope {
 			other = tokens[biore]
 		}
+		check("GET", path, "", 401)
+		check("GET", path+"/job", "", 401)
+		for _, op := range []struct{ method, suffix string }{{"POST", ""}, {"PUT", "/job"}} {
+			// With the correct verifier an empty body must reach input validation.
+			for _, probe := range []struct {
+				token string
+				want  int
+				code  string
+			}{{"", 401, "UNAUTHENTICATED"}, {other, 403, "PERMISSION_DENIED"}, {tokens[s], 422, "VALIDATION_ERROR"}} {
+				route := path + op.suffix
+				checkTasks := unchangedRows[serviceTaskWorkspace](t, core)
+				checkBindings := unchangedRows[serviceTaskBinding](t, core)
+				server := private
+				if basePlatformDelivery {
+					check(op.method, route, probe.token, 503)
+					checkTasks()
+					checkBindings()
+					t.Logf("base private TLS %s %s: 503 NOT_APPLIED, workspaces and bindings unchanged", op.method, route)
+					server = internal
+				}
+				got, detail := call(server, op.method, route, probe.token)
+				if got != probe.want || detail != probe.code {
+					t.Fatalf("%s %s: got %d (%s) want %d (%s)", op.method, route, got, detail, probe.want, probe.code)
+				}
+				if server == internal {
+					t.Logf("internal TLS handler %s %s: %d (%s)", op.method, route, got, detail)
+				}
+				checkTasks()
+				checkBindings()
+			}
+		}
+		check("GET", query(s), "", 401)
 		check("GET", path+"?employee_id=user&cursor=0", other, 403)
 	}
 	check("GET", workspace(bioreWorkspaceScope)+"?employee_id=user&cursor=0", tokens[bioreWorkspaceScope], 200)
@@ -161,15 +210,15 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 	}
 	for _, b := range []string{anfToolkitBrand, hcoToolkitBrand} {
 		path := "/p3-sort-collections/" + b + "/" + strings.Repeat("a", 64)
-		check("GET", query(taskWorkspaceScopeKey{"P3", sortCollectApp, b}), "", 401)
-		check("GET", path, "", 401)
-		check("PUT", path+"/request", "", 401)
+		check("GET", query(taskWorkspaceScopeKey{"P3", "retired-sort", b}), "", 403)
+		check("GET", path, "", 404)
+		check("PUT", path+"/request", "", 404)
 		check("PUT", path+"/capture", "", 404)
 	}
 	price := taskWorkspaceScopeKey{"P3", "p3-bape-price-adjustment", bapeToolkitBrand}
-	check("GET", query(price), "", 401)
+	check("GET", query(price), "", 403)
 	check("GET", query(price)+"&module_id=P3", "", 403)
-	check("GET", query(taskWorkspaceScopeKey{"P3", sortCollectApp, bapeToolkitBrand}), "", 403)
+	check("GET", query(taskWorkspaceScopeKey{"P3", "retired-sort", bapeToolkitBrand}), "", 403)
 	check("GET", query(taskWorkspaceScopeKey{"P4", ritualsPriceAuditApp, anfToolkitBrand}), "", 403)
 	check("GET", "/p3-sort-collections/"+bapeToolkitBrand+"/job", "", 404)
 	check("GET", "/rituals-pdf/job/file/content", "", 401)

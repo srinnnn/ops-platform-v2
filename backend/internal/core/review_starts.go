@@ -258,7 +258,7 @@ func (a *App) approveReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any
 			if err != nil {
 				return nil, err
 			}
-			if err := validateChromeDispatch(row.Payload, ex, &in); err != nil {
+			if err := a.validateChromeDispatch(row.Payload, ex, &in); err != nil {
 				return nil, err
 			}
 		}

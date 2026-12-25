@@ -36,17 +36,17 @@ func checkRetiredDailyWorkspace(t *testing.T, a *App, s workspaceScope, row serv
 	update := replaceWorkspaceRequest{ExpectedRevision: row.Revision, Payload: json.RawMessage("{}"), Summary: json.RawMessage("{}")}
 	archiveTestRequest(t, a, "GET", base, bearer, nil, nil, 403)
 	archiveTestRequest(t, a, "GET", base+"?employee_id="+row.EmployeeID, bearer, nil, nil, 403)
-	archiveTestRequest(t, a, "POST", base, bearer, bytes.NewReader(mustJSON(create)), nil, 403)
+	checkHistoricalWorkspaceRequest(t, a, "POST", base, bearer, mustJSON(create), 403)
 	archiveTestRequest(t, a, "GET", item, bearer, nil, nil, 403)
-	archiveTestRequest(t, a, "PUT", item, bearer, bytes.NewReader(mustJSON(update)), nil, 403)
+	checkHistoricalWorkspaceRequest(t, a, "PUT", item, bearer, mustJSON(update), 403)
 	archiveTestRequest(t, a, "GET", item+"/files/source", bearer, nil, nil, 403)
 	archiveTestRequest(t, a, "GET", item+"/files/source/content", bearer, nil, nil, 403)
 	archiveTestRequest(t, a, "PUT", item+"/files/source", bearer, strings.NewReader("fixture"), map[string]string{
 		"Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=fixture.xlsx",
 		"X-File-Role": "original", "X-File-SHA256": textHash("fixture"), "X-File-Size": "7",
 	}, 403)
-	archiveTestRequest(t, a, "GET", item+"/report-rules", "", nil, nil, 401)
-	archiveTestRequest(t, a, "GET", item+"/report-rules", bearer, nil, nil, 403)
+	checkHistoricalWorkspaceRequest(t, a, "GET", item+"/report-rules", "", nil, 401)
+	checkHistoricalWorkspaceRequest(t, a, "GET", item+"/report-rules", bearer, nil, 403)
 	if stored, err := findWorkspace(a.DB, s, row.TaskID); err != nil || stored != row {
 		t.Fatal("denial changed a historical workspace", err)
 	}
@@ -120,6 +120,13 @@ func TestRetiredReportRulesMigration(t *testing.T) {
 	}
 }
 
+func checkMissingHistoricalRules(t *testing.T, a *App, base, archiveBearer, bearer string) {
+	t.Helper()
+	checkHistoricalWorkspaceRequest(t, a, "GET", base+"/missing/report-rules", archiveBearer, nil, 401)
+	checkHistoricalWorkspaceRequest(t, a, "GET", strings.Replace(base, bioreToolkitBrand, "another-brand", 1)+"/missing/report-rules", bearer, nil, 403)
+	checkHistoricalWorkspaceRequest(t, a, "GET", base+"/missing/report-rules", bearer, nil, 403)
+}
+
 func TestBioreReportRulesPostgres(t *testing.T) {
 	port, name := os.Getenv("BIORE_RULES_PG_TEST_PORT"), os.Getenv("BIORE_RULES_PG_TEST_DATABASE")
 	if port == "" && name == "" {
@@ -179,9 +186,7 @@ func TestBioreReportRulesPostgres(t *testing.T) {
 	if err := scope.authorize(db, user, "execute"); err == nil || err.Error() != "BRAND_NOT_ENABLED" {
 		t.Fatal("historical employee grant re-enabled retired application", err)
 	}
-	archiveTestRequest(t, one, "GET", base+"/missing/report-rules", archiveBearer, nil, nil, 401)
-	archiveTestRequest(t, one, "GET", strings.Replace(base, bioreToolkitBrand, "another-brand", 1)+"/missing/report-rules", bearer, nil, nil, 403)
-	archiveTestRequest(t, one, "GET", base+"/missing/report-rules", bearer, nil, nil, 403)
+	checkMissingHistoricalRules(t, one, base, archiveBearer, bearer)
 	before := seedHistoricalDailyWorkspace(t, db, scope, user, "before-first-version")
 	checkRetiredDailyWorkspace(t, one, scope, before, bearer)
 	check := seedHistoricalRulePin(t, db, before)

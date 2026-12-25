@@ -237,3 +237,31 @@ func TestRitualsMonitoringVerifiedArchiveAndDistinctOutcomes(t *testing.T) {
 		t.Fatal(result)
 	}
 }
+
+func TestRegisteredP4ReceiptChecksOriginalShopAndAccount(t *testing.T) {
+	f := newP4RegisteredFixtureAt(t, "rituals", "first-shop")
+	task := newID()
+	f.send(t, "POST", f.workspacePath(), "", f.workspace, f.source(task), 201)
+	f.prepareOriginal(t, task)
+	request := f.envelope(task)
+	f.reserveRituals(t, task, request)
+	dispatch := "/automation/my-review-executions"
+	exID := f.send(t, "POST", dispatch, f.login, "", request, 202)["execution_id"]
+	path := dispatch + "/" + task + "?brand_id=" + f.brand + "&application_id=" + f.app
+	if got := f.send(t, "GET", path, f.login, "", nil, 200); got["execution_id"] != exID {
+		t.Fatal("original receipt lost")
+	}
+	cfg := f.a.Config.withReviewSnapshot()
+	cfg.SharedWorkload.ReviewRegistrations[0].ShopID = "second-shop"
+	app, err := NewApp(cfg, f.a.DB, f.a.Vault, f.a.Identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := f
+	other.a = app
+	t.Run("shop", func(t *testing.T) { other.send(t, "GET", path, f.login, "", nil, 403) })
+	if err := f.a.DB.Model(&Execution{}).Where("id = ?", exID).Update("account_ref", digest([]string{f.brand, "second-shop"})).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Run("account", func(t *testing.T) { f.send(t, "GET", path, f.login, "", nil, 403) })
+}

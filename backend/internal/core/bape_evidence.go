@@ -40,7 +40,7 @@ func (policy privatePartPolicy) validOperation(op string) bool {
 func (a *App) privatePartScope(policy privatePartPolicy) (workspaceScope, error) {
 	key := taskWorkspaceScopeKey{"P4", policy.app, policy.brand}
 	grant, ok := a.taskWorkspaceGrants[key]
-	if !ok || (policy.app == bapeToolkitApp && !a.reviewScopeEnabled(key.brand, key.application)) {
+	if !ok || a.Config.SharedWorkload == nil || (policy.app == bapeToolkitApp && !a.reviewScopeEnabled(key.brand, key.application)) {
 		return workspaceScope{}, fail("PERMISSION_DENIED", 403)
 	}
 	return workspaceScope{a.Config.SharedWorkload.ServiceID, key.module, key.application, key.brand, grant.report}, nil
@@ -183,7 +183,7 @@ func (a *App) readPrivatePart(tx *gorm.DB, r *http.Request, p Principal, policy 
 	if err := scope.authorize(tx, p.EmployeeID, "view"); err != nil {
 		return nil, err
 	}
-	if err := evidenceOwner(tx, scope, task, p.EmployeeID, false); err != nil {
+	if err := a.authorizeTaskFile(tx, scope, task, p.EmployeeID, true); err != nil {
 		return nil, err
 	}
 	var part serviceTaskWorkspace

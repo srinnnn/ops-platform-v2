@@ -349,7 +349,7 @@ func NewApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider) (*A
 }
 
 func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bridge *haBridge) (*App, error) {
-	c = c.withDefaults()
+	c = c.withDefaults().withReviewSnapshot()
 	if e := c.validate(); e != nil {
 		return nil, e
 	}
@@ -510,8 +510,6 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 	if err := a.registerAntaImages(); err != nil {
 		return nil, err
 	}
-	a.registerSortCollections()
-	a.registerBAPEPriceWorkspace()
 	a.registerTaskWorkspaces()
 	a.registerAuditing()
 	a.registerReviewCollectionReads()

@@ -70,7 +70,7 @@ func reviewCollectionRow(t *testing.T, a *App, brand, task, owner string) servic
 	return row
 }
 
-func TestAFReviewCollectionSessionBoundariesAndUnavailable(t *testing.T) {
+func TestOwnerReviewCollectionSessionBoundariesAndUnavailable(t *testing.T) {
 	a := reviewCollectionFixture(t)
 	path := reviewCollectionPath(false, anfToolkitBrand, "")
 	mgRequest(t, a, "GET", path, "", "", nil, 401)
@@ -88,7 +88,7 @@ func TestAFReviewCollectionSessionBoundariesAndUnavailable(t *testing.T) {
 	mgRequest(t, a, "GET", path, "user", "", nil, 503)
 }
 
-func TestAFReviewCollectionWhitelistOwnershipAndScope(t *testing.T) {
+func TestOwnerReviewCollectionWhitelistOwnershipAndScope(t *testing.T) {
 	a := reviewCollectionFixture(t)
 	row := reviewCollectionRow(t, a, anfToolkitBrand, "own-task", "user")
 	reviewCollectionRow(t, a, anfToolkitBrand, "admin-task", "admin")
@@ -114,7 +114,7 @@ func TestAFReviewCollectionWhitelistOwnershipAndScope(t *testing.T) {
 	mgRequest(t, a, "GET", path, "user", "", nil, 404)
 }
 
-func TestAFReviewCollectionBindingIntegrityAndRevocation(t *testing.T) {
+func TestOwnerReviewCollectionBindingIntegrityAndRevocation(t *testing.T) {
 	for _, change := range []string{"no-binding", "revoked", "wrong-owner", "wrong-key", "wrong-employee-scope", "wrong-binding-brand", "wrong-execution"} {
 		t.Run(change, func(t *testing.T) {
 			a := reviewCollectionFixture(t)
@@ -144,7 +144,7 @@ func TestAFReviewCollectionBindingIntegrityAndRevocation(t *testing.T) {
 	}
 }
 
-func TestAFReviewCollectionExpiredHistoryStillRequiresCurrentPermission(t *testing.T) {
+func TestOwnerReviewCollectionExpiredHistoryStillRequiresCurrentPermission(t *testing.T) {
 	a := reviewCollectionFixture(t)
 	reviewCollectionRow(t, a, anfToolkitBrand, "past-task", "user")
 	past := now().Add(-time.Hour)
@@ -163,7 +163,7 @@ func TestAFReviewCollectionExpiredHistoryStillRequiresCurrentPermission(t *testi
 	mgRequest(t, a, "GET", reviewCollectionPath(true, anfToolkitBrand, "past-task"), "admin", "", nil, 403)
 }
 
-func TestAFReviewCollectionPaginationFiltersBeforeLimitAndBindsCursor(t *testing.T) {
+func TestOwnerReviewCollectionPaginationFiltersBeforeLimitAndBindsCursor(t *testing.T) {
 	a := reviewCollectionFixture(t)
 	reviewCollectionRow(t, a, anfToolkitBrand, "first", "user")
 	for i := range 130 {
@@ -197,7 +197,7 @@ func TestAFReviewCollectionPaginationFiltersBeforeLimitAndBindsCursor(t *testing
 	mgRequest(t, a, "GET", path+"&cursor="+url.QueryEscape(token), "user", "", nil, 409)
 }
 
-func TestAFReviewCollectionDraftHiddenFromEmployeeAndAdmin(t *testing.T) {
+func TestOwnerReviewCollectionDraftHiddenFromEmployeeAndAdmin(t *testing.T) {
 	a := reviewCollectionFixture(t)
 	frozen := reviewCollectionRow(t, a, anfToolkitBrand, "first-frozen", "user")
 	draft := reviewCollectionRow(t, a, anfToolkitBrand, "draft", "user")

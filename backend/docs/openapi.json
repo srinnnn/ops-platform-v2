@@ -17638,40 +17638,6 @@
         "x-receipt-configuration": "operation_receipts"
       }
     },
-    "/api/core/v1/p3-sort-collections/{brand}": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "brand",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
-          },
-          "401": {
-            "description": "No trusted identity"
-          },
-          "403": {
-            "description": "Permission denied"
-          },
-          "409": {
-            "description": "Revision/idempotency/lease conflict"
-          },
-          "422": {
-            "description": "Invalid input"
-          },
-          "503": {
-            "description": "Dependency unavailable or outcome unknown"
-          }
-        }
-      }
-    },
     "/api/core/v1/roles": {
       "get": {
         "responses": {

@@ -79,7 +79,7 @@ func (a *App) reviewCollectionScope(db *gorm.DB, p Principal, q reviewCollection
 		}
 		registered = registered || c.RapidoCollection != nil && *c.RapidoCollection == (ReviewPilotScope{q.brand, q.app})
 	}
-	if !ok || !registered {
+	if !ok || !registered || registeredPilotPair(q.brand, q.app) && a.registeredPilot(q.brand, q.app) == nil {
 		return empty, false, nil
 	}
 	service, _, err := a.sharedTrust()
@@ -114,12 +114,18 @@ func (a *App) reviewCollectionRows(db *gorm.DB, p Principal, q reviewCollectionQ
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
 		}
-		item := projectReviewCollection(row, scope, bound)
+		item := a.projectReviewCollection(row, scope, bound)
+		if registeredPilotPair(scope.brand, scope.app) && item.SourceState != "AVAILABLE" {
+			continue
+		}
 		var ex Execution
 		if item.BindingState == "BOUND" && binding.ExecutionID != "" {
 			err := db.Take(&ex, "id = ?", binding.ExecutionID).Error
 			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, "", fail("DEPENDENCY_UNAVAILABLE", 503)
+			}
+			if err == nil && scope.requiresShop() && !a.registeredExecutionAccount(ex) {
+				continue
 			}
 			if err != nil || !binding.matchesExecution(ex) {
 				item.BindingState = "CONFLICT"

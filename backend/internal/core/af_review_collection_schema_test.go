@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func TestAFReviewCollectionAcceptsP4ProducerFixtures(t *testing.T) {
+func TestOwnerReviewCollectionAcceptsP4ProducerFixtures(t *testing.T) {
 	for _, name := range []string{"public_collection_v1.json", "public_collection_details_v1.json"} {
 		encoded, err := os.ReadFile("testdata/" + name)
 		if err != nil {
@@ -52,7 +52,7 @@ func collectionSchemaValue(t *testing.T, text string) map[string]any {
 	return value
 }
 
-func TestAFReviewCollectionFactsRetainUnknownAndStripPrivateData(t *testing.T) {
+func TestOwnerReviewCollectionFactsRetainUnknownAndStripPrivateData(t *testing.T) {
 	value := collectionSchemaValue(t, collectionSchemaFixture)
 	value["browser_url"] = "synthetic-private-url"
 	value["products"].(map[string]any)["credentials"] = "synthetic-secret"
@@ -75,7 +75,7 @@ func TestAFReviewCollectionFactsRetainUnknownAndStripPrivateData(t *testing.T) {
 	}
 }
 
-func TestAFReviewCollectionDetailsFailedPreservesUnknownAndRejectsContradictions(t *testing.T) {
+func TestOwnerReviewCollectionDetailsFailedPreservesUnknownAndRejectsContradictions(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		failed   any
@@ -123,7 +123,7 @@ func TestAFReviewCollectionDetailsFailedPreservesUnknownAndRejectsContradictions
 	}
 }
 
-func TestAFReviewCollectionFactsRejectUnversionedOrMalformedFacts(t *testing.T) {
+func TestOwnerReviewCollectionFactsRejectUnversionedOrMalformedFacts(t *testing.T) {
 	for _, change := range []func(map[string]any){
 		func(v map[string]any) { v["schema_version"] = json.Number("2") },
 		func(v map[string]any) { delete(v, "finished_at") },
@@ -145,7 +145,7 @@ func TestAFReviewCollectionFactsRejectUnversionedOrMalformedFacts(t *testing.T) 
 	}
 }
 
-func TestAFReviewCollectionDateStateFiltersBeforePaginationAndBindCursor(t *testing.T) {
+func TestOwnerReviewCollectionDateStateFiltersBeforePaginationAndBindCursor(t *testing.T) {
 	a := reviewCollectionFixture(t)
 	for _, task := range []string{"first", "second", "outside", "unknown-date"} {
 		row := reviewCollectionRow(t, a, anfToolkitBrand, task, "user")

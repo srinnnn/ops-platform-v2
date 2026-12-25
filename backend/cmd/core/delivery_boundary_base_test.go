@@ -4,7 +4,7 @@ package main
 
 import "testing"
 
-func TestBaseDeliveryBAPETLSNeverStarts(t *testing.T) {
+func TestBaseDeliveryStoreTLSNeverStarts(t *testing.T) {
 	t.Setenv("OPS_BAPE_SHOPS_TLS_DIR", "")
 	closeFn, err := serveBAPEShopsTLS(nil, nil, &beeReleaseStartup{}, nil)
 	if err != nil || closeFn == nil {

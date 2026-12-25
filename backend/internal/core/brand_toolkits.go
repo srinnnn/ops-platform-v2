@@ -25,19 +25,15 @@ func (a *App) denyRetiredToolkit(tx *gorm.DB, r *http.Request, p Principal) (any
 	if p.Kind != "employee" {
 		return nil, denied
 	}
-	module := "P4"
 	switch {
 	case application == "" && brand == bioreToolkitBrand:
 		application = bioreToolkitApp
-	case application == bapePriceApp && brand == bapeToolkitBrand && a.shanghaiSIT(),
-		application == sortCollectApp && brand == anfToolkitBrand && a.shanghaiSIT():
-		module = "P3"
 	case application == bapeToolkitApp && brand == bapeToolkitBrand,
 		application == anfHcoToolkitApp && (brand == anfToolkitBrand || brand == hcoToolkitBrand):
 	default:
 		return nil, denied
 	}
-	if err := authorize(tx, p, brand, module, application, "view"); err != nil {
+	if err := authorize(tx, p, brand, "P4", application, "view"); err != nil {
 		return nil, err
 	}
 	return nil, denied

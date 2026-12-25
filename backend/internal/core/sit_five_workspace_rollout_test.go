@@ -85,7 +85,7 @@ func TestRetiredDailyWorkspacesRejectHistoricalCredentials(t *testing.T) {
 	}
 	// A valid credential for a current workspace cannot read retired rules.
 	path := "/service-task-workspaces/P4/" + bioreToolkitApp + "/" + bioreToolkitBrand + "/tasks/legacy-daily/report-rules"
-	archiveTestRequest(t, app, "GET", path, current, nil, nil, 403)
+	checkHistoricalWorkspaceRequest(t, app, "GET", path, current, nil, 403)
 	for _, s := range cfg.SharedWorkload.WorkspaceScopes {
 		t.Run(s.VerifierRef, func(t *testing.T) {
 			scope := workspaceScope{cfg.SharedWorkload.ServiceID, s.ModuleID, s.ApplicationID, s.BrandID, s.Report}

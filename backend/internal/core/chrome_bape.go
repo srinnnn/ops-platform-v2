@@ -116,13 +116,13 @@ func guardBapeConfirmation(previous, next workspaceJSON) error {
 	return nil
 }
 
-func validateChromeDispatch(payload workspaceJSON, ex Execution, in *reviewStart) error {
+func (a *App) validateChromeDispatch(payload workspaceJSON, ex Execution, in *reviewStart) error {
 	if in != nil && (!in.validChromeScope() || in.BrandID != ex.BrandID || in.ApplicationID != mapString(ex.Envelope, "application_id") ||
 		in.TaskID != mapString(ex.Envelope, "task_id") || in.ExecutionID != ex.ID) {
 		return fail("PERMISSION_DENIED", 403)
 	}
 	if couponScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
-		return validateCouponDispatch(payload, ex, in)
+		return a.validateCouponDispatch(payload, ex, in)
 	}
 	if !bapeScope(ex.BrandID, mapString(ex.Envelope, "application_id")) {
 		return fail("PERMISSION_DENIED", 403)
@@ -133,8 +133,8 @@ func validateChromeDispatch(payload workspaceJSON, ex Execution, in *reviewStart
 	}
 	t := doc.Task
 	issued, err := time.Parse(time.RFC3339Nano, t.IssuedAt)
-	shop, tool := registeredPilotShop(ex.BrandID, bapeToolkitApp)
-	if !t.ExportConfirmed || !ritualsTaskID.MatchString(t.TaskID) || t.Operation != "price_review" || t.Brand != "BAPE" || t.Tool != tool || t.ShopID != shop || shop != "22" ||
+	entry := a.registeredPilot(ex.BrandID, bapeToolkitApp)
+	if !t.ExportConfirmed || !ritualsTaskID.MatchString(t.TaskID) || t.Operation != "price_review" || t.Brand != "BAPE" || !entry.matches(t.ShopID, t.Tool, t.Operation) || ex.AccountRef != digest([]string{ex.BrandID, entry.ShopID}) ||
 		t.BrandID != ex.BrandID || t.ApplicationID != bapeToolkitApp || t.EmployeeID != ex.EmployeeID || t.Version != reviewCollectionVersion ||
 		t.TaskID != mapString(ex.Envelope, "task_id") || !t.Submission.Attempted || t.Submission.Key != t.TaskID ||
 		t.ExecutionID != "" && t.ExecutionID != ex.ID || err != nil || issued.After(now()) || t.IssuedAt != mapString(ex.Envelope, "issued_at") {
@@ -193,19 +193,19 @@ func (a *App) verifyChromeStop(tx *gorm.DB, ex Execution, proof reviewClosurePro
 		return err
 	}
 	if in.ChromeRapidoCoupon {
-		return verifyCouponStopWorkspace(tx, ex, proof, in, scope, row)
+		return a.verifyCouponStopWorkspace(tx, ex, proof, in, scope, row)
 	}
-	return verifyBapeStopWorkspace(tx, ex, proof, in, scope, row)
+	return a.verifyBapeStopWorkspace(tx, ex, proof, in, scope, row)
 }
 
 // The same proof checks apply on both active release and authorized history reads.
 // Only the former requires an active browser registration and a live lease.
-func verifyBapeStopWorkspace(tx *gorm.DB, ex Execution, proof reviewClosureProof, in reviewStart, scope workspaceScope, row serviceTaskWorkspace) error {
+func (a *App) verifyBapeStopWorkspace(tx *gorm.DB, ex Execution, proof reviewClosureProof, in reviewStart, scope workspaceScope, row serviceTaskWorkspace) error {
 	task := mapString(ex.Envelope, "task_id")
 	var doc bapeChromeDocument
 	var summary reviewCollectionPublic
 	mismatch := fail("REVIEW_CLOSURE_RESULT_MISMATCH", 409)
-	if row.EmployeeID != ex.EmployeeID || validateChromeDispatch(row.Payload, ex, &in) != nil ||
+	if row.EmployeeID != ex.EmployeeID || a.validateChromeDispatch(row.Payload, ex, &in) != nil ||
 		json.Unmarshal([]byte(row.Payload), &doc) != nil || json.Unmarshal([]byte(row.Summary), &summary) != nil {
 		return mismatch
 	}

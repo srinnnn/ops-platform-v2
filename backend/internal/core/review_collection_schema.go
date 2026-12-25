@@ -95,7 +95,7 @@ type reviewCollectionItem struct {
 	TraceState          string `json:"trace_state"`
 }
 
-func projectReviewCollection(row serviceTaskWorkspace, scope workspaceScope, binding *serviceTaskBinding) reviewCollectionItem {
+func (a *App) projectReviewCollection(row serviceTaskWorkspace, scope workspaceScope, binding *serviceTaskBinding) reviewCollectionItem {
 	out := reviewCollectionItem{TaskID: row.TaskID, EmployeeID: row.EmployeeID, BrandID: scope.brand, ApplicationID: scope.app, Revision: row.Revision, SourceState: "UNKNOWN", BindingState: "NOT_BOUND", State: "UNKNOWN", Outcome: "UNKNOWN", TraceState: "NOT_CONNECTED"}
 	if binding != nil {
 		out.BindingState = "BOUND"
@@ -112,36 +112,37 @@ func projectReviewCollection(row serviceTaskWorkspace, scope workspaceScope, bin
 		return out
 	}
 	id := data.Identity
+	if registeredPilotPair(scope.brand, scope.app) {
+		entry := a.registeredPilot(scope.brand, scope.app)
+		if !exactPilotKeys([]byte(row.Summary), "identity") || !entry.matches(id.ShopID, id.Tool, id.Operation) || scope.service != a.Config.SharedWorkload.ServiceID || scope.module != "P4" || scope.report != "" {
+			return out
+		}
+	} else {
+		// Legacy collection-only monitoring does not enroll a pilot for dispatch.
+		expectedTool := "rapido"
+		if scope.app == bapeToolkitApp {
+			expectedTool = "bape"
+		}
+		if scope.app == columbiaSITApplication {
+			expectedTool = "columbia"
+		}
+		if id.Tool != expectedTool || scope.app == ritualsPriceAuditApp {
+			return out
+		}
+	}
 	if data.ChromeCoupon {
-		shop, _ := registeredPilotShop(scope.brand, scope.app)
-		if !couponScope(scope.brand, scope.app) || id.Operation != "coupon" || id.ShopID != shop || !ritualsTaskID.MatchString(id.TaskID) {
+		if !couponScope(scope.brand, scope.app) || id.Operation != "coupon" || !ritualsTaskID.MatchString(id.TaskID) {
 			return out
 		}
 		out.chromeCoupon = true
 	}
-	expectedTool := "rapido"
-	if scope.app == bapeToolkitApp {
-		if data.ExportConfirmed {
-			shop, _ := registeredPilotShop(scope.brand, scope.app)
-			if shop == "" || shop != id.ShopID || id.Operation != "price_review" || !ritualsTaskID.MatchString(id.TaskID) {
-				return out
-			}
-			out.chromeBape = true
-		}
-
-		expectedTool = "bape"
-	}
-	if scope.app == "p4-columbia-review" {
-		expectedTool = "columbia"
-	}
-	if scope.app == ritualsPriceAuditApp {
-		shop, tool := registeredPilotShop(scope.brand, scope.app)
-		if shop == "" || !ritualsTaskID.MatchString(id.TaskID) || id.ShopID != shop || id.Operation != "price" {
+	if data.ExportConfirmed {
+		if !bapeScope(scope.brand, scope.app) || id.Operation != "price_review" || !ritualsTaskID.MatchString(id.TaskID) {
 			return out
 		}
-		expectedTool = tool
+		out.chromeBape = true
 	}
-	if id.Tool != expectedTool {
+	if scope.app == ritualsPriceAuditApp && (!ritualsTaskID.MatchString(id.TaskID) || id.Operation != "price") {
 		return out
 	}
 	if id.TaskID != row.TaskID || id.EmployeeID != row.EmployeeID || id.BrandID != scope.brand || id.ApplicationID != scope.app || !validID(id.ShopID) || !validID(id.Tool) || !validID(id.Operation) {

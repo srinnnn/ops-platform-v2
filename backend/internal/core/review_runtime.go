@@ -23,6 +23,9 @@ func (a *App) reviewScopeEnabled(brand, app string) bool {
 	if app == ritualsPriceAuditApp {
 		return a.registeredPilotScope(brand, app)
 	}
+	if a.needsPilotRegistration(brand, app) {
+		return a.registeredPilot(brand, app) != nil
+	}
 	if app == "p4-biore-review" {
 		return true
 	}
@@ -80,7 +83,7 @@ func (a *App) reviewExecutionAuthorized(tx *gorm.DB, ex Execution) error {
 		}
 		return nil
 	}
-	if !a.reviewScopeEnabled(ex.BrandID, app) {
+	if !a.reviewScopeEnabled(ex.BrandID, app) || a.needsPilotRegistration(ex.BrandID, app) && !a.registeredExecutionAccount(ex) {
 		return fail("PERMISSION_DENIED", 403)
 	}
 	row, err := a.activeReviewBinding(tx, SharedTaskScope{ModuleID: "P4", BrandID: ex.BrandID, ApplicationID: app, TaskID: mapString(ex.Envelope, "task_id")})
@@ -90,7 +93,7 @@ func (a *App) reviewExecutionAuthorized(tx *gorm.DB, ex Execution) error {
 	if row.ExecutionID != ex.ID || !row.matchesExecution(ex) {
 		return fail("PERMISSION_DENIED", 403)
 	}
-	return nil
+	return a.checkRegisteredTask(tx, row.SharedTaskScope, ex.EmployeeID)
 }
 
 func (a *App) submitMyReview(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
@@ -209,7 +212,10 @@ func (a *App) myReviewReceipt(tx *gorm.DB, r *http.Request, p Principal) (any, e
 	if chromeCapability(brand, app) != "" && a.registeredPilotScope(brand, app) {
 		row, ok := a.registeredPilotWorkspace(tx, brand, app, task, p.EmployeeID)
 		var summary reviewCollectionPublic
-		if ok && json.Unmarshal([]byte(row.Summary), &summary) == nil && (summary.ExportConfirmed || summary.ChromeCoupon) {
+		if !ok || json.Unmarshal([]byte(row.Summary), &summary) != nil {
+			return nil, fail("PERMISSION_DENIED", 403)
+		}
+		if summary.ExportConfirmed || summary.ChromeCoupon {
 			return a.scopedReviewReceipt(tx, p, brand, app, task)
 		}
 	}
@@ -230,8 +236,11 @@ func (a *App) myReviewReceipt(tx *gorm.DB, r *http.Request, p Principal) (any, e
 	if err := tx.First(&ex, "id = ?", row.ExecutionID).Error; err != nil {
 		return nil, err
 	}
-	if !row.matchesExecution(ex) {
+	if !row.matchesExecution(ex) || a.needsPilotRegistration(brand, app) && !a.registeredExecutionAccount(ex) {
 		return nil, fail("PERMISSION_DENIED", 403)
+	}
+	if err := a.checkRegisteredTask(tx, row.SharedTaskScope, p.EmployeeID); err != nil {
+		return nil, err
 	}
 	return armReceipt(ex), nil
 }

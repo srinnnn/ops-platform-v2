@@ -25,10 +25,6 @@ func (a *App) businessCallbackPermissions(q url.Values) bool {
 		return false
 	}
 	s := taskWorkspaceScopeKey{q.Get("module_id"), q.Get("application_id"), q.Get("brand_id")}
-	if s.module == "P3" {
-		return (s.application == sortCollectApp && (s.brand == anfToolkitBrand || s.brand == hcoToolkitBrand)) ||
-			(s.application == "p3-bape-price-adjustment" && s.brand == bapeToolkitBrand)
-	}
 	_, enabled := a.taskWorkspaceGrants[s]
 	return enabled && additionalCallbackWorkspace(s)
 }
@@ -45,19 +41,5 @@ func (a *App) registerSITBusinessCallbacks(m *http.ServeMux) {
 		if scope.application == ritualsPriceAuditApp {
 			m.Handle("GET /api/core/v1/rituals-pdf/{task_id}/{file_id}/content", a)
 		}
-	}
-	// Only the Functions server starts or reads these captures. The collector uses
-	// the existing employee-facing Core route for its raw evidence submission.
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
-		item := "/api/core/v1/p3-sort-collections/" + brand + "/{ticket}"
-		if brand == anfToolkitBrand {
-			m.Handle("PUT "+item+"/execution", a)
-			m.Handle("GET "+item+"/execution", a)
-		}
-		m.Handle("PUT "+item+"/request", a)
-		m.Handle("GET "+item, a)
-		m.Handle("POST "+item+"/image-reviews", a)
-		m.Handle("GET "+item+"/image-reviews/{record}", a)
-		m.Handle("PUT "+item+"/image-reviews/{record}", a)
 	}
 }

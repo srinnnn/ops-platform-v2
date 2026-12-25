@@ -235,3 +235,34 @@ func TestBAPEShopsFunctionsTLS(t *testing.T) {
 		t.Fatal("Functions did not independently reject revoked grant")
 	}
 }
+
+func TestRetiredEmployeeWorkspacesDoNotProxyNewJobs(t *testing.T) {
+	a := testApp(t)
+	private := a.registerBAPEShops(http.DefaultClient, "https://fixture.invalid")
+	for _, route := range []string{
+		"POST /price-verifications", "POST /price-verifications/inspection",
+		"GET /price-workspaces/shop/application", "GET /price-workspaces/shop/status",
+		"GET /price-workspaces/shop/batches", "GET /price-workspaces/shop/batches/job", "PUT /price-workspaces/shop/batches/job",
+	} {
+		checkUnregisteredEmployeeOperation(t, a, private, route)
+	}
+	for _, group := range []string{"/price-workspaces/shop", "/verification-workspaces/shop"} {
+		for _, suffix := range []string{"POST /files", "GET /files/id", "PUT /files/id", "GET /files/id/content",
+			"POST /files/id/inspection", "POST /verifications", "GET /pending", "PUT /pending"} {
+			method, path, _ := strings.Cut(suffix, " ")
+			checkUnregisteredEmployeeOperation(t, a, private, method+" "+group+path)
+		}
+	}
+}
+
+func checkUnregisteredEmployeeOperation(t *testing.T, a *App, private http.Handler, route string) {
+	t.Helper()
+	method, path, _ := strings.Cut(route, " ")
+	for i, handler := range []http.Handler{a.Mux, private} {
+		r := httptest.NewRequest(method, "/api/core/v1/bape"+path, nil)
+		_, pattern := handler.(*http.ServeMux).Handler(r)
+		if pattern != "" {
+			t.Fatalf("listener %d still registers %s", i, pattern)
+		}
+	}
+}

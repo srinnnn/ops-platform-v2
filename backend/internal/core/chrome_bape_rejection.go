@@ -139,8 +139,9 @@ func validBapeRejectionTransition(previous, next workspaceJSON, b, n bapeChromeT
 func (a *App) verifiedBapeRejection(tx *gorm.DB, ex Execution, scope workspaceScope) (string, error) {
 	mismatch := fail("REVIEW_CLOSURE_RESULT_MISMATCH", 409)
 	task := mapString(ex.Envelope, "task_id")
-	if ex.State != "FAILED" || ex.ErrorCode != bapeExportRejected || ex.ClosureState != "RECEIVED" || ex.RecoveryRef != "" ||
-		ex.ResultRef != "" || ex.Kind != "EMPLOYEE_AGENT" || ex.SourceApplication != "ops-p4-review" || ex.AccountRef != digest([]string{ex.BrandID, "22"}) {
+	shop, _ := a.registeredPilotShop(ex.BrandID, bapeToolkitApp)
+	if shop == "" || ex.State != "FAILED" || ex.ErrorCode != bapeExportRejected || ex.ClosureState != "RECEIVED" || ex.RecoveryRef != "" ||
+		ex.ResultRef != "" || ex.Kind != "EMPLOYEE_AGENT" || ex.SourceApplication != "ops-p4-review" || ex.AccountRef != digest([]string{ex.BrandID, shop}) {
 		return "", mismatch
 	}
 	row, ok := a.registeredPilotWorkspace(tx, ex.BrandID, bapeToolkitApp, task, ex.EmployeeID)
@@ -164,7 +165,7 @@ func (a *App) verifiedBapeRejection(tx *gorm.DB, ex Execution, scope workspaceSc
 	if json.Unmarshal([]byte(saved.Response), &proof) != nil || !proof.valid() || !proof.matches(ex, res) || saved.RequestHash != digest(proof) || proof.Failure != ex.ErrorCode {
 		return "", mismatch
 	}
-	if err := verifyBapeStopWorkspace(tx, ex, proof, in, scope, row); err != nil {
+	if err := a.verifyBapeStopWorkspace(tx, ex, proof, in, scope, row); err != nil {
 		return "", err
 	}
 	var doc struct {

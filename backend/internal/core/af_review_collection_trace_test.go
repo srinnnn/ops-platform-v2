@@ -74,7 +74,7 @@ func reviewTraceAssert(t *testing.T, trace map[string]any, kind, state string, c
 	return items
 }
 
-func TestAFReviewCollectionTraceOnlyAdminDetailAndExactOnlineLinks(t *testing.T) {
+func TestOwnerReviewCollectionTraceOnlyAdminDetailAndExactOnlineLinks(t *testing.T) {
 	a, scope, row, eid := reviewTraceFixture(t)
 	reviewTraceAssert(t, afReviewCollectionTrace(a.DB, scope, row), "operation_receipts", "NOT_CONNECTED", 0, false)
 	for n, state := range []string{receiptPending, receiptUnknown, receiptNotApplied} {
@@ -117,7 +117,7 @@ func TestAFReviewCollectionTraceOnlyAdminDetailAndExactOnlineLinks(t *testing.T)
 	}
 }
 
-func TestAFReviewCollectionTraceCommittedReferencesAndTaskFiles(t *testing.T) {
+func TestOwnerReviewCollectionTraceCommittedReferencesAndTaskFiles(t *testing.T) {
 	a, scope, row, eid := reviewTraceFixture(t)
 	receipt := reviewTraceReceipt(t, a, row.EmployeeID, eid, "execution.display-name.update", receiptCommitted, 1)
 	rev := int64(2)
@@ -149,7 +149,7 @@ func TestAFReviewCollectionTraceCommittedReferencesAndTaskFiles(t *testing.T) {
 	reviewTraceAssert(t, afReviewCollectionTrace(a.DB, scope, row), "operation_receipts", "AVAILABLE", 1, false)
 }
 
-func TestAFReviewCollectionTraceReadsRealProtectedNameWriteWithoutReceiptBody(t *testing.T) {
+func TestOwnerReviewCollectionTraceReadsRealProtectedNameWriteWithoutReceiptBody(t *testing.T) {
 	a, scope, row, eid := reviewTraceFixture(t)
 	if err := MigrateExecutionDisplayNames(a.DB); err != nil {
 		t.Fatal(err)
@@ -173,7 +173,7 @@ func TestAFReviewCollectionTraceReadsRealProtectedNameWriteWithoutReceiptBody(t 
 	}
 }
 
-func TestAFReviewCollectionTraceNotificationAndReplayScopeIntegrity(t *testing.T) {
+func TestOwnerReviewCollectionTraceNotificationAndReplayScopeIntegrity(t *testing.T) {
 	a, scope, row, eid := reviewTraceFixture(t)
 	if err := MigrateTaskNotifications(a.DB); err != nil {
 		t.Fatal(err)
@@ -197,7 +197,7 @@ func TestAFReviewCollectionTraceNotificationAndReplayScopeIntegrity(t *testing.T
 	reviewTraceAssert(t, afReviewCollectionTrace(a.DB, scope, row), "operation_receipts", "NOT_CONNECTED", 0, false)
 }
 
-func TestAFReviewCollectionTraceArchiveAndMalformedSourcesStayHonest(t *testing.T) {
+func TestOwnerReviewCollectionTraceArchiveAndMalformedSourcesStayHonest(t *testing.T) {
 	for _, damage := range []string{"archive-only", "bad-operation-id", "bad-state", "bad-ack", "bad-audit-status", "conflicting-task", "malformed-audit-json", "missing-receipt-table"} {
 		t.Run(damage, func(t *testing.T) {
 			a, scope, row, eid := reviewTraceFixture(t)
@@ -238,7 +238,7 @@ func TestAFReviewCollectionTraceArchiveAndMalformedSourcesStayHonest(t *testing.
 	}
 }
 
-func TestAFReviewCollectionTraceBoundedStableAndPersistent(t *testing.T) {
+func TestOwnerReviewCollectionTraceBoundedStableAndPersistent(t *testing.T) {
 	a, scope, row, eid := reviewTraceFixture(t)
 	for n := 3; n <= 24; n++ {
 		reviewTraceReceipt(t, a, row.EmployeeID, eid, "execution.display-name.update", receiptPending, n)
@@ -272,7 +272,7 @@ func TestAFReviewCollectionTraceBoundedStableAndPersistent(t *testing.T) {
 	reviewTraceAssert(t, afReviewCollectionTrace(second, scope, row), "operation_receipts", "UNAVAILABLE", 0, false)
 }
 
-func TestAFReviewCollectionTraceAuditScopeAndEmployeeName(t *testing.T) {
+func TestOwnerReviewCollectionTraceAuditScopeAndEmployeeName(t *testing.T) {
 	a, scope, row, eid := reviewTraceFixture(t)
 	event := reviewTraceAudit(t, a, scope, row.TaskID, eid, row.EmployeeID, "ops-core", 1)
 	// Existing automation writers omit application_id; the trusted execution
@@ -302,7 +302,7 @@ func TestAFReviewCollectionTraceAuditScopeAndEmployeeName(t *testing.T) {
 	}
 }
 
-func TestAFReviewCollectionTraceFileAuditUsesCurrentWriter(t *testing.T) {
+func TestOwnerReviewCollectionTraceFileAuditUsesCurrentWriter(t *testing.T) {
 	for _, mismatch := range []string{"none", "task", "owner", "brand", "module", "application", "unrelated-file", "audit-application"} {
 		t.Run(mismatch, func(t *testing.T) {
 			a, scope, row, _ := reviewTraceFixture(t)
@@ -349,7 +349,7 @@ func TestAFReviewCollectionTraceFileAuditUsesCurrentWriter(t *testing.T) {
 	}
 }
 
-func TestAFReviewCollectionTraceCompletedWriterShapes(t *testing.T) {
+func TestOwnerReviewCollectionTraceCompletedWriterShapes(t *testing.T) {
 	for _, mismatch := range []string{"none", "owner", "brand", "application", "execution", "task"} {
 		t.Run(mismatch, func(t *testing.T) {
 			a, scope, row, eid := reviewTraceFixture(t)
@@ -393,7 +393,7 @@ func TestAFReviewCollectionTraceCompletedWriterShapes(t *testing.T) {
 	}
 }
 
-func TestAFReviewCollectionTraceDownloadUsesExactFileScope(t *testing.T) {
+func TestOwnerReviewCollectionTraceDownloadUsesExactFileScope(t *testing.T) {
 	for _, writer := range []string{"ordinary", "service"} {
 		for _, mismatch := range []string{"none", "task", "owner", "brand", "module", "application", "unrelated-file"} {
 			t.Run(writer+"/"+mismatch, func(t *testing.T) {

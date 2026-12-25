@@ -31,7 +31,9 @@ func testPortableReviewSession(t *testing.T, appID string, hco bool) {
 	if hco {
 		brand = hcoToolkitBrand
 	} else if appID == bapeToolkitApp {
-		brand = bapeToolkitBrand
+		// This suite exercises generic closure-only sessions and arbitrary
+		// account locks. Registered shop sessions have a fixed account.
+		brand = "fixture-session-project"
 	}
 	if err := seed.DB.Create(&Brand{ID: brand, Name: "Synthetic review brand", Status: "ACTIVE", Epoch: 1, Revision: 1}).Error; err != nil {
 		t.Fatal(err)

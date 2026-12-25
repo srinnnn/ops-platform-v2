@@ -3,6 +3,7 @@ package core
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -173,7 +174,61 @@ func (row FileRecord) privateTaskFile() bool {
 	return row.privateRapidoFile() || strings.HasPrefix(row.LineageID, bapeOriginalLineage) || strings.HasPrefix(row.LineageID, bapeResultLineage)
 }
 
-func visibleFile(tx *gorm.DB, p Principal, fid, bid, action string) (FileRecord, error) {
+// Before device enrollment, standalone evidence and PDF parts used a parent
+// containing only ownership keys. Never treat a prior dispatch as such a parent.
+func (a *App) independentPartParent(s workspaceScope, row serviceTaskWorkspace) bool {
+	if basePlatformDelivery || a.Config.PortableReviewSessions || s.module != "P4" || s.report != "" ||
+		!bapeScope(s.brand, s.app) && (s.brand != ritualsPriceAuditBrand || s.app != ritualsPriceAuditApp) {
+		return false
+	}
+	grant := a.taskWorkspaceGrants[taskWorkspaceScopeKey{s.module, s.app, s.brand}]
+	_, configured := a.Config.SharedWorkload.reviewWorkspace(ReviewPilotScope{s.brand, s.app})
+	if !configured || grant.verifier == "" || grant.registration != nil || grant.report != "" ||
+		row.EmployeeScope != s.key("employee", row.EmployeeID) ||
+		row.OwnerKey != s.key("request", row.EmployeeID, row.IdempotencyKey) {
+		return false
+	}
+	for _, document := range []workspaceJSON{row.Summary, row.Payload} {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal([]byte(document), &fields) != nil || fields == nil || len(fields) != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// A download authorization or immutable upload receipt is not a current task
+// grant. Verify the original owner and the live binding even on a replay.
+func (a *App) authorizeTaskFile(tx *gorm.DB, s workspaceScope, task, owner string, part bool) error {
+	missing := fail("RESOURCE_NOT_FOUND", 404)
+	c := a.Config.SharedWorkload
+	if c == nil || c.ServiceID != s.service || !validID(task) || !validID(owner) {
+		return missing
+	}
+	row, err := findWorkspace(tx, s, task)
+	if err != nil {
+		if isAuthorizationDenial(err) {
+			return missing
+		}
+		return err
+	}
+	if row.TaskID != task || row.EmployeeID != owner {
+		return missing
+	}
+	binding, err := a.activeReviewBinding(tx, SharedTaskScope{ModuleID: s.module, ApplicationID: s.app, BrandID: s.brand, TaskID: task, Report: s.report})
+	if err != nil && !isAuthorizationDenial(err) {
+		return err
+	}
+	if err != nil || binding.ServiceID != s.service || binding.EmployeeID != owner || binding.Revision < 1 {
+		return missing
+	}
+	if !a.workspaceMatchesShop(s, row, owner) && !(part && binding.ExecutionID == "" && a.independentPartParent(s, row)) {
+		return missing
+	}
+	return nil
+}
+
+func (a *App) visibleFile(tx *gorm.DB, p Principal, fid, bid, action string) (FileRecord, error) {
 	var row FileRecord
 	if e := tx.First(&row, "id = ?", fid).Error; e != nil {
 		if errors.Is(e, gorm.ErrRecordNotFound) {
@@ -195,7 +250,20 @@ func visibleFile(tx *gorm.DB, p Principal, fid, bid, action string) (FileRecord,
 			return row, err
 		}
 	}
-	return row, authorize(tx, p, bid, row.ModuleID, row.ApplicationID, action)
+	if err := authorize(tx, p, bid, row.ModuleID, row.ApplicationID, action); err != nil {
+		return row, err
+	}
+	s := workspaceScope{module: row.ModuleID, app: row.ApplicationID, brand: row.BrandID}
+	if row.TaskID != "" && s.requiresShop() {
+		if a.Config.SharedWorkload == nil {
+			return row, fail("RESOURCE_NOT_FOUND", 404)
+		}
+		s.service = a.Config.SharedWorkload.ServiceID
+		if err := a.authorizeTaskFile(tx, s, row.TaskID, row.CreatedBy, false); err != nil {
+			return row, err
+		}
+	}
+	return row, nil
 }
 
 type fileRegistration struct {
@@ -230,7 +298,7 @@ func (a *App) registerFiles() {
 		if !validID(b.BrandID) || !checkModule(b.ModuleID) || !validID(b.ApplicationID) || !validID(b.StorageRef) || b.Size < 0 || (b.TaskID != nil && !validID(*b.TaskID)) {
 			return nil, fail("VALIDATION_ERROR", 422)
 		}
-		row, e := visibleFile(tx, p, b.StorageRef, b.BrandID, "file.metadata.create")
+		row, e := a.visibleFile(tx, p, b.StorageRef, b.BrandID, "file.metadata.create")
 		if e != nil {
 			return nil, e
 		}
@@ -247,7 +315,7 @@ func (a *App) registerFiles() {
 		return Result{Status: 201, Body: fileMetadata(row)}, nil
 	})
 	a.Auth("GET /api/core/v1/files/{file_id}/metadata", func(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
-		row, e := visibleFile(tx, p, r.PathValue("file_id"), r.URL.Query().Get("brand_id"), "file.metadata.read")
+		row, e := a.visibleFile(tx, p, r.PathValue("file_id"), r.URL.Query().Get("brand_id"), "file.metadata.read")
 		if e != nil {
 			return nil, e
 		}
@@ -255,7 +323,7 @@ func (a *App) registerFiles() {
 	})
 	a.Auth("POST /api/core/v1/files/{file_id}/access-authorizations", a.authorizeFileDownload)
 	a.Auth("GET /api/core/v1/files/{file_id}/content", func(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
-		row, e := visibleFile(tx, p, r.PathValue("file_id"), r.URL.Query().Get("brand_id"), "file.download")
+		row, e := a.visibleFile(tx, p, r.PathValue("file_id"), r.URL.Query().Get("brand_id"), "file.download")
 		if e != nil {
 			return nil, e
 		}

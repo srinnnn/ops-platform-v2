@@ -102,7 +102,7 @@ func (a *App) reviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any, er
 	}
 	shop := releasedReviewShop(in.Brand)
 	if app == bapeToolkitApp {
-		shop, _ = registeredPilotShop(in.Brand, app)
+		shop, _ = a.registeredPilotShop(in.Brand, app)
 	}
 	var binding serviceTaskBinding
 	service := a.Config.SharedWorkload.ServiceID

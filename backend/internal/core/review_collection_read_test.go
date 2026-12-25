@@ -103,6 +103,7 @@ func TestReviewCollectionThreeScopesPaginationAndSummary(t *testing.T) {
 	}
 }
 func TestReviewCollectionRejectsFalseFacts(t *testing.T) {
+	a := testApp(t)
 	s := workspaceScope{service: "fixture", module: "P4", app: "p4-bape-price-verification", brand: "brand"}
 	row := serviceTaskWorkspace{TaskID: "task", EmployeeID: "user", Revision: 1}
 	expires := now()
@@ -138,7 +139,7 @@ func TestReviewCollectionRejectsFalseFacts(t *testing.T) {
 			raw, _ := json.Marshal(d)
 			r := row
 			r.Summary = workspaceJSON(raw)
-			out := projectReviewCollection(r, s, &b)
+			out := a.projectReviewCollection(r, s, &b)
 			if out.Outcome != "UNKNOWN" || out.ReviewResult != nil {
 				t.Fatal(out)
 			}
@@ -146,7 +147,7 @@ func TestReviewCollectionRejectsFalseFacts(t *testing.T) {
 	}
 	for _, raw := range []string{`{}`, `{"summary_version":"p4-review-v2","collection":42}`, `{broken`} {
 		row.Summary = workspaceJSON(raw)
-		if out := projectReviewCollection(row, s, &bound); out.Outcome != "UNKNOWN" || out.SourceState != "UNKNOWN" {
+		if out := a.projectReviewCollection(row, s, &bound); out.Outcome != "UNKNOWN" || out.SourceState != "UNKNOWN" {
 			t.Fatal(out)
 		}
 	}
@@ -179,6 +180,7 @@ func TestReviewCollectionAuthorizationAndDependencies(t *testing.T) {
 	mgRequest(t, a, "GET", reviewPath(s, "/summary"), "admin", "", nil, 503)
 }
 func TestReviewCollectionHistoricalNoCaptureAndUnknownTiming(t *testing.T) {
+	a := testApp(t)
 	s := workspaceScope{service: "fixture", module: "P4", app: "p4-columbia-review", brand: "brand"}
 	d := reviewFixture("task", s)
 	d.Collection = &reviewCollectionCapture{State: "NOT_REQUIRED"}
@@ -187,14 +189,14 @@ func TestReviewCollectionHistoricalNoCaptureAndUnknownTiming(t *testing.T) {
 	b := serviceTaskBinding{ServiceID: s.service, SharedTaskScope: SharedTaskScope{ModuleID: s.module, ApplicationID: s.app, BrandID: s.brand, TaskID: "task"}, EmployeeID: "user", ExpiresAt: &expires, Revision: 1}
 	raw, _ := json.Marshal(d)
 	row := serviceTaskWorkspace{TaskID: "task", EmployeeID: "user", Summary: workspaceJSON(raw)}
-	if projectReviewCollection(row, s, &b).Outcome != "PASS" {
+	if a.projectReviewCollection(row, s, &b).Outcome != "PASS" {
 		t.Fatal("historical computation requires no capture")
 	}
 	d.Identity.Operation = "web"
 	d.Timing.ExecutionMs = nil
 	raw, _ = json.Marshal(d)
 	row.Summary = workspaceJSON(raw)
-	out := projectReviewCollection(row, s, &b)
+	out := a.projectReviewCollection(row, s, &b)
 	if out.Outcome != "UNKNOWN" || out.Timing.ExecutionMs != nil || out.ExecutionFinishedAt != nil {
 		t.Fatal(out)
 	}

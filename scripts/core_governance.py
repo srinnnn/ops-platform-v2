@@ -103,6 +103,11 @@ ADAPTER_SOURCE = "5b96bbfdb847faf50169c6cb2b8139a3ca9f49cf"
 ADAPTER_HISTORY_SHA256 = "0daad60914fe7929e334b7731cc64411ba993f551f838b7690d41ed667e95d21"
 ADAPTER_BEFORE_SHA256 = "eb3a3092f6fce9a660c64d5a8f9247ce840cf8dda52073cbcb88239bcbd5be11"
 ADAPTER_RESULT_SHA256 = "65db56e016313e705b4e8487500168aaafb74b30c72b5aff54f1f7ba05006ecc"
+CONTRACT_BASE = "950ec1cc54e3413597019c96fd258ec8aab10b65"
+CONTRACT_SOURCE = "0a24780ebe73b7ba729394dcd3e9cbf6e9ebfbe8"
+CONTRACT_BEFORE_SHA256 = "16bf3d422919d48540736b5bd63141b3f036e08ca42b3b9d616c28b24fd679e7"
+CONTRACT_REMOVED_SHA256 = "8361084ed218cdf8a2e31edf3c6fe4f494a4e06d572279064004d56d13c0be71"
+CONTRACT_RESULT_SHA256 = "152e367cc61a4a4304a13d97b9db98eec44c8f80c8468de2303b2699cb515d8f"
 EXTRACTION = "6a2b96ffbfddc1a20882378794f47ce437c8834e"
 CLEANUP_BRANCH = "codex/core-governance"
 CHECK_FILES = {
@@ -543,6 +548,19 @@ def _check_preview_adapter(history, before, after):
     return {tree[p][1] for tree in (history, before) for p in changed}
 
 
+def _check_contract_split(history, before, after):
+    removed = before.keys() - after.keys()
+    changed = {p for p in before.keys() & after.keys() if before[p] != after[p]}
+    sources = removed | changed
+    if (after.keys() - before.keys() or len(removed) != 3 or len(changed) != 11
+            or any(history.get(p) != before[p] for p in sources)
+            or _originals_digest(before, sources) != CONTRACT_BEFORE_SHA256
+            or _originals_digest(before, removed) != CONTRACT_REMOVED_SHA256
+            or _originals_digest(after, changed) != CONTRACT_RESULT_SHA256):
+        raise ValueError("公共契约拆分仅允许核准的说明、生成器和测试，须保留原始工具与旧版接口原件")
+    return {before[p][1] for p in sources}
+
+
 def _check_profile_batch(before, after):
     """Bind each path to its pre-change mode and blob in the approved ten-file batch."""
     changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
@@ -576,15 +594,20 @@ def _check_extraction(root, branch, base):
                            (ASSEMBLY_BASE, ASSEMBLY_SOURCE), (ASSEMBLY_SOURCE, TEMPLATE_BASE),
                            (TEMPLATE_BASE, TEMPLATE_SOURCE), (TEMPLATE_SOURCE, PREVIEW_BASE),
                            (PREVIEW_BASE, PREVIEW_SOURCE), (PREVIEW_SOURCE, ADAPTER_BASE),
-                           (ADAPTER_BASE, ADAPTER_SOURCE), (ADAPTER_SOURCE, "HEAD")):
+                           (ADAPTER_BASE, ADAPTER_SOURCE), (ADAPTER_SOURCE, CONTRACT_BASE),
+                           (CONTRACT_BASE, CONTRACT_SOURCE), (CONTRACT_SOURCE, "HEAD")):
         if _git(root, "merge-base", earlier, later).strip() != earlier:
             raise ValueError("清理版本与原件历史不一致")
     before, fixed = tree(COVERAGE["commit"]), tree(EXTRACTION)
     check_source_blobs({oid for _, oid in before.values()})
     # The SDK was already extracted before this cleanup. Its approved tree is immutable.
-    if _git(root, "diff", "--no-renames", "--name-only", COVERAGE["commit"], "HEAD",
-            "--", "sdk", "backend/docs/openapi.json", "backend/cmd/openapi"):
-        raise ValueError("清理不得更改公共 SDK 或接口定义")
+    if _git(root, "diff", "--no-renames", "--name-only", COVERAGE["commit"], "HEAD", "--", "sdk"):
+        raise ValueError("清理不得更改公共 SDK")
+    # Only the exact contract split below can change the generator or tracked output.
+    for start, end in ((COVERAGE["commit"], CONTRACT_BASE), (CONTRACT_SOURCE, "HEAD")):
+        if _git(root, "diff", "--no-renames", "--name-only", start, end,
+                "--", "backend/docs/openapi.json", "backend/cmd/openapi"):
+            raise ValueError("接口说明或生成器在核准范围外发生变化")
     previous, scoped = tree(SCOPE_BASE), tree(PROFILE_BASE)
     source, archived = tree(PROFILE_SOURCE), tree(PLUGIN_BASE)
     public, desktop = tree(PLUGIN_SOURCE), tree(DESKTOP_BASE)
@@ -598,7 +621,8 @@ def _check_extraction(root, branch, base):
     packaged, legacy = tree(ASSEMBLY_SOURCE), tree(TEMPLATE_BASE)
     split, previews = tree(TEMPLATE_SOURCE), tree(PREVIEW_BASE)
     common, proxy = tree(PREVIEW_SOURCE), tree(ADAPTER_BASE)
-    adapted, current = tree(ADAPTER_SOURCE), tree("HEAD")
+    adapted, documented = tree(ADAPTER_SOURCE), tree(CONTRACT_BASE)
+    published, current = tree(CONTRACT_SOURCE), tree("HEAD")
     _check_profile_batch(scoped, source)
     check_source_blobs({scoped[p][1] for p in scoped if scoped[p] != source[p]})
     history = tree(REFERENCE)
@@ -618,6 +642,7 @@ def _check_extraction(root, branch, base):
     check_source_blobs(_check_template_split(history, legacy, split))
     check_source_blobs(_check_preview_split(history, before, previews, common))
     check_source_blobs(_check_preview_adapter(history, proxy, adapted))
+    check_source_blobs(_check_contract_split(history, documented, published))
     for start, end, allowed in ((fixed, previous, CHECK_FILES), (previous, scoped, SCOPE_FILES),
                                 (source, archived, PROFILE_CHECKS), (public, desktop, PROFILE_CHECKS),
                                 (candidate, combined, PROFILE_CHECKS), (public_tools, services, PROFILE_CHECKS),
@@ -627,12 +652,13 @@ def _check_extraction(root, branch, base):
                                 (packaged, legacy, PROFILE_CHECKS),
                                 (split, previews, PROFILE_CHECKS),
                                 (common, proxy, PROFILE_CHECKS),
-                                (adapted, current, PROFILE_CHECKS)):
+                                (adapted, documented, PROFILE_CHECKS),
+                                (published, current, PROFILE_CHECKS)):
         changed = {p for p in start.keys() | end.keys() if start.get(p) != end.get(p)}
         if changed - allowed:
             raise ValueError(f"清理后出现范围外改动 {sorted(changed - allowed)[0]}")
     validate_public_candidate(current)
-    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != ADAPTER_SOURCE:
+    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != CONTRACT_SOURCE:
         raise ValueError("清理范围必须与登记的公共版本一致")
 
 
@@ -649,7 +675,7 @@ def check_delta(root, base):
     cleanup = requested == REFERENCE and branch == CLEANUP_BRANCH
     if cleanup:
         _check_extraction(root, branch, base)
-        base = ADAPTER_SOURCE
+        base = CONTRACT_SOURCE
     new = _names(root, "ls-files", "--others", "--exclude-standard")
     diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv")
     # Also examine the index: an unstaged reversal must not hide a staged violation.

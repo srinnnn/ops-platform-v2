@@ -467,6 +467,40 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checker._check_preview_adapter(history, before, {**after, "sdk/new.py": after[checker.CONSUMERS["p3"]]})
 
+    def test_contract_split_is_one_exact_exception_and_keeps_sdk_frozen(self):
+        from check_delivery_source import tree
+        history, before, after = map(tree, (checker.REFERENCE, checker.CONTRACT_BASE, checker.CONTRACT_SOURCE))
+        verified = checker._check_contract_split(history, before, after)
+        # Legacy descriptions can contain UTF-8 names previously decoded as GBK.
+        from public_tree import reference_terms
+        corrupted = set()
+        for term in reference_terms(ROOT):
+            if term.isascii() or not term.isalpha() or not term[0].isascii():
+                continue
+            try:
+                corrupted.add(term.encode("utf-8").decode("gbk").casefold())
+            except UnicodeDecodeError:
+                continue
+        self.assertTrue(corrupted)
+        snapshot = (ROOT / "backend/docs/openapi.json").read_text("utf-8").casefold()
+        self.assertFalse(any(term in snapshot for term in corrupted))
+        removed = before.keys() - after.keys()
+        changed = {p for p in before.keys() & after.keys() if before[p] != after[p]}
+        self.assertEqual((len(removed), len(changed)), (3, 11))
+        self.assertIn("backend/docs/openapi.json", changed)
+        self.assertTrue(all(p.startswith("backend/cmd/openapi/") or p == "backend/docs/openapi.json"
+                            for p in changed))
+        for name in removed | changed:
+            self.assertIn(history[name][1], verified)
+            with self.assertRaises(ValueError):
+                checker._check_contract_split({p: v for p, v in history.items() if p != name}, before, after)
+            for entry in (before[name], before[checker.CONSUMERS["p1"]]):
+                with self.assertRaises(ValueError):
+                    checker._check_contract_split(history, before, {**after, name: entry})
+        for name in ("sdk/core/index.js", "backend/cmd/openapi/new.go", "backend/internal/core/app.go"):
+            with self.assertRaises(ValueError):
+                checker._check_contract_split(history, before, {**after, name: after[checker.CONSUMERS["p3"]]})
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

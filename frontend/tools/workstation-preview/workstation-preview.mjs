@@ -36,18 +36,9 @@ const brands = [
   { brand_id: alternate, name: '合成品牌', status: 'ACTIVE', revision: 1, access_epoch: 1 },
   ...dictionaryScopes.map(({brandId,name})=>({brand_id:brandId,name,status:'ACTIVE',revision:1,access_epoch:1})),
 ];
-const configBrands = [
-  ['842552234f8c9496f6c55ba2359ae221','RAPIDO','p3-rapido-promotion','常规促销','rapido-promotion-previews'],
-  ['b3fcfcc319ba669fae2a92780cc62601','BAPE','p3-bape-price-adjustment','价格调整预览','bape-price-previews'],
-  ['e4df136a99874a164cf5910e8f8921c9','ANF','p3-anf-hco-new-product-sort','新品排序预览','anf-hco-sort-previews'],
-  ['ac21743329a6a4f80f7be4438c19c5ef','HCO','p3-anf-hco-new-product-sort','新品排序预览','anf-hco-sort-previews'],
-];
-for (const [brand_id,name] of configBrands) brands.push({ brand_id,name,status:'ACTIVE',revision:1,access_epoch:1 });
 function applications(brand) {
   const entry = (module_id, application_id, name, actions) => ({module_id,application_id,name,actions,active:true,revision:1});
-  const config = configBrands.find(([id]) => id === brand);
   if (brand === 'demo-anta') return [entry('P2','demo-anta-assets','按货号查询素材',['view','asset.search'])];
-  if (config) return [entry('P3',config[2],config[3],['view'])];
   if (brand === biore) return [entry('P4',reviewApp,'碧柔促销复查',['view','execute'])];
   const dictionary = dictionaryScopes.find(scope=>scope.brandId===brand);
   if (dictionary) return [entry('P1',dictionary.applicationId,dictionary.report,['view','dictionary.read'])];
@@ -196,9 +187,8 @@ function startRoleServer(port, isAdmin, reviews, allTasks, csrf) {
       try {return json(await searchPreviewAssets(input.query));}
       catch (error) {return json({error:'素材服务未返回结果'},error instanceof RangeError?422:503);}
     }
-    if (path.startsWith('/api/p3/v1/')) {
-      const allowed = configBrands.some(([id,,, ,route]) => path === '/api/p3/v1/brands/'+id+'/'+route);
-      return handleConfigPreview(req,res,url,json,{denied:denied || !allowed,signedOut});
+    if (path === '/api/p3/v1' || path.startsWith('/api/p3/v1/')) {
+      return handleConfigPreview(json, { denied, signedOut });
     }
     if (path==='/__fixture/sample.xlsx' && !signedOut && !denied) return await review.handle(req,res,url,json);
     if (path.startsWith('/api/core/v1/') || path.startsWith('/api/p4/v2/')) {

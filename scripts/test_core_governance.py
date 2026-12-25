@@ -584,6 +584,23 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checker._check_receipt_reuse(before, {**after, "receipt.json": after["README.md"]})
 
+    def test_fixed_batches_reject_restored_content_and_extra_edits(self):
+        from check_delivery_source import tree
+        history = tree(checker.REFERENCE)
+        for batch in checker.CLEANUP_BATCHES:
+            before, after = map(tree, batch[:2])
+            actual = checker._check_fixed_batch(history, before, after, batch)
+            changed = {p for p in before if before[p] != after.get(p)}
+            self.assertEqual(actual, {before[p][1] for p in changed})
+            for p in changed:
+                with self.assertRaises(ValueError):
+                    checker._check_fixed_batch(history, before, {**after, p: before[p]}, batch)
+            for p in before.keys() - after.keys():
+                with self.assertRaises(ValueError):
+                    checker._check_fixed_batch({k: v for k, v in history.items() if k != p}, before, after, batch)
+            with self.assertRaises(ValueError):
+                checker._check_fixed_batch(history, before, {**after, "added": before["README.md"]}, batch)
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

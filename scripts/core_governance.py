@@ -128,6 +128,15 @@ REUSE_BASE = "61beafeebb58184723c499db0097033a3f98418f"
 REUSE_SOURCE = "9a8c5a1c7eef0e7d0caed6dbf3361269430f99f2"
 REUSE_BEFORE_SHA256 = "6748796b9835ac04892f96b6b1ad7fe2ab6e708d0758758f8da1dca2fc986d6e"
 REUSE_RESULT_SHA256 = "89913e59e84bbbab8cb41d9dc26611e9bb772926b2701e61e6ca6b3466d5fc7d"
+
+# Every removal must be an intact original from the fixed main snapshot.
+# Each pair of commits separately binds the previous and the resulting contents.
+CLEANUP_BATCHES = (
+    ("490d1fa3d0e90915061012e60d2b61625d000616", "c9e7ef165e39bb6341c03a82bd856abb34ec4cf3", 7, 3,
+     "7c001a4720bcb35b447b03b1107971c36e8c88d592789f854038f66d690bd26a",
+     "38e4b144d6d2052d7d6adbe8d0857a851f95852f77a8657b1a0d2163a0a85eee",
+     "b2a5898b295653d21fb7dace7d1ce7121c6933743ce86e881b1262c63b1da4e4"),
+)
 EXTRACTION = "6a2b96ffbfddc1a20882378794f47ce437c8834e"
 CLEANUP_BRANCH = "codex/core-governance"
 CHECK_FILES = {
@@ -630,6 +639,20 @@ def _check_receipt_reuse(before, after):
     return {before[p][1] for p in changed}
 
 
+def _check_fixed_batch(history, before, after, batch):
+    _, _, removals, edits, original, removed_digest, result = batch
+    removed = before.keys() - after.keys()
+    changed = {p for p in before.keys() & after.keys() if before[p] != after[p]}
+    sources = removed | changed
+    if (after.keys() - before.keys() or len(removed) != removals or len(changed) != edits
+            or any(history.get(p) != before[p] for p in removed)
+            or _originals_digest(before, sources) != original
+            or _originals_digest(before, removed) != removed_digest
+            or _originals_digest(after, changed) != result):
+        raise ValueError("清理必须与核准的原件、移出范围和修改结果逐件一致")
+    return {before[p][1] for p in sources}
+
+
 def _check_profile_batch(before, after):
     """Bind each path to its pre-change mode and blob in the approved ten-file batch."""
     changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
@@ -668,7 +691,7 @@ def _check_extraction(root, branch, base):
                            (ROSTER_BASE, ROSTER_SOURCE), (ROSTER_SOURCE, REFERENCE_BASE),
                            (REFERENCE_BASE, REFERENCE_SOURCE), (REFERENCE_SOURCE, LEDGER_BASE),
                            (LEDGER_BASE, LEDGER_SOURCE), (LEDGER_SOURCE, REUSE_BASE),
-                           (REUSE_BASE, REUSE_SOURCE), (REUSE_SOURCE, "HEAD")):
+                           (REUSE_BASE, REUSE_SOURCE)):
         if _git(root, "merge-base", earlier, later).strip() != earlier:
             raise ValueError("清理版本与原件历史不一致")
     before, fixed = tree(COVERAGE["commit"]), tree(EXTRACTION)
@@ -705,10 +728,24 @@ def _check_extraction(root, branch, base):
     detached, prior_docs = tree(ROSTER_SOURCE), tree(REFERENCE_BASE)
     references, prior_records = tree(REFERENCE_SOURCE), tree(LEDGER_BASE)
     archived_receipts, checked = tree(LEDGER_SOURCE), tree(REUSE_BASE)
-    protected, current = tree(REUSE_SOURCE), tree("HEAD")
+    history = tree(REFERENCE)
+    previous = REUSE_SOURCE
+    intervals = []
+    for batch in CLEANUP_BATCHES:
+        start, end = batch[:2]
+        for earlier, later in ((previous, start), (start, end)):
+            if _git(root, "merge-base", earlier, later).strip() != earlier:
+                raise ValueError("新增清理批次与原件历史不一致")
+        prior, result = tree(start), tree(end)
+        check_source_blobs(_check_fixed_batch(history, prior, result, batch))
+        intervals.append((tree(previous), prior, PROFILE_CHECKS))
+        previous = end
+    if _git(root, "merge-base", previous, "HEAD").strip() != previous:
+        raise ValueError("当前工作区未包含核准的清理版本")
+    current = tree("HEAD")
+    intervals.append((tree(previous), current, PROFILE_CHECKS))
     _check_profile_batch(scoped, source)
     check_source_blobs({scoped[p][1] for p in scoped if scoped[p] != source[p]})
-    history = tree(REFERENCE)
     removed = _check_plugin_batch(history, archived, public)
     check_source_blobs({archived[p][1] for p in removed})
     retired = _check_desktop_batch(history, desktop, candidate)
@@ -744,12 +781,12 @@ def _check_extraction(root, branch, base):
                                 (detached, prior_docs, PROFILE_CHECKS),
                                 (references, prior_records, PROFILE_CHECKS),
                                 (archived_receipts, checked, PROFILE_CHECKS),
-                                (protected, current, PROFILE_CHECKS)):
+                                *intervals):
         changed = {p for p in start.keys() | end.keys() if start.get(p) != end.get(p)}
         if changed - allowed:
             raise ValueError(f"清理后出现范围外改动 {sorted(changed - allowed)[0]}")
     validate_public_candidate(current)
-    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != REUSE_SOURCE:
+    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != previous:
         raise ValueError("清理范围必须与登记的公共版本一致")
 
 
@@ -766,7 +803,7 @@ def check_delta(root, base):
     cleanup = requested == REFERENCE and branch == CLEANUP_BRANCH
     if cleanup:
         _check_extraction(root, branch, base)
-        base = REUSE_SOURCE
+        base = CLEANUP_BATCHES[-1][1]
     new = _names(root, "ls-files", "--others", "--exclude-standard")
     diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv")
     # Also examine the index: an unstaged reversal must not hide a staged violation.

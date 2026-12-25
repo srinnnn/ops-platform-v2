@@ -92,6 +92,11 @@ func setupRetentionFixture(t *testing.T) (*App, string, string, string, string, 
 	if err := seed.DB.Create(&Employee{ID: outsider, Name: "Outsider", Status: "ACTIVE", Revision: 1}).Error; err != nil {
 		t.Fatalf("create outsider: %v", err)
 	}
+	seed.Identity.(*SyntheticIdentity).Principals[outsider] = Principal{
+		Subject:    outsider,
+		Kind:       "employee",
+		EmployeeID: outsider,
+	}
 	mgWrite(t, seed, "POST", "/employees/user/grants", map[string]any{
 		"brand_id": brandID, "module_id": "P4", "application_id": appID,
 		"actions": []string{"view", "execute", "file.upload", "file.download", "file.metadata.read", "file.metadata.create"},

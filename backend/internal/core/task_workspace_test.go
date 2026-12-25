@@ -12,18 +12,6 @@ import (
 	"time"
 )
 
-func TestColumbiaWorkspaceOptInWithoutDeviceEnrollment(t *testing.T) {
-	scope := TaskWorkspaceScope{ModuleID: "P4", ApplicationID: "p4-columbia-review", BrandID: "fixture", VerifierRef: "columbia-ref"}
-	cfg := SharedWorkloadConfig{VerifierRef: "archive-ref", WorkspaceScopes: []TaskWorkspaceScope{scope}}
-	if cfg.validateWorkspaceScopes(nil) != nil || additionalReviewApplication(scope.ApplicationID) {
-		t.Fatal("the two-workbook review requires a collection-only workspace")
-	}
-	cfg.WorkspaceScopes[0].ApplicationID = "p4-other-review"
-	if cfg.validateWorkspaceScopes(nil) == nil {
-		t.Fatal("unregistered review application received workspace access")
-	}
-}
-
 func TestRitualsWorkspaceOptInWithoutDeviceEnrollment(t *testing.T) {
 	cfg := SharedWorkloadConfig{VerifierRef: "archive-ref"}
 	if cfg.WorkspaceEnabled() {

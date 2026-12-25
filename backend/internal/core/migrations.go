@@ -22,6 +22,35 @@ const postgresMigrationLock int64 = 730020
 
 var RuntimeSourceVersion = "unversioned"
 
+func coreSchemaModels() ([]any, []any) {
+	return append(modelList(), &SchemaMigration{}), []any{&CursorConsumption{}, &HAContract{}, &HASecret{}}
+}
+
+// Rollback and forward migrations reject unknown tables before writing.
+func checkCoreTables(db *gorm.DB, tables []string) error {
+	base, extra := coreSchemaModels()
+	allowed := map[string]bool{}
+	knownModels := append(append(base, extra...), &employeeFeedback{}, &BrandSearchClaim{}, &FileUploadIntent{}, &BootstrapGate{})
+	knownModels = append(knownModels, &UACDomainAccount{}, &serviceTaskBinding{}, &reviewSessionGrant{}, &reviewSchedule{}, &serviceTaskWorkspace{})
+	knownModels = append(knownModels, operationReceiptModels()...)
+	knownModels = append(knownModels, &workflowTemplate{})
+	knownModels = append(knownModels, &TaskNotification{}, &TaskNotificationRecipientBinding{}, &taskNotificationRequest{})
+	knownModels = append(knownModels, &executionDisplayName{}, &employeeDeviceBinding{}, &TrustedEmployeeNumber{}, &FeishuIdentityState{})
+	for _, model := range append(knownModels, fieldDictionaryModels()...) {
+		st := &gorm.Statement{DB: db}
+		if e := st.Parse(model); e != nil {
+			return e
+		}
+		allowed[st.Schema.Table] = true
+	}
+	for _, table := range tables {
+		if !allowed[table] {
+			return errors.New("MIGRATION_UNKNOWN_TABLE")
+		}
+	}
+	return nil
+}
+
 // migrateCore is a dedicated CLI operation. It never creates a database or
 // silently repairs an unknown/partial ledger. MySQL DDL is NOT atomic.
 func migrateCoreBase(db *gorm.DB) error {
@@ -31,7 +60,7 @@ func migrateCoreBase(db *gorm.DB) error {
 	}
 	hasLedger := db.Migrator().HasTable(&SchemaMigration{})
 	old, ha, brand, upload, bootstrap, receipts, uac, current := false, false, false, false, false, false, false, false
-	bindings, workspaces, reviewSessions, bioreRules := false, false, false, false
+	bindings, workspaces, reviewSessions := false, false, false
 	dictionary := false
 	schedules := false
 	notifications, notificationRequests := false, false
@@ -94,8 +123,6 @@ func migrateCoreBase(db *gorm.DB) error {
 				}
 			case reviewSessionSchema:
 				reviewSessions = true
-			case bioreRulesSchema:
-				bioreRules = true
 			case brandConfirmationSchemaVersion:
 				// Validated by migrateCore.
 			case grantValiditySchemaVersion:
@@ -125,29 +152,10 @@ func migrateCoreBase(db *gorm.DB) error {
 	if db.Dialector.Name() == "mysql" {
 		target = db.Set("gorm:table_options", "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin").Session(&gorm.Session{})
 	}
-	base := append(modelList(), &SchemaMigration{})
-	extra := []any{&CursorConsumption{}, &HAContract{}, &HASecret{}}
-	allowed := map[string]bool{}
-	knownModels := append(append(base, extra...), &employeeFeedback{}, &BrandSearchClaim{}, &FileUploadIntent{}, &BootstrapGate{})
-	knownModels = append(knownModels, &UACDomainAccount{}, &serviceTaskBinding{}, &reviewSessionGrant{}, &reviewSchedule{}, &serviceTaskWorkspace{})
-	knownModels = append(knownModels, operationReceiptModels()...)
-	knownModels = append(knownModels, &serviceTaskWorkspace{}, &bioreRuleVersion{}, &bioreRulePointer{})
-	knownModels = append(knownModels, &antaImage{}, &antaImageBinding{})
-	knownModels = append(knownModels, &workflowTemplate{})
-	knownModels = append(knownModels, &TaskNotification{}, &TaskNotificationRecipientBinding{}, &taskNotificationRequest{})
-	knownModels = append(knownModels, &executionDisplayName{}, &employeeDeviceBinding{}, &TrustedEmployeeNumber{}, &FeishuIdentityState{})
-	for _, model := range append(knownModels, fieldDictionaryModels()...) {
-		st := &gorm.Statement{DB: db}
-		if e := st.Parse(model); e != nil {
-			return e
-		}
-		allowed[st.Schema.Table] = true
+	if err := checkCoreTables(db, tables); err != nil {
+		return err
 	}
-	for _, table := range tables {
-		if !allowed[table] {
-			return errors.New("MIGRATION_UNKNOWN_TABLE")
-		}
-	}
+	base, extra := coreSchemaModels()
 	if feishuIdentities {
 		if err := validateFeishuIdentitySchema(db); err != nil {
 			return err
@@ -192,19 +200,6 @@ func migrateCoreBase(db *gorm.DB) error {
 	} else if db.Migrator().HasTable(&taskNotificationRequest{}) {
 		return errors.New("MIGRATION_PARTIAL_REQUIRES_REVIEW")
 	}
-	images, imageBinding := db.Migrator().HasTable(&antaImage{}), db.Migrator().HasTable(&antaImageBinding{})
-	if images != imageBinding {
-		return errors.New("MIGRATION_PARTIAL_REQUIRES_REVIEW")
-	}
-	if images {
-		if !current {
-			return errors.New("MIGRATION_LEDGER_INVALID")
-		}
-		if err := validateInstalledAntaImages(db); err != nil {
-			return err
-		}
-	}
-
 	for _, model := range fieldDictionaryModels() {
 		if !dictionary && db.Migrator().HasTable(model) {
 			return errors.New("MIGRATION_PARTIAL_REQUIRES_REVIEW")
@@ -228,16 +223,6 @@ func migrateCoreBase(db *gorm.DB) error {
 			return err
 		}
 	} else if db.Migrator().HasTable(&serviceTaskWorkspace{}) {
-		return errors.New("MIGRATION_PARTIAL_REQUIRES_REVIEW")
-	}
-	if bioreRules {
-		if !workspaces {
-			return errors.New("MIGRATION_LEDGER_INVALID")
-		}
-		if err := validateBioreRuleSchema(db); err != nil {
-			return err
-		}
-	} else if db.Migrator().HasTable(&bioreRuleVersion{}) || db.Migrator().HasTable(&bioreRulePointer{}) {
 		return errors.New("MIGRATION_PARTIAL_REQUIRES_REVIEW")
 	}
 	if schedules && !bindings || !schedules && db.Migrator().HasTable(&reviewSchedule{}) {

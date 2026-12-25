@@ -13,7 +13,7 @@ import (
 func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault SecretStore, original fiveContractPair, idx int, creds map[string]string) {
 	t.Helper()
 	bapeBearer := creds["bee-pilot-bape"]
-	oldBase := hcoRelease45Config(base)
+	oldBase := base
 	ha := *base.HA
 	ha.SourceVersion = hcoClosurePredecessor
 	oldBase.HA = &ha
@@ -171,6 +171,7 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 	if err := db.Model(&AuditEvent{}).Where("action IN ?", []string{"deployment.hco_review.activate", "deployment.hco_review.restore"}).Count(&audits).Error; err != nil || audits != 2 {
 		t.Fatal("non-idempotent audit", audits, err)
 	}
+	privateFile := FileRecord{ID: "private-file", StorageKey: "private", LineageID: rapidoTaskFileLineage + "fixture", Version: 1, BrandID: rapidoSITBrand, ApplicationID: rapidoSITApplication, ModuleID: "P4", TaskID: "owned-task", CreatedBy: "owner"}
 	t.Run("Rapido private files require compatible recovery even without optional tables", func(t *testing.T) {
 		tx := db.Begin()
 		if tx.Error != nil {
@@ -200,7 +201,7 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 		if _, err := hcoClosureTransition(r, tx, HCOClosureActive); err != nil {
 			t.Fatal(err)
 		}
-		file := FileRecord{ID: "private-file", StorageKey: "private", LineageID: rapidoTaskFileLineage + "fixture", Version: 1, BrandID: rapidoSITBrand, ApplicationID: rapidoSITApplication, ModuleID: "P4", TaskID: "owned-task", CreatedBy: "owner"}
+		file := privateFile
 		if err := tx.Create(&file).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -222,24 +223,14 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 			t.Fatal("protected file altered", err)
 		}
 	})
-	// The rule history and image store still require a compatible rollback.
-	base.AntaImageBrandID = "aaaa0000000000000000000000000093"
-	anta := base.AntaImageBrandID
-	for _, row := range []any{&Brand{ID: anta, Name: "synthetic", Status: "ACTIVE", Epoch: 1, Revision: 1},
-		&Application{ID: antaImageApp, Name: "synthetic", ModuleID: "P2", Actions: []string{"view", "workbench.post"}, Active: true, Revision: 1},
-		&BrandApplication{BrandID: anta, ApplicationID: antaImageApp, Active: true, Revision: 1}} {
-		if err := db.Create(row).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	seedRetiredImages(t, db, anta)
+	// A committed private file must survive a compatible rollback and restart.
 	if _, err := SwitchSITHCOClosure(base, db, vault, HCOClosureActive); err != nil {
 		t.Fatal(err)
 	}
 	for _, row := range []any{&Brand{ID: bioreToolkitBrand, Name: "fixture", Status: "ACTIVE", Epoch: 1, Revision: 1},
 		&Application{ID: bioreDailyApp, Name: "fixture", ModuleID: "P1", Actions: []string{"execute"}, Active: true, Revision: 1},
 		&BrandApplication{BrandID: bioreToolkitBrand, ApplicationID: bioreDailyApp, Active: true, Revision: 1},
-		&antaImage{Key: newID() + textHash("fixture"), Name: "expired-fixture.png"}} {
+		&privateFile} {
 		if err := db.Create(row).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -250,15 +241,18 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 	}
 	scope := workspaceScope{service: active.Config.SharedWorkload.ServiceID, module: "P1", app: bioreDailyApp, brand: bioreToolkitBrand}
 	history := seedHistoricalDailyWorkspace(t, db, scope, "admin", "historical-report")
-	checkPin := seedHistoricalRulePin(t, db, history)
 	checkHistory := func(app *App) {
 		t.Helper()
 		checkRetiredDailyWorkspace(t, app, scope, history, creds["bee-pilot-biore-p1"])
-		checkPin(app.DB)
+		var saved FileRecord
+		if err := app.DB.Take(&saved, "id = ?", privateFile.ID).Error; err != nil || saved.LineageID != privateFile.LineageID ||
+			saved.CreatedBy != privateFile.CreatedBy || saved.TaskID != privateFile.TaskID || saved.StorageKey != privateFile.StorageKey {
+			t.Fatal("protected file changed during recovery", err)
+		}
 	}
 	checkHistory(active)
-	if code, err := SwitchSITHCOClosure(base, db, vault, HCOClosureRestore); err == nil || code != "HCO_REVIEW_COMPATIBLE_IMAGE_REQUIRED" {
-		t.Fatal("claimed #45 could restore registered services", code, err)
+	if code, err := SwitchSITHCOClosure(base, db, vault, HCOClosureRestore); err == nil || code != "HCO_REVIEW_COMPATIBLE_IMAGE_REQUIRED" || get() != r.pairs[1].after {
+		t.Fatal("unsafe restore with a private file", code, err)
 	}
 	drain, err = NewSITHCOClosureApp(base, db, vault, HCOClosureBridge, nil)
 	if err != nil {
@@ -274,9 +268,6 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 	checkCompat, err := NewSITHCOClosureApp(base, db, vault, HCOClosureCompatibleRestore, nil)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if checkCompat.antaImages == nil || checkCompat.Config.AntaImageBrandID != anta {
-		t.Fatal("compatible mode lost Anta")
 	}
 	checkBAPE(checkCompat)
 	checkHistory(checkCompat)
@@ -295,9 +286,6 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 	}
 	checkBAPE(restored)
 	checkHistory(restored)
-	if restored.antaImages == nil || restored.Config.AntaImageBrandID != anta {
-		t.Fatal("recovery binary lost Anta")
-	}
 	RuntimeSourceVersion = build
 	if _, err := SwitchSITHCOClosure(base, db, vault, HCOClosureActive); err != nil {
 		t.Fatal("re-activation after compatible recovery", err)

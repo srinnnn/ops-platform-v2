@@ -51,7 +51,7 @@ func fiveSourceContracts(base, expanded Config, vault SecretStore) (fiveSourceRo
 		at := func(cfg Config, source string) (HAContract, error) {
 			return withWorkloadConfigDigest(cfg, vault, contractAtSource(cfg, contract, source, r.domainKeys, keys))
 		}
-		if r.pairs[i].before, err = at(hcoRelease45Config(c), hcoClosurePredecessor); err != nil {
+		if r.pairs[i].before, err = at(c, hcoClosurePredecessor); err != nil {
 			return r, err
 		}
 		if r.compatible[i], err = at(c, hcoCompatibleRecoverySource); err != nil {
@@ -65,10 +65,12 @@ func fiveSourceContracts(base, expanded Config, vault SecretStore) (fiveSourceRo
 }
 
 func checkFiveLegacyRecovery(tx *gorm.DB) (string, error) {
-	for _, table := range []any{&bioreRuleVersion{}, &bioreRulePointer{}, &antaImage{}, &antaImageBinding{}} {
-		if tx.Migrator().HasTable(table) {
-			return "HCO_REVIEW_COMPATIBLE_IMAGE_REQUIRED", errors.New("HCO_REVIEW_COMPATIBLE_IMAGE_REQUIRED")
-		}
+	tables, err := tx.Migrator().GetTables()
+	if err != nil {
+		return "HCO_REVIEW_RECOVERY_CHECK_FAILED", err
+	}
+	if err := checkCoreTables(tx, tables); err != nil {
+		return "HCO_REVIEW_COMPATIBLE_IMAGE_REQUIRED", errors.New("HCO_REVIEW_COMPATIBLE_IMAGE_REQUIRED")
 	}
 	var protected bool
 	if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM file_records WHERE starts_with(lineage_id, ?))", rapidoTaskFileLineage).Scan(&protected).Error; err != nil {
@@ -270,11 +272,7 @@ func newSITFiveReleaseApp(base, next Config, db *gorm.DB, vault SecretStore, mod
 	default:
 		return nil, "", errors.New("WORKSPACE_ROLLOUT_REQUEST_INVALID")
 	}
-	cfg := r.expanded
-	if live == pair.before {
-		cfg = hcoRelease45Config(cfg)
-	}
-	app, err := newApp(cfg, db, vault, identity, &bridge)
+	app, err := newApp(r.expanded, db, vault, identity, &bridge)
 	if err == nil {
 		app.rapidoRecovery = &rapidoRecoveryGate{active: pair.after, compatible: compat, previous: &previous}
 	}

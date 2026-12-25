@@ -62,9 +62,6 @@ func (c Config) validate() error {
 	if err := c.validatePlatformValidation(); err != nil {
 		return err
 	}
-	if err := c.validateAntaImages(); err != nil {
-		return err
-	}
 	if err := c.validateTaskDashboard(); err != nil {
 		return err
 	}
@@ -507,9 +504,6 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 	a.registerSharedWorkload()
 	a.registerServiceArchive()
 	a.registerFiles()
-	if err := a.registerAntaImages(); err != nil {
-		return nil, err
-	}
 	a.registerTaskWorkspaces()
 	a.registerAuditing()
 	a.registerReviewCollectionReads()

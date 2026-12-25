@@ -85,7 +85,7 @@ func TestBEEBundledEmployeeDeviceProfilesKeepFullSITAndGenericOriginsSeparate(t 
 				digest(got.PortableReviewClosureScopes) != digest(full.PortableReviewClosureScopes) ||
 				digest(got.ReleasedReviewScopes) != digest(full.ReleasedReviewScopes) ||
 				digest(got.ReviewAcceptanceTasks) != digest(full.ReviewAcceptanceTasks) ||
-				got.TaskDashboard != nil || got.AntaImageBrandID != "" ||
+				got.TaskDashboard != nil ||
 				digest(got.PlatformValidation) != digest(full.PlatformValidation) || digest(got.TaskNotifications) != digest(full.TaskNotifications) ||
 				digest(got.SecretProvider) != digest(full.SecretProvider) {
 				t.Fatal("full SIT profile changed its supplied gates or reference-only integration inputs")

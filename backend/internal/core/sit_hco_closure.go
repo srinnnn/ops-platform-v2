@@ -44,14 +44,6 @@ type hcoRollout struct {
 	fiveActive [2]HAContract
 }
 
-// These fields were absent from the released #45 Config JSON and from its
-// permissions. The independently built recovery image includes both.
-func hcoRelease45Config(c Config) Config {
-	c.AntaImageBrandID = ""
-	c.BioreRuleOperators = nil
-	return c
-}
-
 func hcoClosureRollout(base Config, vault SecretStore) (hcoRollout, Config, error) {
 	old, next, err := SITHCOClosureProfiles(base)
 	if err != nil {
@@ -273,8 +265,6 @@ func NewSITHCOClosureApp(base Config, db *gorm.DB, vault SecretStore, mode strin
 	}
 	if current == pair.after {
 		profile = hco
-	} else if current == r.pairs[1].before {
-		profile = hcoRelease45Config(profile)
 	}
 	a, err := newApp(profile, db, vault, identity, &bridge)
 	if err == nil {

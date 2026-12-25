@@ -369,10 +369,6 @@ func checkHARequiredSchema(db *gorm.DB, requireDictionary bool) error {
 			if err := validateReviewSessionSchema(db); err != nil {
 				return err
 			}
-		case bioreRulesSchema:
-			if err := validateBioreRuleSchema(db); err != nil {
-				return err
-			}
 		case brandConfirmationSchemaVersion:
 			brandConfirmation = true
 		case grantValiditySchemaVersion:

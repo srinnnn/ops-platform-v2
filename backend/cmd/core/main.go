@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -92,7 +93,7 @@ func run(args []string) error {
 		*command = "serve"
 	}
 	dictionaryCommand := *command == "import-field-dictionary" || *command == "publish-field-dictionary"
-	retiredCommand := *command == "migrate-biore-report-rules" || *command == "publish-biore-report-rules"
+	retiredCommand := strings.HasSuffix(*command, "-report-rules") && (strings.HasPrefix(*command, "migrate-") || strings.HasPrefix(*command, "publish-"))
 	reviewSessionMigration := *command == "migrate-review-sessions"
 	if reviewSessionMigration && *expectedDatabase == "" {
 		return errors.New("REVIEW_SESSION_DATABASE_CONFIRMATION_REQUIRED")
@@ -331,11 +332,6 @@ func run(args []string) error {
 	if *command == "migrate" {
 		if e = core.Migrate(db); e != nil {
 			return errors.New("MIGRATION_FAILED")
-		}
-		if c.AntaImageBrandID != "" {
-			if err := core.CheckAntaImageBinding(db, c.AntaImageBrandID); err != nil {
-				return errors.New("ANTA_IMAGE_MIGRATION_FAILED")
-			}
 		}
 		if err := core.MigrateEmployeeFeedback(db); err != nil {
 			return errors.New("FEEDBACK_MIGRATION_FAILED")
@@ -607,25 +603,6 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 		})
 	}
 	localUploads := c.EnableLocal && c.Mode != "production"
-	if a.HasAntaImageMaintenance() {
-		go func() {
-			ticker := time.NewTicker(time.Minute)
-			defer ticker.Stop()
-			for {
-				sweep, cancel := context.WithTimeout(ctx, 30*time.Second)
-				err := a.MaintainAntaImages(sweep)
-				cancel()
-				if err != nil && ctx.Err() == nil {
-					a.OnMaintenanceFailure(core.MaintenanceFailure{Operation: "anta.image.expire", Failures: 1, Cause: err})
-				}
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-				}
-			}
-		}()
-	}
 	if localUploads {
 		if err := core.ProbeLocalUploadStorage(a.Config); err != nil {
 			logs.emit(logging.Error, logging.DependencyFailed, "")

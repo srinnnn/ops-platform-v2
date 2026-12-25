@@ -67,8 +67,6 @@ type Config struct {
 	ReleasedReviewScopes   []ReviewPilotScope        `json:"released_review_scopes,omitempty"`
 	ReviewAcceptanceTasks  []ReviewAcceptanceTask    `json:"review_acceptance_tasks,omitempty"`
 
-	AntaImageBrandID              string                 `json:"anta_image_brand_id,omitempty"`
-	BioreRuleOperators            map[string]string      `json:"biore_rule_operators,omitempty"`
 	FieldDictionaryOperators      map[string]string      `json:"field_dictionary_operators,omitempty"`
 	HumanEffortView               bool                   `json:"human_effort_view,omitempty"`
 	RuntimeMetricsViews           bool                   `json:"runtime_metrics_views,omitempty"`
@@ -124,7 +122,6 @@ type App struct {
 	runtimeObservation     *runtimeObservation
 	rapidoRecovery         *rapidoRecoveryGate
 	hcoAdmission           *hcoAdmission
-	antaImages             *antaImageStore
 	anfOnlyActivity        bool
 	SharedTaskTrust        SharedTaskTrust
 	fieldDictionary        *fieldDictionary

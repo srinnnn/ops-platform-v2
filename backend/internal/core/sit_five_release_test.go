@@ -341,3 +341,37 @@ func testFiveSourceRelease(t *testing.T, base Config, db *gorm.DB, vault SecretS
 	verify(bridge)
 	verify(open(FiveReleaseRestore))
 }
+
+func TestUnknownTablesBlockUpgradeAndRecovery(t *testing.T) {
+	cfg := Config{Mode: "test", DatabaseDriver: "sqlite", DatabaseDSN: "file:" + newID() + "?mode=memory&cache=shared"}
+	db, err := OpenDB(cfg, &MemoryVault{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pool, _ := db.DB(); _ = pool.Close() })
+	if err := db.AutoMigrate(&SchemaMigration{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&SchemaMigration{Version: "0001_core_go"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if tables, err := db.Migrator().GetTables(); err != nil || len(tables) != 1 || checkCoreTables(db, tables) != nil {
+		t.Fatal("expected only a valid migration ledger", err)
+	}
+	if err := db.Exec("CREATE TABLE unrelated_fixture (id int PRIMARY KEY)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO unrelated_fixture (id) VALUES (73)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db); err == nil || err.Error() != "MIGRATION_UNKNOWN_TABLE" {
+		t.Fatalf("unknown schema accepted on upgrade: %v", err)
+	}
+	if code, err := checkFiveLegacyRecovery(db); err == nil || code != "HCO_REVIEW_COMPATIBLE_IMAGE_REQUIRED" {
+		t.Fatal("unknown schema accepted on rollback", code, err)
+	}
+	var ids []int
+	if err := db.Table("unrelated_fixture").Pluck("id", &ids).Error; err != nil || len(ids) != 1 || ids[0] != 73 {
+		t.Fatal("refused operation changed unknown data", err)
+	}
+}

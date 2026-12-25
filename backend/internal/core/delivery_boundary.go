@@ -19,7 +19,9 @@ func blocksHistoricalExecution(r *http.Request) bool {
 	if strings.HasPrefix(path, "/api/core/v1/service-task-workspaces/") && strings.HasSuffix(path, "/report-rules") {
 		return true
 	}
-	if strings.HasPrefix(path, "/api/core/v1/p3-sort-collections/") || strings.HasPrefix(path, "/api/core/v1/anta/workbench-images/") {
+	relative, api := strings.CutPrefix(path, "/api/core/v1/")
+	_, suffix, _ := strings.Cut(relative, "/")
+	if strings.HasPrefix(path, "/api/core/v1/p3-sort-collections/") || api && strings.HasPrefix(suffix, "workbench-images/") {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			return true
 		}

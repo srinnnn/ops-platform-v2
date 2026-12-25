@@ -61,7 +61,7 @@ func TestBaseDeliveryRejectsCompanyBusinessRelays(t *testing.T) {
 
 func TestBaseDeliveryRejectsAuthorizedCompanyBusinessWrites(t *testing.T) {
 	a := testApp(t)
-	for _, path := range []string{"/p3-sort-collections/brand/ticket/request", "/p3-sort-collections/brand/ticket/capture", "/p3-sort-collections/brand/ticket/execution/claim", "/anta/workbench-images/image"} {
+	for _, path := range []string{"/p3-sort-collections/brand/ticket/request", "/p3-sort-collections/brand/ticket/capture", "/p3-sort-collections/brand/ticket/execution/claim", "/fixture/workbench-images/image"} {
 		for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
 			mgRequest(t, a, method, path, "admin", "fixture", map[string]any{}, 503)
 		}
@@ -72,7 +72,7 @@ func TestBaseDeliveryRejectsAuthorizedCompanyBusinessWrites(t *testing.T) {
 	for _, path := range []string{"/api/core/v1/brand-toolkits/brand", "/api/core/v1/application-toolkits/brand/app", "/api/core/v1/service-task-workspaces/P1/app/brand/tasks/task/report-rules"} {
 		mgRequest(t, a, "GET", strings.TrimPrefix(path, "/api/core/v1"), "admin", "", nil, 503)
 	}
-	for _, path := range []string{"/api/core/v1/p3-sort-collections/brand/ticket", "/api/core/v1/anta/workbench-images/image/content"} {
+	for _, path := range []string{"/api/core/v1/p3-sort-collections/brand/ticket", "/api/core/v1/fixture/workbench-images/image/content"} {
 		if blocksHistoricalExecution(httptest.NewRequest("GET", path, nil)) {
 			t.Fatalf("historical read blocked: %s", path)
 		}

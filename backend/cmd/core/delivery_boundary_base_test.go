@@ -18,7 +18,7 @@ func TestBaseDeliveryStoreTLSNeverStarts(t *testing.T) {
 }
 
 func TestBaseDeliveryRejectsBusinessCommands(t *testing.T) {
-	for _, command := range []string{"migrate-biore-report-rules", "publish-biore-report-rules", "import-field-dictionary", "publish-field-dictionary"} {
+	for _, command := range []string{"migrate-fixture-report-rules", "publish-fixture-report-rules", "import-field-dictionary", "publish-field-dictionary"} {
 		if err := run([]string{"-command", command}); err == nil || err.Error() != "BASE_PLATFORM_BUSINESS_COMMAND_FORBIDDEN" {
 			t.Fatalf("%s: %v", command, err)
 		}

@@ -683,6 +683,61 @@ class CatalogTests(unittest.TestCase):
         for route in routes:
             self.assertEqual(set(route["responses"]), {"401", "403", "404", "503"})
 
+    def test_policy_review_does_not_open_later_batches(self):
+        from check_delivery_source import tree
+        current = tree("HEAD")
+        allowed = {"backend/internal/core/old.go"}
+        scope, checks = checker._module_permissions(checker.POLICY_BASE, current, allowed)
+        self.assertEqual(scope, allowed | checker.POLICY_PATHS)
+        self.assertEqual(checks, checker.MODULE_CHECKS)
+        for path in checker.POLICY_PATHS:
+            with self.subTest(path=path):
+                changed = current.copy()
+                changed[path] = ("100644", "1" * 40)
+                with self.assertRaises(ValueError):
+                    checker._module_permissions(checker.POLICY_BASE, changed, allowed)
+                del changed[path]
+                with self.assertRaises(ValueError):
+                    checker._module_permissions(checker.POLICY_BASE, changed, allowed)
+        self.assertEqual(checker._module_permissions("next", current, allowed), (allowed, checker.MODULE_UPDATES))
+
+    def test_retirement_drops_only_the_obsolete_list_and_preserves_other_contracts(self):
+        from check_delivery_source import source_git
+        path = "backend/docs/openapi.json"
+        prior = json.loads(source_git("show", checker.POLICY_BASE + ":" + path))
+        endpoint = prior["paths"].pop("/api/core/v1/p3-sort-collections/{brand}")
+        self.assertEqual(set(endpoint), {"get"})
+        self.assertEqual(prior, checker._read(ROOT / path))
+
+    def test_historical_manifest_exceptions_only_match_same_public_values(self):
+        import re
+        import tomllib
+        from check_delivery_source import source_git
+        name = ".gitleaks.toml"
+        before = tomllib.loads(source_git("show", checker.POLICY_BASE + ":" + name).decode())
+        after = tomllib.loads((ROOT / name).read_text("utf-8"))
+        self.assertEqual(before["extend"], after["extend"])
+        self.assertEqual(after["allowlists"], [before["allowlists"][i] for i in (0, 1, 3)])
+        self.assertEqual([r["id"] for r in after["rules"]], ["generic-api-key"])
+        rules = after["rules"][0]["allowlists"]
+        self.assertEqual(len(rules), 2)
+        old = [before["allowlists"][2], before["rules"][0]["allowlists"][0]]
+        for rule, expected, original in zip(rules, (2, 1), old, strict=True):
+            self.assertEqual(set(rule), {"description", "condition", "commits", "paths", "regexes"})
+            self.assertEqual(rule["condition"], "AND")
+            commit, = rule["commits"]
+            source_git("merge-base", "--is-ancestor", commit, checker.REFERENCE)
+            path_pattern, = rule["paths"]
+            field_pattern, = rule["regexes"]
+            files = source_git("ls-tree", "-rz", "--name-only", commit).decode().split("\0")
+            matches = [p for p in files if re.search(path_pattern, p)]
+            self.assertEqual(len(matches), expected)
+            for path in matches:
+                self.assertRegex(path, original["paths"][0])
+                value = json.loads(source_git("show", commit + ":" + path))["key"]
+                self.assertRegex(value, field_pattern)
+                self.assertRegex(value, original["regexes"][0])
+
     def test_prototype_keeps_all_public_entries_with_original_hashes(self):
         import runpy
         from check_delivery_source import source_git

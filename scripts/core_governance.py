@@ -702,7 +702,14 @@ MODULE_BASE = "c12357f26c3d43b2e4ee5d71b54137bbc8dff650"
 MODULE_SOURCE = "5f460f94e096e00b84c1feec233f0de7b6f36af6"
 # Only the initial split and the fixes identified in its review can change the checker.
 MODULE_BOOTSTRAP = (MODULE_SOURCE, "2a5cc9e004b35721dc742d2ead42254dd4749c6d")
-MODULE_INVENTORY = "21051409f2516a7ecd0643867f036118501ef756fcfac7d14db16dd5ac7ec249"
+MODULE_INVENTORY = "2a61f0e72d306ff1566e307adc77e57a7fd3f60b4df5d583b4870815dca9e31c"
+POLICY_BASE = "4678149d9c020b770335a8c8d6c64ad1d561cfc2"
+POLICY_PATHS = {
+    ".gitleaks.toml", "scripts/public_tree.py", "scripts/test_public_tree.py",
+    "backend/docs/openapi.json", "backend/scripts/verify-company-base.sh",
+    "backend/internal/core/task_workspace.go",
+}
+POLICY_RESULTS = "0238a6a0f1c36d831c4e072bef5658d98841b1bec4bcc898373556383929fa0a"
 MODULE_LOG = "governance/public-cleanup.json"
 MODULE_CHECKS = PROFILE_CHECKS | {MODULE_LOG}
 MODULE_UPDATES = {MODULE_LOG, "governance/public-platform-candidate.json"}
@@ -752,6 +759,16 @@ def _module_scope(initial):
             and not p.startswith((".github/", "backend/cmd/openapi/"))}
 
 
+def _module_permissions(start, result, remaining):
+    if start != POLICY_BASE:
+        return remaining, MODULE_UPDATES
+    # This approval covers these reviewed blobs, never the same paths at other revisions.
+    if (not POLICY_PATHS <= result.keys() or
+            _originals_digest(result, POLICY_PATHS) != POLICY_RESULTS):
+        raise ValueError("受信登记、验证规则、必跑清单和停用接口说明必须与核准原件逐项一致")
+    return remaining | POLICY_PATHS, MODULE_CHECKS
+
+
 def _check_modules(chain, history, initial, current, intervals, objects):
     # Reconstruct each pair from Git independently of the ledger.
     from check_delivery_source import source_git, tree
@@ -767,14 +784,17 @@ def _check_modules(chain, history, initial, current, intervals, objects):
     for source, registered in zip(chain[::2], chain[1::2]):
         result = tree(source) if records else first_result
         bootstrap = len(records) < fixed
-        allowed = before.keys() if bootstrap else remaining
+        if bootstrap:
+            allowed, checks = before.keys(), MODULE_CHECKS
+        else:
+            allowed, checks = _module_permissions(start, result, remaining)
         record, blobs = _module_record(start, source, history, before, result, allowed)
         objects.update(blobs)
         if not bootstrap and registered != chain[-1]:
             # Only intermediate sources can become inputs to another batch.
             remaining.intersection_update(_module_hits(source))
         checkpoint = current if registered == chain[-1] else tree(registered)
-        intervals.append((result, checkpoint, MODULE_CHECKS if bootstrap else MODULE_UPDATES))
+        intervals.append((result, checkpoint, checks))
         records.append(record)
         if (checkpoint.get(MODULE_LOG, (None,))[0] != "100644"
                 or source_git("cat-file", "blob", checkpoint[MODULE_LOG][1]) != _module_bytes(records)):
@@ -798,7 +818,7 @@ def _check_extraction(root, branch, base):
     # One first-parent walk replaces repeated merge-base calls for each pair.
     lineage = _git(root, "rev-list", "--first-parent", "--parents", "HEAD").splitlines()
     order = {line.split()[0]: i for i, line in enumerate(lineage)}
-    if MODULE_BASE not in order or any(len(line.split()) != 2 for line in lineage[:order[MODULE_BASE]]):
+    if POLICY_BASE not in order or MODULE_BASE not in order or any(len(line.split()) != 2 for line in lineage[:order[MODULE_BASE]]):
         raise ValueError("模块清理历史缺失或含合并提交")
 
     def precedes(earlier, later):
@@ -831,16 +851,18 @@ def _check_extraction(root, branch, base):
     # The SDK was already extracted before this cleanup. Its approved tree is immutable.
     if _git(root, "diff", "--no-renames", "--name-only", COVERAGE["commit"], "HEAD", "--", "sdk"):
         raise ValueError("清理不得更改公共 SDK")
-    # Generator changes are limited to the original split, selector and six retired routes.
+    # Keep the generator fixed. The approved retirement removes one path from its output.
     selected = "backend/cmd/openapi/review_source_protocol_test.go"
     if _git(root, "diff", "--no-renames", "--name-only", ROSTER_BASE, ROSTER_SOURCE,
             "--", "backend/docs/openapi.json", "backend/cmd/openapi").splitlines() != [selected]:
         raise ValueError("仅允许修正基础选测的单个测试名")
     for start, end in ((COVERAGE["commit"], CONTRACT_BASE), (CONTRACT_SOURCE, ROSTER_BASE),
-                       (ROSTER_SOURCE, MODULE_BASE), (MODULE_SOURCE, "HEAD")):
+                       (ROSTER_SOURCE, MODULE_BASE), (MODULE_SOURCE, POLICY_BASE)):
         if _git(root, "diff", "--no-renames", "--name-only", start, end,
                 "--", "backend/docs/openapi.json", "backend/cmd/openapi"):
             raise ValueError("接口说明或生成器在核准范围外发生变化")
+    if _git(root, "diff", "--no-renames", "--name-only", POLICY_BASE, "HEAD", "--", "backend/cmd/openapi"):
+        raise ValueError("本次只移出已停用的接口说明，不得改动生成器")
     previous, scoped = tree(SCOPE_BASE), tree(PROFILE_BASE)
     source, archived = tree(PROFILE_SOURCE), tree(PLUGIN_BASE)
     public, desktop = tree(PLUGIN_SOURCE), tree(DESKTOP_BASE)

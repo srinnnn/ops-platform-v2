@@ -584,6 +584,14 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checker._check_receipt_reuse(before, {**after, "receipt.json": after["README.md"]})
 
+    def test_complete_extraction_checks_the_actual_checkout(self):
+        branch = checker._git(ROOT, "branch", "--show-current").strip()
+        if branch == checker.CLEANUP_BRANCH:
+            checker._check_extraction(ROOT, branch, checker.REFERENCE)
+        else:
+            with self.assertRaisesRegex(ValueError, "实际工作分支"):
+                checker._check_extraction(ROOT, checker.CLEANUP_BRANCH, checker.REFERENCE)
+
     def test_fixed_batches_reject_restored_content_and_extra_edits(self):
         from check_delivery_source import tree
         history = tree(checker.REFERENCE)

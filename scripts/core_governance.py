@@ -729,21 +729,22 @@ def _check_extraction(root, branch, base):
     references, prior_records = tree(REFERENCE_SOURCE), tree(LEDGER_BASE)
     archived_receipts, checked = tree(LEDGER_SOURCE), tree(REUSE_BASE)
     history = tree(REFERENCE)
-    previous = REUSE_SOURCE
+    cursor = REUSE_SOURCE
+    protected = prior_result = tree(cursor)
     intervals = []
     for batch in CLEANUP_BATCHES:
         start, end = batch[:2]
-        for earlier, later in ((previous, start), (start, end)):
+        for earlier, later in ((cursor, start), (start, end)):
             if _git(root, "merge-base", earlier, later).strip() != earlier:
                 raise ValueError("新增清理批次与原件历史不一致")
         prior, result = tree(start), tree(end)
         check_source_blobs(_check_fixed_batch(history, prior, result, batch))
-        intervals.append((tree(previous), prior, PROFILE_CHECKS))
-        previous = end
-    if _git(root, "merge-base", previous, "HEAD").strip() != previous:
+        intervals.append((prior_result, prior, PROFILE_CHECKS))
+        cursor, prior_result = end, result
+    if _git(root, "merge-base", cursor, "HEAD").strip() != cursor:
         raise ValueError("当前工作区未包含核准的清理版本")
     current = tree("HEAD")
-    intervals.append((tree(previous), current, PROFILE_CHECKS))
+    intervals.append((prior_result, current, PROFILE_CHECKS))
     _check_profile_batch(scoped, source)
     check_source_blobs({scoped[p][1] for p in scoped if scoped[p] != source[p]})
     removed = _check_plugin_batch(history, archived, public)
@@ -786,7 +787,7 @@ def _check_extraction(root, branch, base):
         if changed - allowed:
             raise ValueError(f"清理后出现范围外改动 {sorted(changed - allowed)[0]}")
     validate_public_candidate(current)
-    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != previous:
+    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != cursor:
         raise ValueError("清理范围必须与登记的公共版本一致")
 
 

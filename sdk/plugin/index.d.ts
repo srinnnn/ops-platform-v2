@@ -105,7 +105,13 @@ export interface SiteAccessStatus extends CollectorSiteDescriptor {
 
 export interface SiteAccessClient {
   list(): Promise<SiteAccessStatus[]>;
+  /** 在点击事件中直接调用，使用同一客户端最近一次 list() 核实的站点。 */
   request(siteId: string): Promise<SiteAccessStatus>;
+}
+
+export interface SitePermissionsAPI {
+  contains?(permissions: {origins: string[]}): Promise<boolean>;
+  request(permissions: {origins: string[]}): Promise<boolean>;
 }
 
 export interface PortalBridgeOptions {
@@ -118,7 +124,7 @@ export interface PortalBridgeOptions {
 
 /** 在扩展的模块式 service worker 顶层调用一次，默认使用全局 chrome。 */
 export function installWorker(browser?: WorkerAPI, options?: WorkerOptions): void;
-export function createSiteAccessClient(runtime?: ClientRuntime): SiteAccessClient;
+export function createSiteAccessClient(runtime?: ClientRuntime, permissions?: SitePermissionsAPI): SiteAccessClient;
 export function installPortalBridge(options: PortalBridgeOptions): () => void;
 /** 仅供顶层扩展选项页调用。 */
 export function createDeviceClient(runtime?: ClientRuntime): DeviceClient;

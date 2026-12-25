@@ -53,3 +53,56 @@ test('拒绝重复站点及非精确 HTTPS 规则', () => {
     'https://*/*', 'https://user@shop.invalid/*', 'https://shop.invalid/path/*', 'https://a..b/*'])
     assert.throws(() => setup([{...site, origins: [value]}]), /INVALID_OR_DUPLICATE_SITE/);
 });
+
+test('选项页在点击时同步申请缓存的域名，弹窗结束后以后台复查结果为准', async () => {
+  const events = [];
+  const runtime = {
+    async sendMessage({kind, action}) {
+      assert.equal(kind, 'ops-site-access-v1');
+      events.push(action);
+      return {ok: true, data: [{...site, origins: [...site.origins], granted: false}]};
+    }
+  };
+  let finish;
+  const client = createSiteAccessClient(runtime, {
+    request({origins}) {
+      events.push(origins);
+      return new Promise(resolve => { finish = resolve; });
+    }
+  });
+  await assert.rejects(client.request(site.id));
+  assert.deepEqual(events, []);
+  const [listed] = await client.list();
+  listed.origins[0] = 'https://other.example.invalid/*';
+  await assert.rejects(client.request('unknown'));
+  const pending = client.request(site.id);
+  assert.deepEqual(events, ['list', site.origins]);
+  finish(true);
+  assert.deepEqual(await pending, {...site, granted: false});
+  assert.deepEqual(events, ['list', site.origins, 'list']);
+});
+
+test('仅允许最近一次核实的站点，移除或校验失败后不得沿用旧白名单', async () => {
+  const registered = {...site, granted: false};
+  let data = [registered], prompts = 0;
+  const client = createSiteAccessClient({
+    async sendMessage({action}) {
+      assert.equal(action, 'list');
+      return {ok: true, data};
+    }
+  }, {
+    async request() { prompts++; return false; }
+  });
+  await client.list();
+  data = [];
+  await assert.rejects(client.request(site.id), /INVALID_SITE_REQUEST/);
+  await assert.rejects(client.request(site.id), /INVALID_SITE_REQUEST/);
+  for (const invalid of [registered, {...registered, id: 'other', origins: ['https://*/*']}]) {
+    data = [registered];
+    await client.list();
+    data = [registered, invalid];
+    await assert.rejects(client.list(), /INVALID_OR_DUPLICATE_SITE/);
+    await assert.rejects(client.request(site.id), /INVALID_SITE_REQUEST/);
+  }
+  assert.equal(prompts, 1);
+});

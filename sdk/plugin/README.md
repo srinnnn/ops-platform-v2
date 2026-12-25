@@ -89,7 +89,9 @@ export default {
 
 装配器将同一份 `installPortalBridge({origin, namespaces})` 和命名空间清单写入本地内容脚本，公共壳无模块时不监听业务消息。自备内容脚本可在隔离环境中直接调用该函数，保存返回值供卸载时调用。仅同源顶层页面可发送 `OPS_WORKSTATION_RPC_V1`，须带非空字符串 `requestId`、已登记的 `namespace`、非空字符串 `action`。默认 `payload` 序列化后最多 262144 个 UTF-8 字节。页面按请求编号和命名空间匹配 `OPS_WORKSTATION_RPC_RESULT_V1`，模块异常只返回 `MODULE_EXECUTION_FAILED`。
 
-顶层选项页通过 `createSiteAccessClient().list()` 读取已登记站点与当前授权状态。仅在本人点击授权时调用 `request(siteId)`。站点编号在扩展内唯一，权限范围使用已声明的精确 HTTPS 主机规则。授权被拒时 `granted` 为 `false`。
+顶层选项页用 `const access = createSiteAccessClient()` 创建客户端，渲染前用 `await access.list()` 读取已登记站点和授权状态。每次读取都会更新该客户端的白名单。站点编号在扩展内唯一，授权范围仅限精确的 `https://<host>/*` 规则。
+
+在本人点击授权的事件处理函数中直接调用同一客户端的 `access.request(siteId)`，调用前不要等待其他异步操作。客户端会同步调用页面的 `chrome.permissions.request`，未列入白名单的站点不会弹窗。弹窗结束后，客户端重新调用 `list()`，以后台核实的 `granted` 为准。可通过 `createSiteAccessClient(runtime, permissions)` 传入页面接口。页面缺少 `permissions.request` 时由后台核实站点并处理请求。
 
 ## 回执与恢复
 

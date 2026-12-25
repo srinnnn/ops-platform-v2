@@ -372,6 +372,32 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checker._check_readback_fix(before, {**after, "sdk/new.py": other})
 
+    def test_assembly_split_preserves_publishers_and_pins_every_removed_object(self):
+        from check_delivery_source import tree
+        history, before, after = map(tree, (checker.REFERENCE, checker.ASSEMBLY_BASE, checker.ASSEMBLY_SOURCE))
+        verified = checker._check_assembly_split(history, before, after)
+        removed = before.keys() - after.keys()
+        self.assertEqual(len(removed), 14)
+        other = after[checker.CONSUMERS["p1"]]
+        for name in removed:
+            self.assertIn(before[name][1], verified)
+            for old, start, result in (({**history, name: other}, before, after),
+                                       (history, {**before, name: other}, after),
+                                       (history, before, {**after, name: before[name]}),
+                                       (history, before, {**after, "other/" + name: before[name]})):
+                with self.assertRaises(ValueError):
+                    checker._check_assembly_split(old, start, result)
+        for name in ("backend/delivery/core-release/publish-toolkits.sh",
+                     "backend/delivery/core-release/publish-portable-toolkits.sh",
+                     "backend/README.md", "backend/docs/DEVELOPMENT.md"):
+            self.assertIn(history[name][1], verified)
+            self.assertIn(before[name][1], verified)
+            for result in ({**after, name: other}, {p: v for p, v in after.items() if p != name}):
+                with self.assertRaises(ValueError):
+                    checker._check_assembly_split(history, before, result)
+        with self.assertRaises(ValueError):
+            checker._check_assembly_split(history, before, {**after, "sdk/new.py": other})
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

@@ -530,6 +530,28 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checker._check_roster_split(history, before, {**after, "sdk/roster.js": before[name]})
 
+    def test_archived_references_preserve_materials_and_checker(self):
+        from check_delivery_source import tree
+        from check_governance import ARCHIVE_DIGESTS
+        from public_tree import MATERIALS
+        history, before, after = map(tree, (checker.REFERENCE, checker.REFERENCE_BASE, checker.REFERENCE_SOURCE))
+        verified = checker._check_reference_split(history, before, after)
+        self.assertEqual(before.keys() - after.keys(), set(ARCHIVE_DIGESTS))
+        self.assertEqual(len(verified), 17)
+        for p in (*MATERIALS, "UI.md", "scripts/check_acceptance.py", "scripts/local_acceptance.py"):
+            self.assertEqual(before[p], after[p])
+            with self.assertRaises(ValueError):
+                checker._check_reference_split(history, before, {**after, p: before["README.md"]})
+        for p in ARCHIVE_DIGESTS:
+            with self.assertRaises(ValueError):
+                checker._check_reference_split({k: v for k, v in history.items() if k != p}, before, after)
+            with self.assertRaises(ValueError):
+                checker._check_reference_split(history, before, {**after, p: before[p]})
+        for p in before.keys() & after.keys():
+            if before[p] != after[p]:
+                with self.assertRaises(ValueError):
+                    checker._check_reference_split(history, before, {**after, p: before[p]})
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

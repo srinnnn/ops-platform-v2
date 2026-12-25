@@ -114,6 +114,11 @@ ROSTER_HISTORY_SHA256 = "1fa1169634caf5ca151ae1d16e7b95aabde362dd0536edaed95b548
 ROSTER_BEFORE_SHA256 = "1e596b9f7d37fb8b6007d5058cecb7d8beeec220da0eb69046d7cda2ce692694"
 ROSTER_REMOVED_SHA256 = "131dec4298e0914be4dfbc4e4265507c5a5af5abc3356287b8e2b94d2adc258c"
 ROSTER_RESULT_SHA256 = "4b3a7e2b9c456250c538827a1bc50a61e07a380cdf80933244c7894f0adb2893"
+REFERENCE_BASE = "e1d5de40c72bed498730b6face31d876960e9373"
+REFERENCE_SOURCE = "a62d7b3495f2055cce6df2357a577248a2dbee60"
+REFERENCE_BEFORE_SHA256 = "1fc9e8d4b3f6ce8d4b081e9fbc8e6cbcff079bb70bbbc8eeb9925ff69b9ef500"
+REFERENCE_REMOVED_SHA256 = "d63f74a90edc56194d397b1e3f04fd3d4a99068a84d3f9d715448214fa7ffd33"
+REFERENCE_RESULT_SHA256 = "97cc51f642b3f266db6ffd523b79b0ec1117db3cd730937a246fa3a842dd059a"
 EXTRACTION = "6a2b96ffbfddc1a20882378794f47ce437c8834e"
 CLEANUP_BRANCH = "codex/core-governance"
 CHECK_FILES = {
@@ -581,6 +586,19 @@ def _check_roster_split(history, before, after):
     return {tree[p][1] for tree in (history, before) for p in sources}
 
 
+def _check_reference_split(history, before, after):
+    removed = before.keys() - after.keys()
+    changed = {p for p in before.keys() & after.keys() if before[p] != after[p]}
+    sources = removed | changed
+    if (after.keys() - before.keys() or len(removed) != 2 or len(changed) != 15
+            or any(history.get(p) != before[p] for p in removed)
+            or _originals_digest(before, sources) != REFERENCE_BEFORE_SHA256
+            or _originals_digest(before, removed) != REFERENCE_REMOVED_SHA256
+            or _originals_digest(after, changed) != REFERENCE_RESULT_SHA256):
+        raise ValueError("设计与来源原件须匹配固定版本，仅允许核准的引用、逐件检查与配套测试")
+    return {before[p][1] for p in sources}
+
+
 def _check_profile_batch(before, after):
     """Bind each path to its pre-change mode and blob in the approved ten-file batch."""
     changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
@@ -616,7 +634,8 @@ def _check_extraction(root, branch, base):
                            (PREVIEW_BASE, PREVIEW_SOURCE), (PREVIEW_SOURCE, ADAPTER_BASE),
                            (ADAPTER_BASE, ADAPTER_SOURCE), (ADAPTER_SOURCE, CONTRACT_BASE),
                            (CONTRACT_BASE, CONTRACT_SOURCE), (CONTRACT_SOURCE, ROSTER_BASE),
-                           (ROSTER_BASE, ROSTER_SOURCE), (ROSTER_SOURCE, "HEAD")):
+                           (ROSTER_BASE, ROSTER_SOURCE), (ROSTER_SOURCE, REFERENCE_BASE),
+                           (REFERENCE_BASE, REFERENCE_SOURCE), (REFERENCE_SOURCE, "HEAD")):
         if _git(root, "merge-base", earlier, later).strip() != earlier:
             raise ValueError("清理版本与原件历史不一致")
     before, fixed = tree(COVERAGE["commit"]), tree(EXTRACTION)
@@ -650,7 +669,8 @@ def _check_extraction(root, branch, base):
     common, proxy = tree(PREVIEW_SOURCE), tree(ADAPTER_BASE)
     adapted, documented = tree(ADAPTER_SOURCE), tree(CONTRACT_BASE)
     published, bundled = tree(CONTRACT_SOURCE), tree(ROSTER_BASE)
-    detached, current = tree(ROSTER_SOURCE), tree("HEAD")
+    detached, prior_docs = tree(ROSTER_SOURCE), tree(REFERENCE_BASE)
+    references, current = tree(REFERENCE_SOURCE), tree("HEAD")
     _check_profile_batch(scoped, source)
     check_source_blobs({scoped[p][1] for p in scoped if scoped[p] != source[p]})
     history = tree(REFERENCE)
@@ -672,6 +692,7 @@ def _check_extraction(root, branch, base):
     check_source_blobs(_check_preview_adapter(history, proxy, adapted))
     check_source_blobs(_check_contract_split(history, documented, published))
     check_source_blobs(_check_roster_split(history, bundled, detached))
+    check_source_blobs(_check_reference_split(history, prior_docs, references))
     for start, end, allowed in ((fixed, previous, CHECK_FILES), (previous, scoped, SCOPE_FILES),
                                 (source, archived, PROFILE_CHECKS), (public, desktop, PROFILE_CHECKS),
                                 (candidate, combined, PROFILE_CHECKS), (public_tools, services, PROFILE_CHECKS),
@@ -683,12 +704,13 @@ def _check_extraction(root, branch, base):
                                 (common, proxy, PROFILE_CHECKS),
                                 (adapted, documented, PROFILE_CHECKS),
                                 (published, bundled, PROFILE_CHECKS),
-                                (detached, current, PROFILE_CHECKS)):
+                                (detached, prior_docs, PROFILE_CHECKS),
+                                (references, current, PROFILE_CHECKS)):
         changed = {p for p in start.keys() | end.keys() if start.get(p) != end.get(p)}
         if changed - allowed:
             raise ValueError(f"清理后出现范围外改动 {sorted(changed - allowed)[0]}")
     validate_public_candidate(current)
-    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != ROSTER_SOURCE:
+    if _read(root / "governance/public-platform-candidate.json")["source_commit"] != REFERENCE_SOURCE:
         raise ValueError("清理范围必须与登记的公共版本一致")
 
 
@@ -705,7 +727,7 @@ def check_delta(root, base):
     cleanup = requested == REFERENCE and branch == CLEANUP_BRANCH
     if cleanup:
         _check_extraction(root, branch, base)
-        base = ROSTER_SOURCE
+        base = REFERENCE_SOURCE
     new = _names(root, "ls-files", "--others", "--exclude-standard")
     diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv")
     # Also examine the index: an unstaged reversal must not hide a staged violation.

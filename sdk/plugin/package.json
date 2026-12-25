@@ -1,6 +1,6 @@
 {
   "name": "@ops-platform/plugin-sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "中台浏览器扩展的设备登记、连接状态和版本核对",
   "type": "module",
   "license": "UNLICENSED",
@@ -16,6 +16,8 @@
   "files": [
     "index.mjs",
     "index.d.ts",
+    "bridge.mjs",
+    "site-access.mjs",
     "connection.mjs",
     "worker.mjs",
     "vault.mjs",

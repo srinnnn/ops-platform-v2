@@ -20,11 +20,15 @@ async function mount(name, overrides) {
     close(value) { this.open = false; this.returnValue = value; this.onclose(); }
   };
   const buttons = [];
+  if (nodes.sites) {
+    nodes.sites.hidden = true;
+    nodes['site-list'].replaceChildren = (...rows) => {nodes.sites.rows = rows;};
+  }
   if (nodes.actions) nodes.actions.replaceChildren = (...items) => buttons.splice(0, buttons.length, ...items);
   const context = vm.createContext({
     TextEncoder, AbortSignal, chrome: {runtime}, window: {addEventListener() {}},
     document: {getElementById: id => nodes[id], querySelector: () => dialog,
-      createElement: () => ({}), querySelectorAll: () => [...buttons]},
+      createElement: () => ({append(...children) { this.children = children; }}), querySelectorAll: () => [...buttons]},
     ...overrides
   });
   const modules = new Map();
@@ -63,12 +67,20 @@ assert.match(popup.nodes['options-error'].textContent, /未能打开/);
 
 let view = {state: 'connected', mode: 'active', name: 'demo', handle: 'only-one'};
 const calls = [];
+let sites = [];
 runtime.sendMessage = async message => {
+  if (message.kind === 'ops-site-access-v1') {
+    if (message.action === 'list') return {ok: true, data: sites};
+    assert.equal(message.action, 'request');
+    assert.equal(message.siteId, sites[0].id);
+    return {ok: true, data: {...sites[0], granted: true}};
+  }
   calls.push(message.action);
   return view;
 };
 let poll;
 const options = await mount('options', {setInterval(fn) { poll = fn; }});
+assert.equal(options.nodes.sites.hidden, true);
 const click = text => options.buttons.find(b => b.textContent === text).onclick();
 const switched = () => runtime.onMessage.listener({kind: 'workstation-device-changed'}, {id: runtime.id});
 assert.equal(options.nodes.title.textContent, '设备已连接');
@@ -99,3 +111,13 @@ await checking;
 assert.equal(options.nodes.name.textContent, '');
 assert.equal(options.nodes.title.textContent, '使用人已变更');
 assert.equal(options.buttons.length, 0);
+
+sites = [{id: 'store', label: '示例网站', granted: false}];
+const assembled = await mount('options', {setInterval() {}});
+assert.equal(assembled.nodes.sites.hidden, false);
+const [status, authorize] = assembled.nodes.sites.rows[0].children;
+assert.equal(status.textContent, '示例网站 · 未授权');
+await authorize.onclick();
+assert.equal(status.textContent, '示例网站 · 已授权');
+await authorize.onclick();
+assert.equal(status.textContent, '示例网站 · 未授权');

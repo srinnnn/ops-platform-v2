@@ -1,5 +1,6 @@
 import { connection, origin, validEmployee } from './connection.mjs';
 import { versionPattern } from './release.mjs';
+import { siteAccess, siteHandler } from './site-access.mjs';
 import { vault } from './vault.mjs';
 
 const alarm = 'ops-platform-device-check';
@@ -9,13 +10,22 @@ const controls = 'ops-device-control-v1';
 const owner = 'ops-device-owner-v1';
 const changed = 'workstation-device-changed';
 
-export function installWorker(browser = globalThis.chrome) {
+export function installWorker(browser = globalThis.chrome, options = {}) {
   const {runtime, alarms, tabs} = browser;
   if (installed.has(runtime)) return;
-  const {version, options_ui: options} = runtime.getManifest();
-  if (!versionPattern.test(version) || !options?.page || options.open_in_tab !== true)
+  const collectors = new Map();
+  for (const module of options.modules ?? []) {
+    const name = module?.namespace;
+    if (typeof name !== 'string' || !/^[a-z][a-z0-9_-]{1,31}$/.test(name) ||
+        collectors.has(name) || typeof module.handleMessage !== 'function')
+      throw Error('INVALID_OR_DUPLICATE_COLLECTOR_MODULE');
+    collectors.set(name, module);
+  }
+  const handleSite = siteHandler(collectors.values(), browser.permissions);
+  const {version, options_ui} = runtime.getManifest();
+  if (!versionPattern.test(version) || !options_ui?.page || options_ui.open_in_tab !== true)
     throw Error('请使用三段式扩展版本号，并将扩展选项配置为在标签页打开。');
-  const page = runtime.getURL(options.page);
+  const page = runtime.getURL(options_ui.page);
   async function schedule(enabled) {
     const current = await alarms.get(alarm);
     if (!enabled) {
@@ -37,9 +47,35 @@ export function installWorker(browser = globalThis.chrome) {
   runtime.onInstalled.addListener(wake);
   alarms.onAlarm.addListener(event => { if (event.name === alarm) wake(); });
 
+  async function dispatch(module, request, tabId) {
+    try {
+      if (module.requiresDeviceBinding && (await run('view')).mode !== 'active')
+        return {ok: false, error: 'DEVICE_BINDING_REQUIRED'};
+      const data = await module.handleMessage(request, {tabId, origin});
+      return {ok: true, data};
+    } catch {
+      return {ok: false, error: 'MODULE_EXECUTION_FAILED'};
+    }
+  }
+
   runtime.onMessage.addListener((message, sender, reply) => {
-    if (sender.id !== runtime.id || sender.frameId !== 0 || !Number.isInteger(sender.tab?.id) ||
+    if (sender?.id !== runtime.id || sender.frameId !== 0 || !Number.isInteger(sender.tab?.id) ||
         sender.tab.pendingUrl || sender.url !== sender.tab.url) return false;
+    if (message?.kind === 'ops-collector-rpc-v1') {
+      const {namespace, action, payload} = message;
+      const module = collectors.get(namespace);
+      if (!module || sender.origin !== origin || !sender.url?.startsWith(origin + '/') ||
+          typeof action !== 'string' || !action.trim() ||
+          Object.keys(message).some(key => !['kind', 'namespace', 'action', 'payload'].includes(key))) return false;
+      void dispatch(module, {namespace, action, payload}, sender.tab.id).then(reply);
+      return true;
+    }
+    if (message?.kind === siteAccess) {
+      if (sender.url !== page) return false;
+      void handleSite(message).then(data => reply({ok: true, data}),
+        () => reply({ok: false, error: 'SITE_ACCESS_FAILED'}));
+      return true;
+    }
     if (message?.kind === owner) {
       if (sender.origin !== origin || !sender.url?.startsWith(origin + '/') ||
           Object.keys(message).length !== 2 || !validEmployee(message.employee_id)) return false;

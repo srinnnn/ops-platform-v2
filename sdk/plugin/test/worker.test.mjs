@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import * as sdk from '@ops-platform/plugin-sdk';
+import {vault} from '../vault.mjs';
 
 const origin = 'https://rscsiyu-sit.baozun.com';
 
@@ -75,7 +76,9 @@ test('安装后仅接受同一扩展的顶层选项页操作，重启后恢复�
     calls.push({url, options});
     return {url, status: 404, text: async () => JSON.stringify({error: {code: 'DEVICE_BINDING_NOT_READY'}})};
   });
-  assert.deepEqual(Object.keys(sdk).sort(), ['checkRelease', 'compareRelease', 'createDeviceClient', 'installWorker']);
+  assert.deepEqual(Object.keys(sdk).sort(), [
+    'checkRelease', 'compareRelease', 'createDeviceClient', 'createSiteAccessClient', 'installPortalBridge', 'installWorker'
+  ]);
   sdk.installWorker(browser);
   sdk.installWorker(browser);
   assert.equal(onMessage.listeners.size, 1);
@@ -124,6 +127,49 @@ test('安装后仅接受同一扩展的顶层选项页操作，重启后恢复�
   assert.equal(onMessage.listeners.size, 1);
   assert.deepEqual(await client.cancel(approval.handle), {state: 'switched', mode: 'switched'});
   assert.equal(alarms.size, 0);
+});
+
+test('采集只接收中台顶层消息，异常不影响其他模块或暂停中的登记', async t => {
+  const runtime = {
+    id: 'fixture', onMessage: event(), onStartup: event(), onInstalled: event(),
+    getURL: file => 'chrome-extension://fixture/' + file,
+    getManifest: () => ({version: '0.3.0', options_ui: {page: 'options.html', open_in_tab: true}})
+  };
+  const browser = {runtime, alarms: {onAlarm: event(), get: async () => undefined}};
+  const handler = {namespace: 'demo', async handleMessage(request, context) { return {request, context}; }};
+  for (const modules of [[handler, handler], [{...handler, namespace: 'A'}], [{namespace: 'demo'}]])
+    assert.throws(() => sdk.installWorker(browser, {modules}), /INVALID_OR_DUPLICATE_COLLECTOR_MODULE/);
+  sdk.installWorker(browser, {modules: [
+    handler, {...handler, namespace: 'bound', requiresDeviceBinding: true},
+    {namespace: 'broken', handleMessage() { throw Error('private'); }}
+  ]});
+  const receive = [...runtime.onMessage.listeners][0];
+  const sender = {id: runtime.id, origin, frameId: 0, url: origin + '/', tab: {id: 7, url: origin + '/'}};
+  const message = {kind: 'ops-collector-rpc-v1', namespace: 'demo', action: 'pause', payload: {id: 2}};
+  for (const from of [{...sender, frameId: 1}, {...sender, origin: origin + '.invalid'}, {...sender, id: 'other'}])
+    assert.equal(receive(message, from, assert.fail), false);
+  for (const fields of [{namespace: 'other'}, {handle: 'x'}, {kind: 'ops-device-control-v1'}, {action: ''}])
+    assert.equal(receive({...message, ...fields}, sender, assert.fail), false);
+  const send = namespace => new Promise(resolve => {
+    assert.equal(receive({...message, namespace}, sender, resolve), true);
+  });
+  const expected = {ok: true, data: {
+    request: {namespace: 'demo', action: 'pause', payload: {id: 2}}, context: {origin, tabId: 7}
+  }};
+  assert.deepEqual(await send('demo'), expected);
+  globalThis.indexedDB = indexedStorage();
+  t.after(() => {delete globalThis.indexedDB;});
+  const paused = {
+    schema: 1, mode: 'paused', version: '0.3.0', offset: 0, handle: 'current', name: 'Chrome 浏览器 123abc',
+    binding: {origin, employee_id: 'user', resource_id: 'demo', resource_generation: 1,
+      expires_at: new Date(Date.now() + 3600000).toISOString(),
+      device_bearer: 'opsr.' + 'a'.repeat(32) + '.' + 'A'.repeat(43)}
+  };
+  await vault.save(paused);
+  assert.deepEqual(await send('bound'), {ok: false, error: 'DEVICE_BINDING_REQUIRED'});
+  assert.deepEqual(await send('broken'), {ok: false, error: 'MODULE_EXECUTION_FAILED'});
+  assert.deepEqual(await send('demo'), expected);
+  assert.deepEqual(await vault.load(), paused);
 });
 
 test('中台脚本只在指定来源顶层核对本人，不采信页面身份或迟到的回包', async () => {

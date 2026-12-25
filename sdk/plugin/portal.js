@@ -1,8 +1,9 @@
 // Classic MV3 content script. Keep the current login in the isolated top frame.
-(() => {
+((installPortalBridge, namespaces) => {
   'use strict';
   const origin = 'https://rscsiyu-sit.baozun.com';
   if (typeof window === 'undefined' || window !== window.top || location.origin !== origin) return;
+  if (namespaces?.length) installPortalBridge({origin, namespaces});
   const url = origin + '/api/core/v1/me';
   let timer, pending;
   function cancel() {
@@ -47,4 +48,4 @@
   });
   window.addEventListener('focus', observe);
   start();
-})();
+})(/* ASSEMBLED_BRIDGE_ARGUMENTS */);

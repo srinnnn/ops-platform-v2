@@ -1,11 +1,13 @@
 {
-  "commit": "e2a6cd1122eb92c6913b8679761f422104d8c695",
+  "sdk_version": "0.2.0",
   "files": {
+    "bridge.mjs": "5e96106dc0e621af13187e0bf526d70d0c54b8d88fceb50a5a0a28b1ebbfe296",
     "connection.mjs": "27a9d880e3478e0139b0259a1fd16f6cf45a20b70f005f3269a0d10e9c6c748a",
-    "index.mjs": "bf37db953e74065278876eafeb296c6609e0a6f39f12f1d15f2ddde3299ad811",
-    "portal.js": "3d30477b5afe279b12de5d8eb1852c772b7fe666a5e53abcc5761af7ffef41bd",
+    "index.mjs": "15fd5d3953a4216bcad8df299a762dfd5d4a30731544f6b4e34ed7ceb365a99e",
+    "portal.js": "ae55e8966681514927d16f10fcc760957b2a4a7ef8a331bb51fd8e85efe98c81",
     "release.mjs": "f5d8291ab7e5d8bd79dba2e45c9c0182d6f8e0ca1f345dad3050b45cabe8d65c",
+    "site-access.mjs": "638805542a65f8936dc2fab3332eb6281b05a89010c63dc157af83dedddfcddb",
     "vault.mjs": "312eb70c79b06832b10d781777461ddbe098f9e131e9e31dca551b7dea4396ae",
-    "worker.mjs": "515dd9f7c01071dd8c3808558886141a89767a4568982147e19223688b56ec97"
+    "worker.mjs": "c88e34f8922b7c4f30358ff6202eb70ffc462217fe9a710382e11867f3f56512"
   }
 }

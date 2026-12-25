@@ -54,6 +54,9 @@ button:disabled { background: var(--dw-muted); cursor: wait; }
 
 header span { color: var(--dw-muted); font-size: 12px; }
 #device p:not(:empty) { margin-top: 6px; }
+#sites { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--dw-line); }
+#sites p { overflow-wrap: anywhere; }
+#sites button { margin-top: 6px; }
 #device-info dd { max-width: 74%; text-align: right; overflow-wrap: anywhere; }
 #actions, form { display: flex; flex-wrap: wrap; gap: 8px; }
 #actions button, form button {

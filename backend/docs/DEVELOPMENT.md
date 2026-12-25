@@ -688,6 +688,8 @@ BEE 以 `secret_provider.bindings` 将每条范围的 `verifier_ref` 绑定到�
 
 ### Bee 滚动启用 ADR-023 首批试点
 
+以下步骤仅供核查历史部署。当前基础镜像不包含试点安装包，不能按这套步骤启用。
+
 适用前提是上海 SIT 已完成碧柔 P4 工作区启用，完整部署源码为 `3281b3aba7bc5d248d36a7108f0409e958c86fc6`，数据库已登记 0010/0011。新镜像保留现有碧柔签名密钥、凭据和工作区配置版本，增加 ANF、HCO、BAPE 和碧柔 P1 四个独立工作区范围。通过 Bee 秘密分别提供 `OPS_CORE_TASK_WORKSPACE_ANF_SECRET_SHA256`、`OPS_CORE_TASK_WORKSPACE_HCO_SECRET_SHA256`、`OPS_CORE_TASK_WORKSPACE_BAPE_SECRET_SHA256` 和 `OPS_CORE_TASK_WORKSPACE_BIORE_P1_SECRET_SHA256`。摘要原值由对应功能服务在其环境中持有。BAPE 安装包需由目标镜像提供并通过镜像内发布演练。
 
 1. 设置 `OPS_CORE_SIT_WORKSPACE_MODE=pilot-bridge` 后发布。保留现有碧柔三项工作负载秘密，移除此前的首次发布、源码续登记和工作区启用请求。新副本按旧登记提供碧柔服务，校验新范围及独立凭据配置。通过 Bee 确认所有副本已切换到目标镜像、输出 `PILOT_WORKSPACE_BRIDGE_READY` 且 `GET /customize_health` 返回 200。旧镜像副本全部退出后再进入下一步。
@@ -695,21 +697,11 @@ BEE 以 `secret_provider.bindings` 将每条范围的 `verifier_ref` 绑定到�
 3. 确认所有副本输出 `PILOT_WORKSPACE_ACTIVE_READY` 且就绪检查返回 200。清除启用请求，保留 `pilot-active`，用同一镜像做无写入重启验证。在 Portal 的对应品牌工具集中，用有权限的员工会话核对 ANF、HCO、BAPE 的安装目录、版本和下载摘要。
 
 若启用失败，核对 Bee 日志和数据库登记状态。登记提交前可保留目标镜像的 `pilot-bridge` 副本。已复制的安装包可在同一不可变清单下安全重试。提交后只使用支持新登记的镜像，目标镜像的 `pilot-bridge` 仍支持原碧柔工作区。以后若变更已登记源码或范围，先建立相应的有界续登记契约。
-## BAPE 安装包的 Core NAS 发布
+## 旧版试点安装包
 
-功能仓准备活动复查本机工具、V24 核验工具和 P4 Windows 执行程序。镜像构建输入位于 `delivery/core-release/pilot`。`archives` 保存由 SHA-256 标识的 ZIP 分片，`catalogs/{anf,hco,bape}` 分别保存品牌应用目录与校验清单。共享的执行程序只组装一次。
+当前基础镜像仅复制已核验的中台产物，并检查镜像内没有旧安装包目录。旧版[组装脚本、清单和配方](https://github.com/srinnnn/ops-platform-v2/tree/e417ef87fb49d2a332a533bf7c227dbdccb044c5/backend/delivery/core-release)和[发布步骤](https://github.com/srinnnn/ops-platform-v2/blob/e417ef87fb49d2a332a533bf7c227dbdccb044c5/backend/docs/DEVELOPMENT.md#L698-L712)可按固定提交核对。清单只记录预期摘要，缺少原始分片时无法据此重建安装包。
 
-Core Dockerfile 将分片组装到 `/opt/ops-core-release/pilot-toolkits`，核对各品牌的两个 ZIP 和目录摘要，再以 UID/GID 700 演练首次发布和幂等重放。发布先保存校验通过的不可变 ZIP，再原子替换并读回 `brand-toolkits/<品牌ID>/<应用ID>/catalog.json`。任一品牌发布失败时，续登记不会推进。已经发布的品牌目录可按相同摘要重放。
-
-V24 安装包不含历史店铺的导出契约、验证证据或员工信息。现场负责人通过员工环境配置本期已批准的店铺契约、证据和设备身份。
-
-该范围的员工需要应用 `view` 权限。变更应用配置后从任一 Core 副本核对目录和下载摘要，并检查另一品牌的拒绝行为。
-
-### 首批 P4 试点工具集兼容
-
-ANF 和 HCO 的 `p4-anf-hco-review` 从各自 NAS 品牌目录提供 `anf-hco-review-tool` 和 `p4-pilot-worker`。BAPE 仅提供 `bape-catalog-collector`。构建从现有基础包与增量重建已批准 ZIP，在镜像内校验摘要后将它复制到只读目录。员工下载前 Core 再核对完整摘要。切换 BAPE 下载使用正常镜像发布，原有 NAS 目录可继续按其他品牌的既有流程维护。
-
-Portal 使用既有品牌工具集接口获取员工采集包，按清单内下载地址请求并校验摘要。发布后在具有对应品牌权限的员工会话核对下载内容。隔离环境可运行 `go test ./internal/core -run 'Test(BioreCoreToolkit|BapeApplicationToolkit|AnfHcoApplicationToolkit)' -count=1`。
+保留历史升级调用的两个发布脚本。它们仍需先前环境提供相应的安装材料。当前基础镜像不提供这些材料，也不应执行旧版发布步骤。
 
 ## P4 跨电脑接单候选验证
 

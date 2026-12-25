@@ -144,7 +144,7 @@ PostgreSQL 字典支持显式导入、发布、历史查询和回退。Core 提�
 
 Portal 品牌工具集可通过 Core 读取和下载碧柔安装包。发布侧将目录清单及 ZIP 放在 Core 共享 NAS 的 `brand-toolkits/biore/` 下。[工具集准备与核对](docs/DEVELOPMENT.md#碧柔品牌工具集)
 
-ANF、HCO 和 BAPE 通过同一 Portal 工具集按各自品牌和 P4 应用下载安装包。[首批 P4 试点工具集](docs/DEVELOPMENT.md#首批-p4-试点工具集兼容)
+公共中台镜像不组装或分发试点安装包。旧版的清单、组装脚本和配方可按[历史版本](docs/DEVELOPMENT.md#旧版试点安装包)找回。
 
 Core 提供工作负载使用的任务工作区持久化接口。首个接入范围为碧柔 P4，其他首批试点通过独立范围授权接入。业务应用继续负责状态推进，Core 保存状态快照和并发修订。[配置与迁移](docs/DEVELOPMENT.md#任务工作区配置和迁移)
 

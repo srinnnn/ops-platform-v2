@@ -20,6 +20,32 @@ import (
 	"time"
 )
 
+func setTestSITPortalOrigin(t *testing.T) string {
+	t.Helper()
+	const host = "portal.example.test"
+	t.Setenv(sitPortalHostEnv, host)
+	return "https://" + host
+}
+
+func TestSITExportEndpointBoundaries(t *testing.T) {
+	maxHost := strings.Repeat(strings.Repeat("a", 63)+".", 3) + strings.Repeat("b", 61)
+	for _, tc := range []struct {
+		host, gateway, origin string
+		want                  sitExportEndpoints
+	}{
+		{maxHost, maxHost + ":65535", "https://[::1]:8443", sitExportEndpoints{maxHost, maxHost + ":65535", "https://[::1]:8443"}},
+		{maxHost + "c", "[fe80::1%eth0]:443", "https://fun\u00a0ctions.invalid", sitExportEndpoints{}},
+		{"a\u0080b", maxHost + "cc:65535", "https://functions.invalid", sitExportEndpoints{FunctionsOrigin: "https://functions.invalid"}},
+		{"a", "[::1]:1", "http://functions.invalid", sitExportEndpoints{PortalHost: "a", PortalGateway: "[::1]:1"}},
+	} {
+		env := map[string]string{sitPortalHostEnv: tc.host, sitPortalGatewayEnv: tc.gateway, sitExportFunctionsOriginEnv: tc.origin}
+		got := loadSITExportEndpoints(func(key string) string { return env[key] })
+		if got != tc.want {
+			t.Errorf("endpoints for %q = %+v, want %+v", env, got, tc.want)
+		}
+	}
+}
+
 func setupExportShopEmployee(t *testing.T, actions ...string) (*App, string) {
 	t.Helper()
 	if len(actions) == 0 {

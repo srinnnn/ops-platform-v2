@@ -8,36 +8,107 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"os"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const ExportShopsPath = "/api/core/v1/export/pilot-shops"
 
-const exportShopFunctionsOrigin = "https://rsc-1zu-ops-p1-data.sit.svc.cluster.local:8443"
-const shanghaiPortalHost = "rscsiyu-sit.baozun.com"
-const shanghaiPortalGateway = "10.90.2.10:443"
+const (
+	sitExportFunctionsOriginEnv = "OPS_CORE_SIT_EXPORT_FUNCTIONS_ORIGIN"
+	sitPortalHostEnv            = "OPS_CORE_SIT_PORTAL_HOST"
+	sitPortalGatewayEnv         = "OPS_CORE_SIT_PORTAL_GATEWAY"
+)
 
-func (a *App) shanghaiPortalConfigured() bool {
+type sitExportEndpoints struct {
+	PortalHost      string
+	PortalGateway   string
+	FunctionsOrigin string
+}
+
+func loadSITExportEndpoints(getenv func(string) string) sitExportEndpoints {
+	var endpoints sitExportEndpoints
+	if host := getenv(sitPortalHostEnv); validSITPortalHost(host) {
+		endpoints.PortalHost = host
+	}
+	if gateway := getenv(sitPortalGatewayEnv); validSITPortalGateway(gateway) {
+		endpoints.PortalGateway = gateway
+	}
+	if origin := getenv(sitExportFunctionsOriginEnv); validBEEPublicOrigin(origin) && !hasSITEndpointWhitespaceOrControl(origin) {
+		endpoints.FunctionsOrigin = origin
+	}
+	return endpoints
+}
+
+func hasSITEndpointWhitespaceOrControl(raw string) bool {
+	return strings.IndexFunc(raw, unicode.IsSpace) >= 0 || strings.IndexFunc(raw, unicode.IsControl) >= 0
+}
+
+func validSITPortalHost(host string) bool {
+	if len(host) == 0 || len(host) > 253 || hasSITEndpointWhitespaceOrControl(host) ||
+		strings.ContainsAny(host, ":/?#@\\[]") || strings.HasPrefix(host, ".") ||
+		strings.HasSuffix(host, ".") || strings.Contains(host, "..") {
+		return false
+	}
+	origin := "https://" + host
+	if !validBEEPublicOrigin(origin) {
+		return false
+	}
+	u, err := url.Parse(origin)
+	return err == nil && u.Host == host && u.Hostname() == host && u.Port() == ""
+}
+
+func validSITPortalGateway(raw string) bool {
+	if len(raw) > 260 || hasSITEndpointWhitespaceOrControl(raw) {
+		return false
+	}
+	host, portStr, err := net.SplitHostPort(raw)
+	if err != nil || host == "" {
+		return false
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 || strconv.Itoa(port) != portStr {
+		return false
+	}
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.Zone() == ""
+	}
+	return validSITPortalHost(host)
+}
+
+func (e sitExportEndpoints) matchesPortalOrigin(origin string) bool {
+	return e.PortalHost != "" && origin == "https://"+e.PortalHost
+}
+
+func isSITPortalOrigin(origin string) bool {
+	return loadSITExportEndpoints(os.Getenv).matchesPortalOrigin(origin)
+}
+
+func (a *App) sitPortalConfigured(endpoints sitExportEndpoints) bool {
 	return a.Config.HA != nil && a.Config.HA.DeploymentEnvironment == "sit" &&
-		a.Config.HA.ClusterID == sitWorkspaceCluster && a.Config.PublicOrigin == "https://"+shanghaiPortalHost
+		a.Config.HA.ClusterID == sitWorkspaceCluster && endpoints.matchesPortalOrigin(a.Config.PublicOrigin)
 }
 
 // InstallSITExportEmployeePortal keeps the Core checks in front of the existing
 // public P4 employee handlers. Device operations require the private TLS listener.
 func (a *App) InstallSITExportEmployeePortal() {
-	if !a.shanghaiPortalConfigured() {
+	endpoints := loadSITExportEndpoints(os.Getenv)
+	if !a.sitPortalConfigured(endpoints) || endpoints.PortalGateway == "" {
 		return
 	}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	transport := &http.Transport{
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			if addr != shanghaiPortalHost+":443" {
+			if addr != endpoints.PortalHost+":443" {
 				return nil, fail("EXPORT_PORTAL_ORIGIN_INVALID", 503)
 			}
-			return dialer.DialContext(ctx, network, shanghaiPortalGateway)
+			return dialer.DialContext(ctx, network, endpoints.PortalGateway)
 		},
 		MaxResponseHeaderBytes: 16 << 10, IdleConnTimeout: 30 * time.Second,
 	}
@@ -64,12 +135,13 @@ type exportShopList struct {
 
 // InstallSITExportShops registers the fixed EXPORT business scope and its authenticated callbacks.
 func (a *App) InstallSITExportShops(roots *x509.CertPool) (http.Handler, error) {
-	if roots == nil || !a.shanghaiPortalConfigured() {
+	endpoints := loadSITExportEndpoints(os.Getenv)
+	if roots == nil || !a.sitPortalConfigured(endpoints) || endpoints.FunctionsOrigin == "" {
 		return nil, fail("EXPORT_SHOPS_TLS_SCOPE_INVALID", 503)
 	}
 	client := &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, MaxResponseHeaderBytes: 16 << 10, IdleConnTimeout: 30 * time.Second}}
-	return a.registerExportShops(client, exportShopFunctionsOrigin), nil
+	return a.registerExportShops(client, endpoints.FunctionsOrigin), nil
 }
 
 func (a *App) registerExportShopList(client *http.Client, origin string) {

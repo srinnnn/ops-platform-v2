@@ -34,7 +34,7 @@ func (a *App) sendNotificationCard(ctx context.Context, sender TaskNotificationS
 	task := mapString(ex.Envelope, "task_id")
 	link := ""
 	owner := b.EmployeeID == ex.EmployeeID && b.BrandID == "" && b.ApplicationID == "" && b.Kind == "person"
-	if owner && a.Config.PublicOrigin == "https://"+shanghaiPortalHost && reviewNotificationScope(ex) {
+	if owner && isSITPortalOrigin(a.Config.PublicOrigin) && reviewNotificationScope(ex) {
 		link = a.Config.PublicOrigin + "/workspace/history?brand_id=" + url.QueryEscape(ex.BrandID)
 	}
 	body := row.Text

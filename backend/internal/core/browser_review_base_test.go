@@ -170,7 +170,7 @@ func TestBrowserReviewFormalDispatch(t *testing.T) {
 				t.Fatal(err, message)
 			}
 			detail("INCOMPLETE")
-			f.a.Config.PublicOrigin = "https://" + shanghaiPortalHost
+			f.a.Config.PublicOrigin = setTestSITPortalOrigin(t)
 			sender := &cardCapture{}
 			for _, to := range []string{"user", "recipient"} {
 				f.a.sendNotificationCard(context.Background(), sender, ex, TaskNotificationRecipientBinding{Kind: "person", EmployeeID: to}, TaskNotification{Kind: "person", Trigger: "RESULT:00", Text: message})

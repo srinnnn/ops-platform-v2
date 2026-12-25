@@ -5,7 +5,7 @@
 
 主控 srin 按实际分支与任务调度。中台 Agent 负责公共能力目录、基础实现和治理检查，不能自行签发验收结论。开工读取[项目记忆](.srin/MEMORY.md)、[规则索引](RULES-INDEX.md)、[治理入口](docs/CORE-GOVERNANCE.md)及本分支对应的 `.srin/tasks/<任务>/TASK_STATE.md`。没有同名记录就核对原始目标，不接续根目录其他任务。
 
-- 中台自身先治理。每个在用分支有独立 Agent、工作范围、记忆和任务记录。既有分支逐一核实后就地纳入。品牌长期分支不关闭、不删除、不互并，AF/HCO 共用一个品牌项目，两个店铺范围各自留证。
+- 中台自身先治理。每个在用分支有独立 Agent、工作范围、记忆和任务记录。既有分支逐一核实后就地纳入。品牌长期分支不关闭、不删除、不互并，共用一个品牌项目的两家店铺分别授权、各自留证，归属按主线外已核准登记核对。
 - 品牌只调用已发布的 SDK。公共 SDK 的新增、修改、修复、重构、升级和废弃，须先列出现有版本与消费者、接口缺口实证、替代方案、影响、成本、恢复和验证方式，由钱陈逐项批准。变更范围扩大须重新批准。未批准时仅调查和规划相关接口。
 - 可由程序判定的边界和验收必须有代码检查。每项开发须核对专项、当前项目回归、中台、所有已接入品牌和公共插件冒烟。缺项、跳过或错版不得放行。GitHub 治理在先，公司 SIT 真实业务另验。不开启 GitHub 分支保护，受控交付单独核验。
 
@@ -46,7 +46,7 @@ Before development, read the [rules index](RULES-INDEX.md), [migration governanc
 
 ### 1. 读取规则，核对现场
 
-依次读取本文件、[规则索引](RULES-INDEX.md)、[基础边界](governance/zh-CN/foundation-boundary.md)、目标目录适用的AGENTS、接口/数据库契约。涉及页面或客户端界面时，读取[UI.md](UI.md)和[完整Demo](docs/design/approved-workspace-admin.html)，核对当前组件、路由和实际交互。
+依次读取本文件、[规则索引](RULES-INDEX.md)、[基础边界](governance/zh-CN/foundation-boundary.md)、目标目录适用的AGENTS、接口/数据库契约。涉及页面或客户端界面时，读取[UI.md](UI.md)和[完整Demo](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/docs/design/approved-workspace-admin.html)，核对当前组件、路由和实际交互。
 
 恢复任务先读对应工作树已有的 `TASK_STATE.md`，再核对仓库、remote、分支、HEAD、工作区、提交与操作回执。读取远端main实际SHA和[分支记录](governance/branch-register.json)，不能把旧本地main、历史快照或AI口头汇报当成最新事实。超时或写入结果未知时，先确认是否已经成功，再决定后续动作。
 

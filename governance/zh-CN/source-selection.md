@@ -9,7 +9,7 @@ version: 1.0
 
 ## 来源决定
 
-[来源登记](../source-refs.json)记录所选分支和开放 PR。[历史登记](../source-history.json)列出盘点时的远端分支、标签、指向不同版本的本地分支头及源 PR 提交。作者及父提交保存在原始 Git 对象中，可从源仓或隔离镜像按 SHA 查回。历史发布包、现场配置和业务数据保存在原受控位置。
+[来源登记](../source-refs.json)记录所选分支和开放 PR。[历史登记](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/governance/source-history.json)列出盘点时的远端分支、标签、指向不同版本的本地分支头及源 PR 提交。作者及父提交保存在原始 Git 对象中，可从源仓或隔离镜像按 SHA 查回。历史发布包、现场配置和业务数据保存在原受控位置。
 
 | 源仓 | V2 处理 |
 | --- | --- |
@@ -21,7 +21,7 @@ version: 1.0
 | ops-p3-config | KEEP 原设计和文档基线。可运行的预览候选来自共享仓。 |
 | ops-p4-review | KEEP 原设计和文档基线。可运行的复查应用来自共享仓。 |
 
-共享仓 PR 16 的 ANF/HCO 日报候选单独迁入 `functions/p1_anf_daily/`。四项合成工作区测试通过；两品牌的运行凭据、Core 授权和 Portal 路由待验收。ANTA、Rituals、Columbia 的旧分支含已回退代码或外部运行依赖，按原 SHA 保留。ANTA 的官方表派生目录和已打包插件保存在原受控位置。
+共享仓 PR 16 的日报候选及其他专项按[原始清单](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/governance/zh-CN/source-selection.md)保留。原版四项合成测试通过。实际凭据、各店授权和入口仍需单独核实。受控的派生目录和插件包留在原位置。
 
 <a id="rollback"></a>
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -19,6 +20,71 @@ MAX_FILE = 16 << 20
 MAX_EXPANDED = 96 << 20
 EMBEDDED = re.compile(r"""<script\b[^>]*\bid\s*=\s*['"]embedded-pages['"][^>]*>(.*?)</script\s*>""",
                       re.IGNORECASE | re.DOTALL)
+
+
+# Reviewed public materials. Bind the whole file, not a directory or suffix.
+# Text is still scanned after parsing the exact non-content fields.
+MATERIALS = {
+    "backend/go.sum":
+        ("go", 88, "7738bad28cbe5f3a705a52040d2388cb29ba6511b147fd51e170c9e7ee034d0f"),
+    "frontend/frontend/THIRD_PARTY_NOTICES.md":
+        ("license", 1, "c803f263e00e603f898249504bf076e0c5556b36a2b53d6c5cec51e562ea3744"),
+    "frontend/frontend/pnpm-lock.yaml":
+        ("pnpm", 174, "380a68f7175d47818d545bb3c566a77c2377d3ba4afda395a8d234b8ba621d7c"),
+    "frontend/frontend/src/assets/baozun-rsc.png":
+        ("icon", 1, "e04c5572ad872f4596a969f9f6c33946dc3a7407466cd6268658fab978999fdb"),
+    "frontend/frontend/src/assets/fonts/OFL-NotoSerifSC.txt":
+        ("license", 1, "5e0da210fb04058a8c0087985d2d456b931c2579811a49655721d3cf0c36b6d6"),
+    "frontend/frontend/src/assets/fonts/rsc-noto-serif-sc-700.woff2":
+        ("font", 1, "ab5ba9948f5f785d88fb528874acf4f485985a3d0965bdd2d01f2882c6bb18ae"),
+    "frontend/frontend/src/assets/fonts/sources.json":
+        ("metadata", 1, "3a769dcc5beeafc44b8fd3d328945b53805978ed5903e05fa6308bd9bee14b79"),
+    "frontend/frontend/src/dashboard/dashboard-visuals.css":
+        ("color", 35, "ff10402872841eed86dbf339d780e0d579a9d271da2da022dfd8d31b4c44c80a"),
+    "frontend/frontend/src/dashboard/dashboard.css":
+        ("color", 78, "df42ed883cb94de67da0355b4f6c3647beba53a272113e88c1d3404124a590f6"),
+    "frontend/modules/p2-image/library-status.html":
+        ("color", 47, "bda4f8bbdfaedb4e7c79eb96def935892d0e25cc78b40043112693f4a9b4e291"),
+}
+
+
+def _material_text(name, raw):
+    kind, count, expected = MATERIALS[name]
+    if hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError("公共资料已修改，须重新逐项核实")
+    # Exact corporate icon and reviewed font subset. Different bytes, even
+    # with the same metadata, must be independently reviewed.
+    if kind == "icon":
+        if (raw[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" or
+                int.from_bytes(raw[16:20], "big") != 1200 or int.from_bytes(raw[20:24], "big") != 1120):
+            raise ValueError("图标格式错误")
+        return "BAOZUN RSC"
+    if kind == "font":
+        if raw[:4] != b"wOF2" or int.from_bytes(raw[8:12], "big") != len(raw) or raw[28:48] != bytes(20):
+            raise ValueError("字体格式错误")
+        return "Noto Serif SC RSC运营一组"
+    text = raw.decode("utf-8")
+    if kind == "metadata":
+        return text
+    if kind == "license":
+        word = "merchantability".upper()
+        if text.count(word) != count:
+            raise ValueError("许可声明不完整")
+        return text.replace(word, word.lower())
+    if kind == "color":
+        text, parsed = re.subn(r"#[0-9a-fA-F]{6}\b", " ", text)
+    elif kind in {"go", "pnpm"}:
+        prefix, size = (r"(?<=h1:)", 32) if kind == "go" else (r"(?<=integrity: sha512-)", 64)
+        def check_digest(match):
+            if len(base64.b64decode(match[0], validate=True)) != size:
+                raise ValueError("依赖摘要长度错误")
+            return " "
+        text, parsed = re.subn(prefix + r"[a-zA-Z0-9+/]+={0,2}", check_digest, text)
+    else:
+        raise ValueError("无法核实资料类型")
+    if parsed != count:
+        raise ValueError("公共资料字段数不一致")
+    return text
 
 
 def _git(root, *args):
@@ -127,6 +193,10 @@ class PublicScope:
                 raise ValueError("超出归档核验上限")
             if self.contains(path):
                 hits.append((path, "path"))
+            if depth == 0 and path in MATERIALS:
+                if self.contains(_material_text(path, raw)):
+                    hits.append((path, "content"))
+                return
             if raw.startswith(b"PK") or path.lower().endswith((".zip", ".xlsx", ".docx", ".jar")):
                 with zipfile.ZipFile(io.BytesIO(raw)) as z:
                     metadata(path, z.comment)
@@ -187,7 +257,7 @@ def inspect_tree(root: Path, commit: str, policy: PublicScope):
         info, path = raw.split(b"\t", 1)
         mode, kind, oid = info.split()
         name = path.decode("utf-8")
-        if kind != b"blob" or mode not in (b"100644", b"100755"):
+        if kind != b"blob" or mode not in (b"100644", b"100755") or (name in MATERIALS and mode != b"100644"):
             findings[name] = [(name, "unverified")]
         else:
             entries[name] = oid
@@ -211,6 +281,8 @@ def inspect_tree(root: Path, commit: str, policy: PublicScope):
         git.stdin.close()
         if git.wait():
             raise ValueError("未完成 Git 对象核对")
+    for name in MATERIALS.keys() - entries.keys():
+        findings.setdefault(name, [(name, "missing")])
     return findings
 
 

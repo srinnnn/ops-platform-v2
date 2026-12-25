@@ -21,6 +21,38 @@ SHA = re.compile(r"[a-f0-9]{40}")
 REQUIRED_SECTIONS = frozenset(("architecture", "source-provenance", "delivery"))
 
 
+DEMO = "docs/design/approved-workspace-admin.html"
+SOURCE_HISTORY = "governance/source-history.json"
+ARCHIVE_DIGESTS = {
+    DEMO: "e607c5d2afe851867420e23ba07694bd1122917962d881965ab8f6e1b5e07dc2",
+    SOURCE_HISTORY: "7cffa575b74f649125cec0910c807cb5c37db3c86d28a430ee1fd011ec53f0d8",
+}
+
+
+def archived_reference(root: Path, name: str) -> bytes:
+    """Read the approved Git object, never a replacement in the proposed tree."""
+    from public_tree import REFERENCE
+    if name not in ARCHIVE_DIGESTS:
+        raise ValueError("Unknown historical reference")
+    target = root / name
+    if target.exists() or target.is_symlink() or target.resolve() != root.resolve() / name:
+        raise ValueError("Approved demo differs or historical register was restored in the working tree")
+    git = ["git", "--no-replace-objects", "-C", str(ROOT)]
+    try:
+        if subprocess.check_output([*git, "ls-tree", "-z", "HEAD", "--", name]) or subprocess.check_output(
+                [*git, "ls-files", "--stage", "-z", "--", name]):
+            raise ValueError("A historical reference was restored in HEAD or the index")
+        entry = subprocess.check_output([*git, "ls-tree", "-z", REFERENCE, "--", name])
+        if not re.fullmatch(rb"100644 blob [a-f0-9]{40}\t" + re.escape(name.encode()) + rb"\x00", entry):
+            raise ValueError("Missing original reference or unexpected file mode")
+        raw = subprocess.check_output([*git, "cat-file", "blob", REFERENCE + ":" + name])
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise ValueError("Unable to read the approved Git reference") from exc
+    if hashlib.sha256(raw).hexdigest() != ARCHIVE_DIGESTS[name]:
+        raise ValueError("Approved Git reference has changed")
+    return raw
+
+
 def check_foundation_baseline(root: Path = ROOT) -> None:
     """Keep the accepted foundation distinct from business/production release."""
     data = json.loads((root / "governance/foundation-baseline.json").read_text(encoding="utf-8"))
@@ -45,8 +77,8 @@ def check_foundation_baseline(root: Path = ROOT) -> None:
     if ui["path"] != "UI.md" or hashlib.sha256((root / "UI.md").read_bytes()).hexdigest() != ui["sha256"]:
         raise ValueError("UI.md differs from its approved reference; restore it or record an explicitly approved UI baseline change")
     demo = data["approved_ui"]["demo"]
-    if (demo["path"] != "docs/design/approved-workspace-admin.html"
-            or hashlib.sha256((root / demo["path"]).read_bytes()).hexdigest() != demo["sha256"]):
+    if (demo["path"] != DEMO
+            or hashlib.sha256(archived_reference(root, DEMO)).hexdigest() != demo["sha256"]):
         raise ValueError("Approved demo differs from its pinned original; preserve the confirmed design or record owner approval for a new version")
     for item in data["evidence"].get("receipt"), data["evidence"].get("independent_review"):
         if not item or not re.fullmatch(r"[a-f0-9]{64}", item.get("sha256", "")):
@@ -78,7 +110,7 @@ def check_links(source: Path, text: str) -> None:
 
 def check_sources() -> None:
     source_register = json.loads((ROOT / "governance/source-refs.json").read_text(encoding="utf-8"))
-    history = json.loads((ROOT / "governance/source-history.json").read_text(encoding="utf-8"))
+    history = json.loads(archived_reference(ROOT, SOURCE_HISTORY))
     if set(history) != SOURCES:
         raise ValueError("history register must cover all seven repositories")
     if set(source_register) != SOURCES:

@@ -20,7 +20,7 @@ Names such as task, execution or workspace do not classify code as disposable bu
 <a id="functions"></a>
 ## Historical Functions
 
-Historical P1–P4 and ANF/HCO, BAPE, Biore, Rituals, Columbia, Rapido and other executors remain OFFLINE / NOT_RELEASED by default. Preserve source, configuration, tests, migrations and history. Inspect dependencies within functions/ and frontend/modules/ rather than deleting directories or automatically including them in delivery.
+Historical P1–P4 and [project executors](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/governance/en-US/foundation-boundary.md) remain OFFLINE / NOT_RELEASED by default. Preserve source, configuration, tests, migrations and history. Check dependencies individually in `functions/` and `frontend/modules/`. Do not delete entire directories or include them automatically in delivery.
 
 Verify navigation, deep links, direct APIs, service identity, claims, dispatch and schedules independently. The foundation must run without Functions. Verify rejection against the actual contract, not a guessed status code. Hidden navigation does not establish that old physical services or schedulers have stopped.
 

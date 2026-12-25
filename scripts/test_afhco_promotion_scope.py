@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 import check_acceptance as checker
+from check_governance import DEMO, archived_reference
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -14,7 +15,18 @@ ROOT = Path(__file__).resolve().parent.parent
 class PromotionScopeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.plan, _, _ = checker.contract(ROOT, ROOT / "governance/afhco-acceptance/ACCEPTANCE.yaml")
+        # Feed the unchanged checker its original inputs without restoring the
+        # historical design to the public product tree or issuing a receipt.
+        task = Path("governance/afhco-acceptance")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in (task / "REQUIREMENTS.md", task / "ACCEPTANCE.yaml", Path("UI.md")):
+                path = checker.relative(ROOT, name.as_posix())
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes(path.read_bytes())
+            (root / DEMO).parent.mkdir(parents=True)
+            (root / DEMO).write_bytes(archived_reference(ROOT, DEMO))
+            cls.plan, _, _ = checker.contract(root, root / task / "ACCEPTANCE.yaml")
         cls.cases = {case["id"]: case for case in cls.plan["cases"]}
 
     def test_existing_evidence_and_reviews_still_required(self):

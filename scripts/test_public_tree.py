@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-from public_tree import PublicScope, inspect_tree, is_public_target
+from public_tree import MATERIALS, PublicScope, inspect_tree, is_public_target
 
 
 class TreeTests(unittest.TestCase):
@@ -82,6 +82,27 @@ class TreeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             PublicScope(set())
 
+    def test_reviewed_materials_are_required_and_byte_exact(self):
+        import hashlib
+        from public_tree import reference_terms
+        root = Path(__file__).resolve().parents[1]
+        actual = PublicScope(reference_terms(root))
+        self.assertEqual(len(MATERIALS), 10)
+        for name, (kind, _, expected) in MATERIALS.items():
+            with self.subTest(path=name):
+                raw = (root / name).read_bytes()
+                self.assertEqual(hashlib.sha256(raw).hexdigest(), expected)
+                self.assertEqual(actual.inspect(name, raw), [])
+                for altered in (b"", raw[:-1], raw + b" ", raw + b"ExampleShop"):
+                    self.assertEqual(self.policy.inspect(name, altered), [(name, "unverified")])
+                if kind != "metadata":
+                    self.assertTrue(actual.inspect("copy/" + name, raw))
+        # Public fields remain visible to the text scanner even in a pinned file.
+        scope = PublicScope({"Noto Serif SC", "github.com", "BAOZUN RSC"})
+        for name, (kind, _, _) in MATERIALS.items():
+            if kind in ("metadata", "font", "icon", "go"):
+                self.assertEqual(scope.inspect(name, (root / name).read_bytes()), [(name, "content")])
+
     def test_entire_commit_and_not_just_clean_working_copy(self):
         with tempfile.TemporaryDirectory() as repo:
             root = Path(repo)
@@ -96,6 +117,8 @@ class TreeTests(unittest.TestCase):
             (root / ".hidden").write_text("generic", encoding="utf8")
             (root / "mock-group.sql").unlink()
             result = inspect_tree(root, git("rev-parse", "HEAD"), self.policy)
-            self.assertEqual(set(result), {".hidden", "mock-group.sql"})
+            self.assertEqual(set(result), {".hidden", "mock-group.sql"} | MATERIALS.keys())
+            for path in MATERIALS:
+                self.assertEqual(result[path], [(path, "missing")])
             with self.assertRaises(ValueError):
                 inspect_tree(root, "HEAD", self.policy)

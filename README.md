@@ -27,7 +27,7 @@
 
 P1 数据、P2 素材、P3 配置和 P4 复查属于调用方。业务规则由各项目维护，公共接口无法满足时先说明缺口与影响，由负责人逐项决定。设备在线或文件上传成功只能证明该步骤已完成。
 
-[运行架构](docs/PLATFORM.md) · [验收条件](.srin/tasks/platform-plugin-sdk/REQUIREMENTS.md) · [设计规范](UI.md) · [设计原件](docs/design/approved-workspace-admin.html) · [历史进度](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/README.md)
+[运行架构](docs/PLATFORM.md) · [验收条件](.srin/tasks/platform-plugin-sdk/REQUIREMENTS.md) · [设计规范](UI.md) · [设计原件](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/docs/design/approved-workspace-admin.html) · [历史进度](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/README.md)
 
 ## 本地开发与验证
 

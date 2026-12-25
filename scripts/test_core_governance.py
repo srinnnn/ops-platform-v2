@@ -622,6 +622,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(sum(row["edited"] for row in record["modules"].values()), 1)
         self.assertEqual(checker.MODULE_UPDATES, {checker.MODULE_LOG, "governance/public-platform-candidate.json"})
 
+    @patch.object(checker, "MODULE_BOOTSTRAP", (checker.MODULE_SOURCE,))
     def test_cleaned_file_cannot_be_reopened_by_later_records(self):
         # Real ledger reconstruction over three small in-memory module trees.
         first, second, third = checker.MODULE_SOURCE, "second", "third"
@@ -644,6 +645,7 @@ class CatalogTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "模块范围"):
             checker._check_modules([first, "r1", second, "r2", third, "r3"], before, before, {}, [], set())
 
+    @patch.object(checker, "MODULE_BOOTSTRAP", (checker.MODULE_SOURCE,))
     def test_module_ledger_rejects_missing_versions_and_rewritten_results(self):
         from check_delivery_source import tree
         before = tree(checker.MODULE_BASE)
@@ -660,6 +662,26 @@ class CatalogTests(unittest.TestCase):
             with patch("check_delivery_source.tree", return_value=result), \
                     patch("check_delivery_source.source_git", return_value=data), self.assertRaises(ValueError):
                 checker._check_modules([source, "registered"], history, before, current, [], set())
+
+    def test_review_is_confined_to_previous_files_and_retired_contracts(self):
+        from check_delivery_source import tree
+        before, after = tree(checker.MODULE_BOOTSTRAP[-1] + "^"), tree(checker.MODULE_BOOTSTRAP[-1])
+        self.assertEqual(before.keys(), after.keys())
+        paths = {p for p in before if before[p] != after[p]}
+        self.assertEqual(paths, {"backend/docs/API_CONTRACT.md", "backend/docs/ARCHITECTURE.md",
+                                 "docs/ADMIN-COVERAGE.md", "frontend/docs/ARCHITECTURE.md",
+                                 "functions/scripts/check-local.py"})
+        contract = (ROOT / "backend/docs/API_CONTRACT.md").read_text(encoding="utf-8")
+        for section in ("工具集授权与下载", "应用工具下载"):
+            text = contract.split("## " + section, 1)[1].split("## ", 1)[0]
+            self.assertIn("停用", text)
+            self.assertNotIn("200", text)
+        paths = checker._read(ROOT / "backend/docs/openapi.json")["paths"]
+        routes = [route["get"] for name, route in paths.items()
+                  if "-toolkits/" in name or name.endswith("/report-rules")]
+        self.assertEqual(len(routes), 6)
+        for route in routes:
+            self.assertEqual(set(route["responses"]), {"401", "403", "404", "503"})
 
     def test_prototype_keeps_all_public_entries_with_original_hashes(self):
         import runpy

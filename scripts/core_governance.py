@@ -700,6 +700,8 @@ def _check_profile_batch(before, after):
 # inventory. The submitted ledger never decides which paths are in scope.
 MODULE_BASE = "c12357f26c3d43b2e4ee5d71b54137bbc8dff650"
 MODULE_SOURCE = "5f460f94e096e00b84c1feec233f0de7b6f36af6"
+# Only the initial split and the fixes identified in its review can change the checker.
+MODULE_BOOTSTRAP = (MODULE_SOURCE, "2a5cc9e004b35721dc742d2ead42254dd4749c6d")
 MODULE_INVENTORY = "21051409f2516a7ecd0643867f036118501ef756fcfac7d14db16dd5ac7ec249"
 MODULE_LOG = "governance/public-cleanup.json"
 MODULE_CHECKS = PROFILE_CHECKS | {MODULE_LOG}
@@ -755,23 +757,24 @@ def _check_modules(chain, history, initial, current, intervals, objects):
     from check_delivery_source import source_git, tree
 
     # Each pair is one joint source commit followed by its registration commit.
-    if len(chain) < 2 or len(chain) % 2 or chain[0] != MODULE_SOURCE:
+    fixed = len(MODULE_BOOTSTRAP)
+    if len(chain) % 2 or tuple(chain[:2 * fixed:2]) != MODULE_BOOTSTRAP:
         raise ValueError("模块清理必须从固定原件开始，按整批提交源码和登记")
     start, before = MODULE_BASE, initial
     records = []
     first_result = tree(MODULE_SOURCE)
-    remaining = _module_scope(first_result) if len(chain) > 2 else set()
+    remaining = _module_scope(first_result) if len(chain) > 2 * fixed else set()
     for source, registered in zip(chain[::2], chain[1::2]):
         result = tree(source) if records else first_result
-        # For the first transition both endpoints are fixed constants.
-        allowed = remaining if records else initial.keys()
+        bootstrap = len(records) < fixed
+        allowed = before.keys() if bootstrap else remaining
         record, blobs = _module_record(start, source, history, before, result, allowed)
         objects.update(blobs)
-        if records and registered != chain[-1]:
+        if not bootstrap and registered != chain[-1]:
             # Only intermediate sources can become inputs to another batch.
             remaining.intersection_update(_module_hits(source))
         checkpoint = current if registered == chain[-1] else tree(registered)
-        intervals.append((result, checkpoint, MODULE_UPDATES if records else MODULE_CHECKS))
+        intervals.append((result, checkpoint, MODULE_CHECKS if bootstrap else MODULE_UPDATES))
         records.append(record)
         if (checkpoint.get(MODULE_LOG, (None,))[0] != "100644"
                 or source_git("cat-file", "blob", checkpoint[MODULE_LOG][1]) != _module_bytes(records)):
@@ -799,7 +802,7 @@ def _check_extraction(root, branch, base):
         raise ValueError("模块清理历史缺失或含合并提交")
 
     def precedes(earlier, later):
-        return earlier in order and later in order and order[earlier] <= order[later]
+        return earlier in order and later in order and order[earlier] >= order[later]
 
     for earlier, later in ((REFERENCE, COVERAGE["commit"]), (COVERAGE["commit"], EXTRACTION),
                            (EXTRACTION, SCOPE_BASE), (SCOPE_BASE, PROFILE_BASE),

@@ -663,6 +663,14 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(all(p.startswith(("frontend/modules/p2-image/", "functions/p2-image/"))
                             for p in before.keys() & after.keys() if before[p] != after[p]))
 
+    def test_material_upload_fix_cannot_touch_other_controls(self):
+        from check_delivery_source import tree
+        before, after = map(tree, checker.CLEANUP_BATCHES[5][:2])
+        self.assertEqual(before.keys(), after.keys())
+        self.assertEqual({p for p in before if before[p] != after[p]},
+                         {"functions/p2-image/backend/" + name for name in
+                          ("brand_registry.py", "test_brand_registry.py", "image_naming_ui/server.py")})
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

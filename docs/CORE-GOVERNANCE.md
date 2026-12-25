@@ -59,7 +59,7 @@
 
 [本机预览的历史数据隔离](https://github.com/srinnnn/ops-platform-v2/compare/8ccd6478027a2fc714f890ac2d5608d3f9928e59...12e5e25f2799740691d196fdc90ad17c36e7d7bf)保留旧存档和撤权状态，防止复用目录、端口及同一请求标识时读取其他项目的记录。
 
-[素材工作台](https://github.com/srinnnn/ops-platform-v2/compare/1675bc5c2379bda4606941863f1b46562d7fa1b1...7ef04c04d48effe8b67f13ef241470645cd38be5)从项目登记和账号授权确定访问范围。专属映射样本保留在原版。单独验证跨项目文件、空登记、重复图池和撤权，启动方法见[本地运行说明](../functions/p2-image/backend/deployment/LOCAL_DELIVERY.md)。
+[素材工作台](https://github.com/srinnnn/ops-platform-v2/compare/1675bc5c2379bda4606941863f1b46562d7fa1b1...7ef04c04d48effe8b67f13ef241470645cd38be5)从项目登记和账号授权确定访问范围。专属映射样本保留在原版。[上传前核对](https://github.com/srinnnn/ops-platform-v2/compare/a9aac3d84435813d118d8eab0da4592b93486882...752c3940b64604701aacd92b06b29b5c3f1e9c3e)覆盖批量提交、向量库和商品表来源。单独验证跨项目文件、空登记、旧图池归属、重复图池和撤权，启动方法见[本地运行说明](../functions/p2-image/backend/deployment/LOCAL_DELIVERY.md)。
 
 此后只准更新候选清单、治理检查、对应测试和本说明。工作区和暂存区分别核对。后续拆分须重新固定范围并独立复核，日常跨项目限制和 SDK 逐项审批沿用。
 

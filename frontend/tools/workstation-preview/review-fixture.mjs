@@ -35,7 +35,7 @@ const sample=zip({
 const standard={standard_id:'demo-standard',version:'1',sha256:digest('demo-standard'),name:'合成复查标准',available:true};
 const columns={item_id:'A',label:'B',activity_price:'C',target_price:'D'};
 const option={id:'demo-sheet',sheet:'商品',start_row:2,end_row:2,item_rows:1,columns,period:{start:'2026-12-01T00:00',end:'2026-12-31T23:59'}};
-export function reviewFixture({employee,biore,reviewApp,storePath,hasGrant=()=>false,now=Date.now}) {
+export function reviewFixture({employee,reviewBrand,reviewApp,storePath,hasGrant=()=>false,now=Date.now}) {
   const tasks=new Map(),keys=new Map(),grants=new Map();
   if (storePath) {
     try {
@@ -51,7 +51,7 @@ export function reviewFixture({employee,biore,reviewApp,storePath,hasGrant=()=>f
     renameSync(storePath + '.tmp', storePath);
   }
   const schedulesPath='/api/core/v1/automation/my-review-schedules';
-  const authorized=()=>hasGrant(employee,biore,reviewApp)===true;
+  const authorized=()=>hasGrant(employee,reviewBrand,reviewApp)===true;
   function dispatch(rec) {
     if(!rec.bound || rec.row.execution_state!=='PREPARED' || !rec.row.input_manifest_ref || rec.dispatched)return false;
     rec.dispatched=now();rec.row.execution_state='WAITING_LOGIN';return true;
@@ -60,7 +60,7 @@ export function reviewFixture({employee,biore,reviewApp,storePath,hasGrant=()=>f
     for(const rec of tasks.values()){
       const plan=rec.schedule;
       if(!plan || plan.status!=='SCHEDULED' || Date.parse(plan.due_at)>now())continue;
-      if(authorized() && rec.row.brand_id===biore && rec.row.application_id===reviewApp && rec.row.employee_id===employee && rec.row.input_manifest_ref===rec.scheduledManifest && dispatch(rec)){
+      if(authorized() && rec.row.brand_id===reviewBrand && rec.row.application_id===reviewApp && rec.row.employee_id===employee && rec.row.input_manifest_ref===rec.scheduledManifest && dispatch(rec)){
         plan.execution_id=rec.row.task_id;plan.status='DISPATCHED';
       }else plan.status='BLOCKED';
       save();
@@ -90,11 +90,11 @@ export function reviewFixture({employee,biore,reviewApp,storePath,hasGrant=()=>f
     });
   }
   async function handle(req,res,url,json) {
-    const path=url.pathname,verb=req.method, scoped=url.searchParams.get('brand_id')===biore && url.searchParams.get('application_id')===reviewApp;
+    const path=url.pathname,verb=req.method, scoped=url.searchParams.get('brand_id')===reviewBrand && url.searchParams.get('application_id')===reviewApp;
     if (verb !== 'GET') res.once('finish', save);
     const fail=(status,detail)=>json({detail,outcome:'NOT_APPLIED'},status);
     const send=(bytes,type,name)=>{res.writeHead(200,{'Content-Type':type,'Content-Disposition':'attachment; filename="'+name+'"'});res.end(bytes);};
-    if(path==='/__fixture/sample.xlsx')return send(sample,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','biore-sample.xlsx');
+    if(path==='/__fixture/sample.xlsx')return send(sample,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','review-sample.xlsx');
     let bytes=Buffer.alloc(0),body={};
     if(verb!=='GET') {
       const parts=[];let size=0;
@@ -124,18 +124,18 @@ export function reviewFixture({employee,biore,reviewApp,storePath,hasGrant=()=>f
       if(body.sha256!==digest(sample)||body.size!==sample.length)return fail(422,'请使用验收入口提供的合成样表');
       const key=req.headers['idempotency-key'];if(!key)return fail(400,'缺少创建标识');
       if(keys.has(key))return json(tasks.get(keys.get(key)).row);
-      const id='demo-'+randomUUID(),row={created_at:new Date().toISOString(),task_id:id,employee_id:employee,brand_id:biore,application_id:reviewApp,idempotency_key:key,execution_state:'AWAITING_UPLOAD',source:{name:body.filename,size:sample.length,sha256:digest(sample)},archive_state:'PENDING',original_file_id:null,result_file_id:null};
+      const id='demo-'+randomUUID(),row={created_at:new Date().toISOString(),task_id:id,employee_id:employee,brand_id:reviewBrand,application_id:reviewApp,idempotency_key:key,execution_state:'AWAITING_UPLOAD',source:{name:body.filename,size:sample.length,sha256:digest(sample)},archive_state:'PENDING',original_file_id:null,result_file_id:null};
       keys.set(key,id);tasks.set(id,{row});return json(row);
     }
     const file=path.match(/^\/api\/core\/v1\/files\/([\w-]+)\/(access-authorizations|content)$/);
     if(file){
       const record=[...tasks.values()].map(currentRow).find(x=>x.archive_state==='ARCHIVED'&&[x.original_file_id,x.result_file_id].includes(file[1]));
       if(!record)return fail(404,'归档文件不存在');
-      if(file[2]==='access-authorizations'&&verb==='POST'&&body.brand_id===biore){
+      if(file[2]==='access-authorizations'&&verb==='POST'&&body.brand_id===reviewBrand){
         const grant=randomUUID(), expiresAt=Date.now()+60_000;grants.set(grant,{fileId:file[1],expiresAt});return json({file_id:file[1],authorization_id:grant,expires_at:new Date(expiresAt).toISOString()});
       }
       const authorization=grants.get(url.searchParams.get('authorization_id'));
-      if(file[2]==='content'&&verb==='GET'&&url.searchParams.get('brand_id')===biore&&authorization?.fileId===file[1]&&authorization.expiresAt>Date.now()){
+      if(file[2]==='content'&&verb==='GET'&&url.searchParams.get('brand_id')===reviewBrand&&authorization?.fileId===file[1]&&authorization.expiresAt>Date.now()){
         const original=file[1]===record.original_file_id;
         return send(original?sample:zip({'result.json':JSON.stringify(record)}),'application/octet-stream',original?'original.xlsx':'result.zip');
       }
@@ -145,7 +145,7 @@ export function reviewFixture({employee,biore,reviewApp,storePath,hasGrant=()=>f
     const bind=path.match(/^\/api\/core\/v1\/service-task-bindings\/([\w-]+)$/);
     const rec=tasks.get(match?.[1]??bind?.[1]);if(!rec||rec.row.employee_id!==employee)return fail(404,'未找到合成任务');
     const row=rec.row,action=match?.[2];
-    if(bind && verb==='PUT' && body.brand_id===biore&&body.application_id===reviewApp){
+    if(bind && verb==='PUT' && body.brand_id===reviewBrand&&body.application_id===reviewApp){
       rec.bound=true;return json({binding_id:'bind-'+row.task_id,revision:1,expires_at:new Date(Date.now()+600000).toISOString()});
     }
     if(!action&&verb==='GET'&&scoped){
@@ -174,7 +174,7 @@ export function reviewFixture({employee,biore,reviewApp,storePath,hasGrant=()=>f
       if(Date.parse(due)<=now())return fail(422,'请选择将来的执行时间');
       if(!rec.bound || row.execution_state!=='PREPARED' || !row.input_manifest_ref || rec.dispatched)return fail(409,'请先确认复查输入');
       rec.scheduledManifest=row.input_manifest_ref;
-      rec.schedule={schedule_id:randomUUID(),task_id:row.task_id,brand_id:biore,application_id:reviewApp,due_at:due,status:'SCHEDULED',execution_id:null};
+      rec.schedule={schedule_id:randomUUID(),task_id:row.task_id,brand_id:reviewBrand,application_id:reviewApp,due_at:due,status:'SCHEDULED',execution_id:null};
       save();return json(rec.schedule,201);
     }
     if(action==='dispatch'&&verb==='POST'&&rec.schedule?.status!=='SCHEDULED'&&dispatch(rec)){

@@ -29,9 +29,9 @@ func managementReviewFact(t *testing.T, a *App, brand, task, outcome, executionS
 		collection["products"] = map[string]any{"records": 350, "total": 350, "pages": 2, "complete": true}
 		collection["activities"] = map[string]any{"records": 0, "total": 0, "details_read": 0, "details_total": 0, "complete": true}
 		summary["collection"], summary["state"], summary["review_outcome"] = collection, "COMPLETED", outcome
-		name := "af_hco_review_result_v1.json"
+		name := "public_review_result_v1.json"
 		if outcome == "PASS" {
-			name = "af_hco_review_result_pass_v1.json"
+			name = "public_review_result_pass_v1.json"
 		}
 		summary["review_result"] = resultFixtureFile(t, name)
 	}

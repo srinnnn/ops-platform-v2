@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, mkdir, rm, rmdir, writeFile } from 'node:fs/promises';
@@ -33,15 +33,15 @@ test('granted review access is effective for both identities and tasks remain pr
     if (await fetch(admin + '/__fixture/id').then(r => r.ok, () => false)) break;
     await pause(50);
   }
-  const brand = 'f394db42f21dc0b14546113c6bad3224';
-  const scope = '?brand_id=' + brand + '&application_id=p4-biore-review';
+  const brand = 'demo-review';
+  const scope = '?brand_id=' + brand + '&application_id=p4-sample-review';
   const path = '/api/p4/v2/tasks';
   const body = Buffer.from(await (await fetch(admin + '/__fixture/sample.xlsx')).arrayBuffer());
   const key = randomUUID();
   for (const host of [employee, admin]) {
     const me = await (await fetch(host + '/api/core/v1/me')).json();
     const grants = await (await fetch(host + '/api/core/v1/me/permissions' + scope)).json();
-    assert.ok(grants.permissions.some(p => p.application_id === 'p4-biore-review' && p.action === 'execute'));
+    assert.ok(grants.permissions.some(p => p.application_id === 'p4-sample-review' && p.action === 'execute'));
     const draft = await fetch(host + path + '/drafts', {
       method: 'POST', headers: { 'Idempotency-Key': key },
       body: JSON.stringify({ filename: 'sample.xlsx', size: body.length, sha256: createHash('sha256').update(body).digest('hex') }),
@@ -70,4 +70,14 @@ test('granted review access is effective for both identities and tasks remain pr
   assert.equal((await fetch(admin + path + scope)).status, 403);
   await fetch(admin + '/__fixture/role?denied=no', { method: 'POST', headers:{origin:admin} });
   assert.equal((await fetch(admin + path + scope)).status, 200);
+});
+
+test('unsupported project settings stop the preview before it opens a port', () => {
+  const script = fileURLToPath(new URL('./workstation-preview/workstation-preview.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [script], {
+    env: { ...process.env, WORKSTATION_SAMPLE_SOURCE: 'unused' },
+    timeout: 5000, encoding: 'utf8', windowsHide: true,
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /不支持的工作台预览配置/);
 });

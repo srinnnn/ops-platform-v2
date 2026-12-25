@@ -7,8 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 
-if (Object.keys(process.env).some(name => name.toUpperCase().startsWith('WORKSTATION_RAPIDO_'))) {
-  throw new Error('当前预览已停止支持旧促销复查配置。请移除该配置，或在原专项版本中运行。');
+const previewSettings = new Set(['WORKSTATION_P2_PYTHON', 'WORKSTATION_P2_BACKEND']);
+if (Object.keys(process.env).some(key => {
+  const name = key.toUpperCase();
+  return name.startsWith('WORKSTATION_') && !previewSettings.has(name);
+})) {
+  throw new Error('检测到不支持的工作台预览配置。请移除旧配置，或在原专项版本中运行。');
 }
 
 const { handleFeedback } = await import('./feedback-preview.mjs');
@@ -25,21 +29,21 @@ const ensure = process.argv[2] === '--ensure';
 const dist = resolve(process.argv[ensure ? 3 : 2] ?? fileURLToPath(new URL('./dist', import.meta.url)));
 const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
 const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', dateStyle: 'short' });
-const biore = 'f394db42f21dc0b14546113c6bad3224';
-const reviewApp = 'p4-biore-review';
+const reviewBrand = 'demo-review';
+const reviewApp = 'p4-sample-review';
 const alternate = 'synthetic-brand';
 const employee = 'fixture-employee';
 const adminEmployee = 'fixture-admin';
 const brands = [
-  { brand_id: biore, name: '碧柔', status: 'ACTIVE', revision: 1, access_epoch: 1 },
-  { brand_id:'demo-anta', name:'安踏（合成）', status:'ACTIVE',revision:1,access_epoch:1 },
+  { brand_id: reviewBrand, name: '示例甲', status: 'ACTIVE', revision: 1, access_epoch: 1 },
+  { brand_id:'demo-assets', name:'示例乙（合成）', status:'ACTIVE',revision:1,access_epoch:1 },
   { brand_id: alternate, name: '合成品牌', status: 'ACTIVE', revision: 1, access_epoch: 1 },
   ...dictionaryScopes.map(({brandId,name})=>({brand_id:brandId,name,status:'ACTIVE',revision:1,access_epoch:1})),
 ];
 function applications(brand) {
   const entry = (module_id, application_id, name, actions) => ({module_id,application_id,name,actions,active:true,revision:1});
-  if (brand === 'demo-anta') return [entry('P2','demo-anta-assets','按货号查询素材',['view','asset.search'])];
-  if (brand === biore) return [entry('P4',reviewApp,'碧柔促销复查',['view','execute'])];
+  if (brand === 'demo-assets') return [entry('P2','demo-assets-search','按货号查询素材',['view','asset.search'])];
+  if (brand === reviewBrand) return [entry('P4',reviewApp,'示例促销复查',['view','execute'])];
   const dictionary = dictionaryScopes.find(scope=>scope.brandId===brand);
   if (dictionary) return [entry('P1',dictionary.applicationId,dictionary.report,['view','dictionary.read'])];
   return brand === alternate ? [entry('P1','daily','品牌日报',['view'])] : [];
@@ -70,7 +74,7 @@ function metrics(reviewRows) {
   const now = new Date();
   const date = dayFormat.format(now);
   function source(module_id, sourceName, application_id, rows) {
-    const scope = {brand_id:biore, application_id, source:sourceName};
+    const scope = {brand_id:reviewBrand, application_id, source:sourceName};
     return {...scope, module_id, as_of:now.toISOString(), status:'AVAILABLE',
       created_task_count:rows.filter(row=>(row.created_at ? dayFormat.format(new Date(row.created_at)) : row.created_day)===date).length,
       queued_task_count:rows.filter(row=>(row.execution_state || row.state)?.toUpperCase()==='QUEUED').length,
@@ -134,11 +138,11 @@ function startRoleServer(port, isAdmin, reviews, allTasks, csrf) {
   let signedOut = false;
   let authorizationRevision=1;
   const owner=isAdmin?adminEmployee:employee;
-  const review=reviewFixture({employee:owner,biore,reviewApp,storePath:resolve(dist,'..','preview-review-'+port+'.json'),
+  const review=reviewFixture({employee:owner,reviewBrand,reviewApp,storePath:resolve(dist,'..','preview-review-'+port+'.json'),
     hasGrant:(who,brand,app)=>who===owner && !denied && applications(brand).some(grant=>grant.application_id===app && grant.actions.includes('execute'))});
   reviews.push(review);
-  const automation=createAutomationApi({storePath:resolve(dist,'..','automation-'+port+'-'+owner+'.json'),owner,isAdmin,sharedPath:resolve(dist,'..','automation-'+basePort+'-shared.json'),hasGrant:()=>!denied && applications('demo-anta').some(app=>app.actions.includes('asset.search'))});
-  timingSources.push(()=>automation.timingRows().map(row=>({...row,brand:'demo-anta'})));
+  const automation=createAutomationApi({storePath:resolve(dist,'..','automation-'+port+'-'+owner+'.json'),owner,isAdmin,sharedPath:resolve(dist,'..','automation-'+basePort+'-shared.json'),hasGrant:()=>!denied && applications('demo-assets').some(app=>app.actions.includes('asset.search'))});
+  timingSources.push(()=>automation.timingRows().map(row=>({...row,brand:'demo-assets'})));
   createServer(async (req, res) => {
     const expectedHost = '127.0.0.1:' + port;
     if (req.headers.host !== expectedHost || (req.headers.origin && req.headers.origin !== origin(port)) || req.headers['sec-fetch-site'] === 'cross-site' && req.method !== 'GET') {
@@ -178,7 +182,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, csrf) {
     if(path==='/api/workstation/automation')return automation(req,res,url,json,{signedOut,denied});
     if (path === '/workbench/p2/api/vector/search') {
       if (signedOut || denied) return json({error:'PERMISSION_DENIED'},signedOut?401:403);
-      if (req.method!=='POST' || url.searchParams.get('brand')!=='ANTA') return json({error:'INVALID_SCOPE'},403);
+      if (req.method!=='POST' || url.searchParams.get('brand')!=='SAMPLE') return json({error:'INVALID_SCOPE'},403);
       const chunks=[];let size=0;
       for await (const chunk of req) {size+=chunk.length;if(size>4096)return json({error:'INPUT_TOO_LARGE'},413);chunks.push(chunk);}
       let input;
@@ -242,7 +246,7 @@ function startRoleServer(port, isAdmin, reviews, allTasks, csrf) {
         if (path.endsWith('/statistics/audit-summary')) return json(auditSnapshot());
         if (path.endsWith('/audit-events')) return json(page([{
           event_id: 'fixture-audit-01', occurred_at: new Date().toISOString(), actor_id: employee,
-          brand_id: biore, application_id: reviewApp, action: 'fixture.review.read', status: 'FAILED', receipt_id: 'fixture-receipt-01',
+          brand_id: reviewBrand, application_id: reviewApp, action: 'fixture.review.read', status: 'FAILED', receipt_id: 'fixture-receipt-01',
         }]));
       }
       return json({error:{code:'PREVIEW_NOT_CONFIGURED'}},404);

@@ -134,7 +134,7 @@ func TestReviewRollbackFileSQLiteColdReopenPreservesHistory(t *testing.T) {
 				eid, outcome, executionState, closure := unknownID, "UNKNOWN", "UNKNOWN", "PENDING"
 				if task == "cold-completed" {
 					eid, outcome, executionState, closure = completedID, "PASS", "EXECUTION_COMPLETED", "RECEIVED"
-					summary["review_result"] = resultFixtureFile(t, "af_hco_review_result_pass_v1.json")
+					summary["review_result"] = resultFixtureFile(t, "public_review_result_pass_v1.json")
 				}
 				summary["state"], summary["review_outcome"], summary["execution_id"] = state, outcome, eid
 				if err := f.a.DB.Model(&row).Updates(map[string]any{"summary": string(mustJSON(summary)), "payload": string(mustJSON(map[string]any{"task": summary, "archive": map[string]any{}}))}).Error; err != nil {

@@ -40,18 +40,18 @@ test('employee feedback persists across restart, respects identity and reaches t
   assert.equal((await write(employee,mine,'POST',{...draft,content:'不同反馈'})).status,409);
   assert.equal((await fetch(employee+queue)).status,403);
   assert.deepEqual((await (await fetch(admin+mine)).json()).items,[]);
-  const scoped = {...draft,id:randomUUID(),brand_id:'demo-anta',application_id:'demo-anta-assets'};
-  assert.equal((await write(employee,mine,'POST',{...draft,id:randomUUID(),brand_id:'demo-anta'})).status,422);
+  const scoped = {...draft,id:randomUUID(),brand_id:'demo-assets',application_id:'demo-assets-search'};
+  assert.equal((await write(employee,mine,'POST',{...draft,id:randomUUID(),brand_id:'demo-assets'})).status,422);
   assert.equal((await write(employee,mine,'POST',{...scoped,application_id:'daily'})).status,403);
   assert.equal((await write(employee,mine,'POST',{...scoped,brand_name:'伪造品牌'})).status,422);
   for(const host of [employee,admin]){
-    const directory=await (await fetch(host+mine+'/applications?brand_id=demo-anta')).json();
+    const directory=await (await fetch(host+mine+'/applications?brand_id=demo-assets')).json();
     assert.deepEqual(directory.items,[{application_id:scoped.application_id,name:'按货号查询素材'}]);
     assert.equal((await fetch(host+mine+'/applications?brand_id=unknown')).status,403);
   }
   const placed=await (await write(employee,mine,'POST',scoped)).json();
   assert.deepEqual([placed.brand_id,placed.brand_name,placed.application_id,placed.application_name],
-    ['demo-anta','安踏（合成）','demo-anta-assets','按货号查询素材']);
+    ['demo-assets','示例乙（合成）','demo-assets-search','按货号查询素材']);
   assert.equal((await write(employee,mine,'POST',{...scoped,brand_id:'synthetic-brand',application_id:'daily'})).status,409);
   await stop();await start();
   const list=await (await fetch(admin+queue)).json();

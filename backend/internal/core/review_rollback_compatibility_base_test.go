@@ -71,7 +71,7 @@ func TestReviewRollbackCompatibleLedgerAndClosedAdmission(t *testing.T) {
 			var summary map[string]any
 			_ = json.Unmarshal([]byte(row.Summary), &summary)
 			summary["state"], summary["review_outcome"], summary["execution_id"] = "COMPLETED", "PASS", historyID
-			summary["review_result"] = resultFixtureFile(t, "af_hco_review_result_pass_v1.json")
+			summary["review_result"] = resultFixtureFile(t, "public_review_result_pass_v1.json")
 			if err := db.Model(&row).Updates(map[string]any{"summary": string(mustJSON(summary)), "payload": string(mustJSON(map[string]any{"task": summary, "archive": map[string]any{}}))}).Error; err != nil {
 				t.Fatal(err)
 			}

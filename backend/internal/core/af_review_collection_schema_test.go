@@ -11,7 +11,7 @@ import (
 )
 
 func TestAFReviewCollectionAcceptsP4ProducerFixtures(t *testing.T) {
-	for _, name := range []string{"af_hco_collection_v1.json", "af_hco_collection_details_v1.json"} {
+	for _, name := range []string{"public_collection_v1.json", "public_collection_details_v1.json"} {
 		encoded, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			t.Fatal(err)

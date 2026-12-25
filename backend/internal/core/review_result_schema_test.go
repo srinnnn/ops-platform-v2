@@ -9,7 +9,7 @@ import (
 )
 
 func resultFixture(t *testing.T) map[string]any {
-	return resultFixtureFile(t, "af_hco_review_result_v1.json")
+	return resultFixtureFile(t, "public_review_result_v1.json")
 }
 
 func resultFixtureFile(t *testing.T, name string) map[string]any {
@@ -29,7 +29,7 @@ func resultFixtureFile(t *testing.T, name string) map[string]any {
 }
 
 func TestReviewResultVerifiedPassUsesActualProducerFacts(t *testing.T) {
-	raw := resultFixtureFile(t, "af_hco_review_result_pass_v1.json")
+	raw := resultFixtureFile(t, "public_review_result_pass_v1.json")
 	if got := publicReviewResult(raw, true, "PASS"); got["source_state"] != "AVAILABLE" || got["outcome"] != "PASS" {
 		t.Fatal(got)
 	}

@@ -17,7 +17,7 @@ test('prepared inputs dispatch offline once, cancelled or revoked schedules stay
   const records=['a','b','c','foreign','draft'].map(task_id=>({bound:true,row:{task_id,brand_id:'brand',application_id:'app',
     employee_id:task_id==='foreign'?'other':'me',execution_state:task_id==='draft'?'AWAITING_CONFIRMATION':'PREPARED',input_manifest_ref:'approved',source:{}}}));
   writeFileSync(storePath,JSON.stringify(records));
-  function open(){return reviewFixture({employee:'me',biore:'brand',reviewApp:'app',storePath,now:()=>clock,hasGrant:()=>grant});}
+  function open(){return reviewFixture({employee:'me',reviewBrand:'brand',reviewApp:'app',storePath,now:()=>clock,hasGrant:()=>grant});}
   let service=open();t.after(()=>{service.close();rmSync(folder,{recursive:true,force:true});});
   async function call(path,method='GET',data={}){
     const req=Readable.from([Buffer.from(JSON.stringify(data))]);req.method=method;req.headers={};
@@ -69,7 +69,7 @@ const execution=(n,state,fields={})=>({
   execution_id:'run-'+n,task_id:'task-'+n,created_at:new Date(n*1000).toISOString(),...fields,
 });
 const list=(rows,query)=>platformTasks(rows,new URLSearchParams(query),false,'me',
-  (brand,app)=>brand!=='private'&&app!=='blocked',[{brand_id:'brand',name:'RAPIDO'}]);
+  (brand,app)=>brand!=='private'&&app!=='blocked',[{brand_id:'brand',name:'EXAMPLE'}]);
 
 test('home counts only the latest authorized tasks before search and status filters',()=>{
   const rows=[
@@ -94,7 +94,7 @@ test('home counts only the latest authorized tasks before search and status filt
 test('history searches execution, task and brand names and keeps earlier attempts',()=>{
   const rows=[execution(1,'FAILED'),execution(2,'EXECUTION_COMPLETED',{task_id:'task-1'}),execution(3,'SCHEDULED')];
   for(const [query,expected] of [['status=failed&q=TASK-1',['run-1']],['status=completed&q=RUN-2',['run-2']],
-    ['status=scheduled&q=rapido',['run-3']],['q=app',[]]]){
+    ['status=scheduled&q=example',['run-3']],['q=app',[]]]){
     const result=list(rows,query);
     assert.equal(result.status??200,200,query);
     assert.deepEqual(result.body.items.map(row=>row.execution_id),expected);

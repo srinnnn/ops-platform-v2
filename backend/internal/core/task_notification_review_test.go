@@ -48,7 +48,7 @@ func finishReviewNotify(t *testing.T, a *App, brand string) {
 	if err := a.DB.Create(&FileRecord{ID: "sensitive-id", BrandID: brand, ModuleID: "P4", ApplicationID: anfHcoToolkitApp, TaskID: "review-task", CreatedBy: "user", StorageKey: "synthetic", LineageID: "synthetic", Version: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile("testdata/af_hco_review_result_pass_v1.json")
+	raw, err := os.ReadFile("testdata/public_review_result_pass_v1.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestTaskNotificationReviewResultGuards(t *testing.T) {
 				must(a.DB.Take(&row, "task_id = ?", "review-task").Error)
 				var summary map[string]any
 				must(json.Unmarshal([]byte(row.Summary), &summary))
-				raw, err := os.ReadFile("testdata/af_hco_review_result_v1.json")
+				raw, err := os.ReadFile("testdata/public_review_result_v1.json")
 				must(err)
 				summary["review_result"] = json.RawMessage(raw)
 				summary["review_outcome"] = "FAIL"

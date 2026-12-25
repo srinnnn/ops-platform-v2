@@ -91,7 +91,7 @@ func TestScheduledCollectionSyntheticSourceRequiresExplicitProtocol(t *testing.T
 	if err := f.a.DB.Save(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	f.a.Config.PublicOrigin = reviewAcceptanceOrigin
+	f.a.Config.PublicOrigin = setTestSITPortalOrigin(t)
 	f.a.Config.HA = &HAConfig{DeploymentEnvironment: "sit"}
 	var live HAContract
 	if err := f.a.DB.Where("id = ?", "core").FirstOrCreate(&live, HAContract{ID: "core"}).Error; err != nil {

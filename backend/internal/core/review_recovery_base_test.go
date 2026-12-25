@@ -16,9 +16,10 @@ import (
 )
 
 // Configure only the in-process httptest app to exercise issuance of source receipts.
-func recoverySITFixture(a *App) {
+func recoverySITFixture(t *testing.T, a *App) {
+	t.Helper()
 	a.Config.HA = &HAConfig{DeploymentEnvironment: "sit", ClusterID: sitWorkspaceCluster}
-	a.Config.PublicOrigin = reviewAcceptanceOrigin
+	a.Config.PublicOrigin = setTestSITPortalOrigin(t)
 }
 
 type recoveryProofFixture struct {
@@ -50,7 +51,7 @@ func recoveryOK(t *testing.T, err error) {
 func newRecoveryFixture(t *testing.T, brand string) recoveryFixture {
 	t.Helper()
 	f := newReleasedReviewFixture(t, brand)
-	recoverySITFixture(f.a)
+	recoverySITFixture(t, f.a)
 	id := f.queue(t, "broken")
 	code := portableTestProof(t)
 	f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": brand, "application_id": "p4-paired-review", "task_id": "broken", "code_challenge": reviewProofDigest(code)}, 200)
@@ -283,7 +284,7 @@ func TestReviewRecoveryShopHandoff(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := startFixture(t, tc.brand)
-			recoverySITFixture(c.a)
+			recoverySITFixture(t, c.a)
 			c.poll(t, portableTestProof(t), false)
 			first := c.enqueueReview(t, "broken")
 			run := dispatchClaim(t, c, first)

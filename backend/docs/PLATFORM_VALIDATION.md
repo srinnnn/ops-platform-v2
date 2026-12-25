@@ -2,7 +2,11 @@
 
 本模块是明确标识为合成验收的、无外部业务副作用的确定性 SHA-256 运算应用。它验证 Core 的员工鉴权、任务、排期、租约、围栏、事件、人工确认、回执和通知协议；不代表任何品牌业务执行成功，不连接 P1–P4 Functions、外部业务系统、员工客户端或浏览器。
 
-默认 `platform_validation` 缺省，创建、确认和列表入口不注册，后台不启动；单任务历史读取始终保留，旧业务门禁不变。启用只允许 `mode=production`、`ha.deployment_environment=sit` 且 `public_origin=https://rscsiyu-sit.baozun.com`；必须保留操作回执。配置字段为 `brand_id`、`employee_id`，开启通知时另需唯一的 `notification_recipient_id`。应用目录固定为 `platform-validation`，P1 仅作现有模块命名空间，逻辑来源为 `ops-platform-validation`；不伪装为 `ops-p1-data`。
+默认 `platform_validation` 缺省，创建、确认和列表入口不注册，后台不启动。单任务历史读取始终保留，旧业务门禁不变。启用时必须设置 `mode=production`、`ha.deployment_environment=sit` 并保留操作回执。
+
+环境变量 `OPS_CORE_SIT_PORTAL_HOST` 只填写 SIT 入口主机名，不带协议、端口或路径。`public_origin` 必须与 `https://` 加上该主机名完全一致。主机名缺失、格式非法或入口不匹配时，系统拒绝启用并返回 `PLATFORM_VALIDATION_CONFIGURATION_INVALID`，不会回退到默认域名。
+
+配置字段为 `brand_id`、`employee_id`，开启通知时另需唯一的 `notification_recipient_id`。应用目录固定为 `platform-validation`，P1 仅作现有模块命名空间，逻辑来源为 `ops-platform-validation`；不伪装为 `ops-p1-data`。
 
 固定范围不是业务授权替代物。每次读写均检查当前员工 ACTIVE、范围本人、品牌和应用活动及开通、已确认品牌/模块成员、当前 view 和 execute 授权，超级管理员也不能跳过员工授权。SIT 初始化必须单独固定新隔离品牌、应用、本人专用成员及授权清单，保留所有原品牌、账号、权限和历史任务。
 

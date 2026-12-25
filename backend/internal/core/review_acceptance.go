@@ -23,14 +23,13 @@ type ReviewAcceptanceTask struct {
 
 const reviewAcceptanceMode = "SIT_SYNTHETIC_ACCEPTANCE"
 const reviewAcceptanceDataset = "paired-device-link-v1"
-const reviewAcceptanceOrigin = "https://rscsiyu-sit.baozun.com"
 
 func (c Config) validateReviewAcceptance() error {
 	if len(c.ReviewAcceptanceTasks) == 0 {
 		return nil
 	}
 	invalid := errors.New("INVALID_REVIEW_ACCEPTANCE_CONFIGURATION")
-	if len(c.ReviewAcceptanceTasks) > 16 || c.PublicOrigin != reviewAcceptanceOrigin ||
+	if len(c.ReviewAcceptanceTasks) > 16 || !isSITPortalOrigin(c.PublicOrigin) ||
 		c.HA == nil || c.HA.DeploymentEnvironment != "sit" || !c.PortableReviewSessions {
 		return invalid
 	}

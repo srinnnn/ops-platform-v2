@@ -15,7 +15,7 @@ func TestBaseHistoricalReviewReadRetainsExistingAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const brand, app, owner = "historical-brand", "p4-biore-review", "user"
+	const brand, app, owner = "historical-brand", "p4-legacy-review", "user"
 	const service, task, execution = "historical-service", "historical-task", "historical-execution"
 	created := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	expiry := now().Add(time.Hour)
@@ -78,7 +78,7 @@ func TestBaseHistoricalReviewReadRetainsExistingAuthorization(t *testing.T) {
 		{"revoked", "revoked", true, false},
 		{"expired", "expires_at", now().Add(-time.Second), expiry},
 		{"wrong owner", "employee_id", "admin", owner},
-		{"wrong application", "application_id", "p4-bape-price-verification", app},
+		{"wrong application", "application_id", "p4-export-price-verification", app},
 		{"wrong service", "service_id", "untrusted-service", service},
 		{"wrong brand", "brand_id", "other-brand", brand},
 		{"wrong task", "task_id", "other-task", task},
@@ -118,7 +118,7 @@ func TestBaseHistoricalReviewReadRetainsExistingAuthorization(t *testing.T) {
 
 func TestBaseHistoricalReviewConfigFailsClosed(t *testing.T) {
 	a := testApp(t)
-	goodScope := ReviewPilotScope{BrandID: "historical-brand", ApplicationID: "p4-bape-price-verification"}
+	goodScope := ReviewPilotScope{BrandID: "historical-brand", ApplicationID: "p4-export-price-verification"}
 	config := a.Config
 	for _, history := range []HistoricalReviewAccessConfig{
 		{ServiceID: "", Scopes: []ReviewPilotScope{goodScope}},
@@ -146,7 +146,7 @@ func TestBaseHistoricalReviewMissingSchemaDoesNotReplaceHAContract(t *testing.T)
 	candidate := current
 	candidate.HistoricalReviewAccess = &HistoricalReviewAccessConfig{
 		ServiceID: "historical-service",
-		Scopes:    []ReviewPilotScope{{BrandID: "historical-brand", ApplicationID: "p4-biore-review"}},
+		Scopes:    []ReviewPilotScope{{BrandID: "historical-brand", ApplicationID: "p4-legacy-review"}},
 	}
 	if err := InitializeHAContract(candidate, base.DB, vault); err == nil || err.Error() != "TASK_BINDING_MIGRATION_REQUIRED" {
 		t.Fatalf("registered history settings ahead of the migration: %v", err)

@@ -46,51 +46,62 @@ func TestWorkspaceRollingStartupRequestCombinations(t *testing.T) {
 		{workspacePortableActive, "source|prior", "work", false, false},
 		{workspacePortableActive, "", "work", true, false},
 		{"wrong", "", "", false, false},
-		{core.FiveScopeBridge, "", "", false, true},
-		{core.FiveScopeBridge, "", "work", false, false},
-		{core.FiveScopeActive, "", "work", false, true},
-		{core.FiveScopeActive, "source|prior", "work", false, false},
-		{core.FiveScopeRestore, "", "work", false, true},
-		{core.FiveScopeRestore, "", "work", true, false},
-		{core.FiveReleaseBridge, "", "", false, true},
-		{core.FiveReleaseBridge, "", "work", false, false},
-		{core.FiveReleaseActive, "", "work", false, true},
-		{core.FiveReleaseActive, "source|prior", "work", false, false},
-		{core.FiveReleaseRestore, "", "work", false, true},
-		{core.FiveReleaseCompatibleRestore, "", "work", false, true},
-		{core.FiveReleaseCompatibleRestore, "", "work", true, false},
-		{core.HCOClosureBridge, "", "", false, true},
-		{core.HCOClosureBridge, "", "work", false, false},
-		{core.HCOClosureActive, "", "", false, true},
-		{core.HCOClosureActive, "source|prior", "work", false, false},
-		{core.HCOClosureRestore, "", "work", false, true},
-		{core.HCOClosureCompatibleRestore, "", "work", false, true},
-		{core.HCOClosureCompatibleRestore, "", "work", true, false},
 	}
 	for _, input := range requests {
 		cfg := beeReleaseStartup{workspaceMode: input.mode, renewal: input.renewal, workspaceActivation: input.activation}
+		if core.BasePlatformDelivery() && (input.mode != "" || input.activation != "") {
+			if err := cfg.validateWorkspaceRequest(input.first); err != startupFailure("BUSINESS_FUNCTION_NOT_RELEASED") {
+				t.Errorf("unexpected base workspace result: %+v: %v", input, err)
+			}
+			continue
+		}
 		if (cfg.validateWorkspaceRequest(input.first) == nil) != input.valid {
 			t.Errorf("unexpected workspace mode result: %+v", input)
 		}
 	}
 }
 
-func TestFiveScopeSwitchRequiresDirectionBeforeDatabaseAccess(t *testing.T) {
-	for _, mode := range []string{core.FiveReleaseActive, core.FiveReleaseRestore, core.FiveReleaseCompatibleRestore, core.FiveReleasePreviousRestore, core.HCOClosureActive, core.HCOClosureRestore, core.HCOClosureCompatibleRestore} {
-		for _, other := range []string{core.FiveScopeActive, core.HCOClosureActive, core.HCOClosureRestore, core.HCOClosureCompatibleRestore} {
-			if other == mode {
-				continue
+func TestWorkspaceEnrollmentRequiresTrustedTransitions(t *testing.T) {
+	for _, key := range []string{"OPS_CORE_REVIEW_PROFILES", "OPS_CORE_REVIEW_TRANSITIONS"} {
+		t.Run(key, func(t *testing.T) {
+			c := approvedReviewCommandConfig(t)
+			peer, err := core.ApprovedReviewEnrollmentPeer(c)
+			if err != nil {
+				t.Fatal(err)
 			}
-			release := beeReleaseStartup{workspaceMode: mode, workspaceActivation: "window|" + other}
-			if err := release.switchFiveScopes(context.Background(), core.Config{}, core.Config{}, nil, nil); err != startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID") {
-				t.Fatal("wrong release direction", mode, other, err)
+			t.Setenv(key, "")
+			for _, target := range []core.Config{c, peer} {
+				if _, err := core.ApprovedReviewEnrollmentPeer(target); err == nil {
+					t.Fatal("request granted enrollment without a deployment registry")
+				}
+				r := beeReleaseStartup{renewal: "window|previous"}
+				if core.BasePlatformDelivery() && r.validateBaseAutomaticRelease("", "", target) != startupFailure("BASE_PLATFORM_AUTOMATIC_RELEASE_FORBIDDEN") {
+					t.Fatal("unregistered base renewal accepted")
+				}
 			}
-		}
+		})
 	}
-	for _, marker := range []string{"old-unscoped-marker", "marker|five-scope-restore", "marker|five-scope-active|five-scope-restore"} {
-		r := beeReleaseStartup{workspaceMode: core.FiveScopeActive, workspaceActivation: marker}
-		if err := r.switchFiveScopes(context.Background(), core.Config{}, core.Config{}, nil, nil); err != startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID") {
-			t.Fatalf("unexpected result %v", err)
+}
+
+func TestRetiredWorkspaceModesRejectedBeforeDatabaseAccess(t *testing.T) {
+	want := startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID")
+	if core.BasePlatformDelivery() {
+		want = startupFailure("BUSINESS_FUNCTION_NOT_RELEASED")
+	}
+	for _, mode := range []string{
+		"five-scope-bridge", "five-scope-active", "five-scope-restore",
+		"five-release-bridge", "five-release-active", "five-release-restore",
+		"five-release-restore-compatible", "five-release-restore-previous",
+		"retired-closure-active", "retired-review-bridge",
+	} {
+		for _, marker := range []string{"", "window", "window|" + mode, "window|other", "window|" + mode + "|other"} {
+			r := beeReleaseStartup{workspaceMode: mode, workspaceActivation: marker}
+			if err := r.validateWorkspaceRequest(false); err != want {
+				t.Fatalf("mode %q marker %q: %v", mode, marker, err)
+			}
+			if err := serveReleaseContext(core.Config{Mode: "test"}, "127.0.0.1:0", false, context.Background(), &r); err != want {
+				t.Fatalf("startup with mode %q marker %q: %v", mode, marker, err)
+			}
 		}
 	}
 }
@@ -133,12 +144,12 @@ func TestRetiredToolkitActivationRefusesLiveMarkerBeforeRegistration(t *testing.
 			t.Fatalf("%s allowed toolkit activation: %v", mode, err)
 		}
 	}
-	for _, mode := range []string{core.FiveReleaseActive, core.FiveReleaseRestore, core.FiveReleaseCompatibleRestore, core.FiveReleasePreviousRestore, core.ANFReviewActive} {
+	for _, mode := range []string{"five-release-active", "five-release-restore", "five-release-restore-compatible", "five-release-restore-previous", "retired-review-active"} {
 		r := beeReleaseStartup{workspaceMode: mode, workspaceActivation: window + "|" + mode}
-		if err := r.rejectRetiredToolkitActivation(cfg); err != startupFailure("BUSINESS_FUNCTION_NOT_RELEASED") {
+		if err := r.rejectRetiredToolkitActivation(cfg); err != startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID") {
 			t.Fatalf("%s allowed unverified registration: %v", mode, err)
 		}
-		r.workspaceActivation = window + "|" + core.FiveScopeActive
+		r.workspaceActivation = window + "|five-scope-active"
 		if err := r.rejectRetiredToolkitActivation(cfg); err != startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID") {
 			t.Fatalf("%s accepted an unrelated activation marker: %v", mode, err)
 		}

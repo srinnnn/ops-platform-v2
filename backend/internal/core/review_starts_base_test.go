@@ -56,10 +56,10 @@ func (c startClient) poll(t *testing.T, proof string, want bool) map[string]any 
 	return out
 }
 func (c startClient) input(id, task string) reviewStart {
-	return reviewStart{BindingID: c.device.ID, Generation: 1, BrandID: c.brand, ApplicationID: anfHcoToolkitApp, TaskID: task, ExecutionID: id}
+	return reviewStart{BindingID: c.device.ID, Generation: 1, BrandID: c.brand, ApplicationID: "p4-paired-review", TaskID: task, ExecutionID: id}
 }
 func TestReviewStartImmediateAndScheduled(t *testing.T) {
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		t.Run(brand, func(t *testing.T) {
 			c := startFixture(t, brand)
 			if len(c.send(t, "GET", devicesPath, c.login, "", nil, 200)["items"].([]any)) != 0 {
@@ -73,7 +73,7 @@ func TestReviewStartImmediateAndScheduled(t *testing.T) {
 			other.poll(t, portableTestProof(t), false)
 			var id string
 			due := now().Add(2 * time.Second)
-			if brand == anfToolkitBrand {
+			if brand == "11111111111111111111111111111111" {
 				id = c.queue(t, "owned")
 			} else {
 				id = c.prepareSchedule(t, "owned", due)["execution_id"].(string)
@@ -92,7 +92,7 @@ func TestReviewStartImmediateAndScheduled(t *testing.T) {
 			}
 			c.send(t, "POST", startPath, c.login, "", other.input(id, "owned"), 409)
 			other.poll(t, portableTestProof(t), false)
-			if brand == hcoToolkitBrand {
+			if brand == "22222222222222222222222222222222" {
 				c.poll(t, portableTestProof(t), false)
 				time.Sleep(time.Until(due) + time.Millisecond)
 				if err := c.a.DispatchReviewSchedules(context.Background()); err != nil {
@@ -100,7 +100,7 @@ func TestReviewStartImmediateAndScheduled(t *testing.T) {
 				}
 			}
 			proof := portableTestProof(t)
-			c.send(t, "POST", "/automation/my-review-session-grants", c.login, "", map[string]any{"brand_id": brand, "application_id": anfHcoToolkitApp, "task_id": "owned", "code_challenge": reviewProofDigest(proof)}, 409)
+			c.send(t, "POST", "/automation/my-review-session-grants", c.login, "", map[string]any{"brand_id": brand, "application_id": "p4-paired-review", "task_id": "owned", "code_challenge": reviewProofDigest(proof)}, 409)
 			for i := 0; i < 2; i++ {
 				if out := c.poll(t, proof, true); out["execution_id"] != id {
 					t.Fatal(out)
@@ -110,7 +110,7 @@ func TestReviewStartImmediateAndScheduled(t *testing.T) {
 			body := map[string]any{"code_verifier": proof, "collection_source_protocol": reviewSourceProtocol}
 			redeem := "/automation/review-session-grants/redeem"
 			grant := c.send(t, "POST", redeem, "", "", body, 200)
-			// Both the AF700 and current employee engines validate IDs more strictly than Core.
+			// Both the ScheduledSource and current employee engines validate IDs more strictly than Core.
 			if ok, _ := regexp.MatchString(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`, grant["resource_id"].(string)); !ok {
 				t.Fatal("resource ID rejected by employee engine")
 			}
@@ -134,7 +134,7 @@ func TestReviewStartImmediateAndScheduled(t *testing.T) {
 	}
 }
 func TestReviewStartRejectsStaleAndCancelledWork(t *testing.T) {
-	c := startFixture(t, anfToolkitBrand)
+	c := startFixture(t, "11111111111111111111111111111111")
 	proof := portableTestProof(t)
 	id := c.queue(t, "recover")
 	in := c.input(id, "recover")
@@ -174,7 +174,7 @@ func TestReviewStartRejectsStaleAndCancelledWork(t *testing.T) {
 }
 
 func TestReviewStartRequiresBothLiveLogins(t *testing.T) {
-	c := startFixture(t, hcoToolkitBrand)
+	c := startFixture(t, "22222222222222222222222222222222")
 	original := c.login
 	c.login = portableTestProof(t)
 	if err := c.a.DB.Create(&LoginSession{SessionHash: textHash(c.login), CSRFHash: textHash("fixture-csrf"), EmployeeID: "user", Active: true, ExpiresAt: now().Add(time.Hour)}).Error; err != nil {

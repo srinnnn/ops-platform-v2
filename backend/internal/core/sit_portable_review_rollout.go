@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"reflect"
+	"strings"
 
 	"gorm.io/gorm"
 )
@@ -22,7 +23,7 @@ func SITPortableReviewProfiles(bundled Config) (Config, Config, error) {
 	next := active
 	next.PortableReviewSessions = true
 	for _, scope := range active.SharedWorkload.WorkspaceScopes {
-		if scope.VerifierRef == "bee-pilot-anf" || scope.VerifierRef == "bee-pilot-bape" {
+		if scope.VerifierRef == reviewProfiles["primary"].VerifierRef || scope.VerifierRef == "bee-pilot-"+strings.ToLower(reviewProfiles["export"].Code) {
 			next.PortableReviewClosureScopes = append(next.PortableReviewClosureScopes,
 				ReviewPilotScope{BrandID: scope.BrandID, ApplicationID: scope.ApplicationID})
 		}

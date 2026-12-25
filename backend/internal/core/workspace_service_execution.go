@@ -38,7 +38,7 @@ func (a *App) workspaceExecutionCall(w http.ResponseWriter, r *http.Request, op 
 	if !ok {
 		return
 	}
-	if s.module != "P4" || s.app != columbiaSITApplication || !a.registeredPilotScope(s.brand, s.app) || !a.ReviewSchedulesAvailable() {
+	if s.module != "P4" || s.app != reviewProfiles["workbook"].ApplicationID || !a.registeredPilotScope(s.brand, s.app) || !a.ReviewSchedulesAvailable() {
 		a.error(w, fail("BUSINESS_FUNCTION_NOT_RELEASED", 503))
 		return
 	}
@@ -103,7 +103,7 @@ func workspaceExecutionView(ex Execution, row serviceTaskWorkspace) map[string]a
 
 func workspaceServerExecution(ex Execution) bool {
 	// Keep in-flight service executions classified even after a grant is revoked.
-	return ex.BrandID == columbiaSITBrand && mapString(ex.Envelope, "application_id") == columbiaSITApplication && ex.SourceApplication == "ops-p4-review" && ex.Kind == "SERVER_WORKER" && ex.ResourceID == "" && ex.ClosureState == ""
+	return ex.BrandID == reviewProfiles["workbook"].BrandID && mapString(ex.Envelope, "application_id") == reviewProfiles["workbook"].ApplicationID && ex.SourceApplication == "ops-p4-review" && ex.Kind == "SERVER_WORKER" && ex.ResourceID == "" && ex.ClosureState == ""
 }
 
 func (a *App) readWorkspaceServerExecution(db *gorm.DB, binding serviceTaskBinding) (Execution, error) {
@@ -409,7 +409,7 @@ func (a *App) reportWorkspaceExecution(w http.ResponseWriter, r *http.Request) {
 // real computation becomes UNKNOWN; it is never automatically run a second time.
 func (a *App) expireWorkspaceExecutions(db *gorm.DB) error {
 	var rows []Execution
-	if err := db.Where("source_application = ? AND resource_id = ? AND ((kind = ? AND brand_id = ?) OR (kind = ? AND brand_id IN ?))", "ops-p4-review", "", "SERVER_WORKER", columbiaSITBrand, browserReviewKind, []string{anfToolkitBrand, hcoToolkitBrand}).Where("(state = ? AND lease_expires_at <= ?) OR (state = ? AND expires_at <= ?)", "RUNNING", now(), "QUEUED", now()).Order("id").Limit(100).Find(&rows).Error; err != nil {
+	if err := db.Where("source_application = ? AND resource_id = ? AND ((kind = ? AND brand_id = ?) OR (kind = ? AND brand_id IN ?))", "ops-p4-review", "", "SERVER_WORKER", reviewProfiles["workbook"].BrandID, browserReviewKind, []string{reviewProfiles["primary"].BrandID, reviewProfiles["partner"].BrandID}).Where("(state = ? AND lease_expires_at <= ?) OR (state = ? AND expires_at <= ?)", "RUNNING", now(), "QUEUED", now()).Order("id").Limit(100).Find(&rows).Error; err != nil {
 		return err
 	}
 	for _, ex := range rows {

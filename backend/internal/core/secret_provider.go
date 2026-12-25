@@ -30,7 +30,7 @@ type beeSecretRole string
 
 const (
 	beeWorkloadVerifierRole  beeSecretRole = "OPS_CORE_BUSINESS_WORKLOAD_SECRET_SHA256"
-	beeWorkspaceVerifierRole beeSecretRole = "OPS_CORE_P4_BIORE_WORKSPACE_SECRET_SHA256"
+	beeWorkspaceVerifierRole beeSecretRole = "workspace-verifier"
 	beeScopedWorkspaceRole   beeSecretRole = "OPS_CORE_TASK_WORKSPACE_"
 	beeP1MetricsRole         beeSecretRole = "OPS_CORE_P1_TASK_METRICS_TOKEN"
 	beeP4MetricsRole         beeSecretRole = "OPS_CORE_P4_TASK_METRICS_TOKEN"
@@ -49,6 +49,10 @@ func (r beeSecretRole) isKey() bool {
 }
 
 func (r beeSecretRole) accepts(name string) bool {
+	if r == beeWorkspaceVerifierRole {
+		legacy, ok := reviewProfiles["legacy"]
+		return ok && legacy.Code != "" && name == "OPS_CORE_P4_"+legacy.Code+"_WORKSPACE_SECRET_SHA256"
+	}
 	if r == beeScopedWorkspaceRole {
 		return beeScopedWorkspaceName.MatchString(name)
 	}

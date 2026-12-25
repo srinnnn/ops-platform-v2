@@ -41,7 +41,7 @@ func assertRetiredReview(t *testing.T, c startClient, proof, execution string) {
 }
 
 func TestReviewStartResumeBeforeClaim(t *testing.T) {
-	for _, tc := range []struct{ brand, state string }{{anfToolkitBrand, "REGISTERED"}, {hcoToolkitBrand, "OFFLINE"}, {anfToolkitBrand, "READY"}} {
+	for _, tc := range []struct{ brand, state string }{{"11111111111111111111111111111111", "REGISTERED"}, {"22222222222222222222222222222222", "OFFLINE"}, {"11111111111111111111111111111111", "READY"}} {
 		brand := tc.brand
 		t.Run(brand+"/"+tc.state, func(t *testing.T) {
 			c, id, old, original := recoveredFixture(t, brand)
@@ -97,7 +97,7 @@ func TestReviewStartResumeBeforeClaim(t *testing.T) {
 func TestReviewStartResumeDenied(t *testing.T) {
 	for _, reason := range []string{"cancelled", "expired", "fenced", "revoked", "quarantined", "retired"} {
 		t.Run(reason, func(t *testing.T) {
-			c, id, old, original := recoveredFixture(t, anfToolkitBrand)
+			c, id, old, original := recoveredFixture(t, "11111111111111111111111111111111")
 			var err error
 			switch reason {
 			case "cancelled":

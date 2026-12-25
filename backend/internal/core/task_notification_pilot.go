@@ -19,7 +19,7 @@ func (a *App) pilotNotificationExecution(ex Execution) bool {
 	app := mapString(ex.Envelope, "application_id")
 	return ex.SourceApplication == "ops-p4-review" && validID(mapString(ex.Envelope, "task_id")) &&
 		mapString(ex.Envelope, "task_type") == "review" && (ex.Kind == "EMPLOYEE_AGENT" || workspaceServerExecution(ex)) &&
-		notificationReviewPair(ex.BrandID, app) && !anfActivityScope(ex.BrandID, app) &&
+		notificationReviewPair(ex.BrandID, app) && !primaryActivityScope(ex.BrandID, app) &&
 		(a.registeredPilotScope(ex.BrandID, app) || !basePlatformDelivery && a.reviewScopeEnabled(ex.BrandID, app))
 }
 
@@ -78,15 +78,15 @@ func (a *App) pilotResultText(tx *gorm.DB, ex Execution, to TaskNotificationReci
 		if err := verifyReviewArchive(tx, s, &item); err != nil {
 			return "", err
 		}
-		if item.chromeBape {
-			if _, err := a.reconcileRitualsReview(tx, ex, &item); err != nil {
+		if item.chromeExport {
+			if _, err := a.reconcileDocumentReview(tx, ex, &item); err != nil {
 				return "", err
 			}
 		}
 		if files.State != "VERIFIED" {
 			return "", nil
 		}
-		// Device tasks report the task ID after a verified stop. Columbia server
+		// Device tasks report the task ID after a verified stop. Workbook server
 		// runs instead commit the result file ID, without a device closure.
 		if workspaceServerExecution(ex) {
 			if ex.ResultRef != out.FileID || a.verifyWorkspaceServiceResult(tx, s, row, b, ex.ResultRef) != nil {
@@ -167,8 +167,8 @@ func pilotClosureMatches(tx *gorm.DB, s workspaceScope, ex Execution, row servic
 	if json.Unmarshal([]byte(row.Summary), &doc) != nil {
 		return false, nil
 	}
-	// BAPE certifies the details digest; its public review_result hashes the summary.
-	if s.app == bapeToolkitApp {
+	// EXPORT certifies the details digest; its public review_result hashes the summary.
+	if s.app == reviewProfiles["export"].ApplicationID {
 		r := doc.Receipt
 		return r.Task == row.TaskID && r.Execution == ex.ID && r.Result == proof.ResultID && r.SHA == proof.ResultSHA256, nil
 	}

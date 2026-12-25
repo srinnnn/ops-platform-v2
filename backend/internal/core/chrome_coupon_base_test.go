@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func couponStart(t *testing.T, c chromeBapeClient, operation string, submitted bool) reviewStart {
+func couponStart(t *testing.T, c chromeExportClient, operation string, submitted bool) reviewStart {
 	t.Helper()
 	tid := newID()
 	source := c.source(tid)
@@ -18,7 +18,7 @@ func couponStart(t *testing.T, c chromeBapeClient, operation string, submitted b
 		t.Fatal("invalid synthetic task")
 	}
 	raw := payload["task"].(map[string]any)
-	raw["operation"], raw["brand"], raw["summary_version"] = operation, "RAPIDO", reviewCollectionVersion
+	raw["operation"], raw["brand"], raw["summary_version"] = operation, "COUPON", reviewCollectionVersion
 	raw["parameters"] = map[string]any{"coupon_ids": []string{"123", "124"}}
 	raw["collector_identity_config"] = map[string]any{"merchant_subject": "Synthetic merchant",
 		"expected_shop": map[string]any{"internal_scope": c.shop, "code": "Synthetic", "native_id": "1", "name": "Synthetic shop"}}
@@ -32,11 +32,11 @@ func couponStart(t *testing.T, c chromeBapeClient, operation string, submitted b
 	c.prepareOriginalSource(t, tid, source)
 	receipt := c.send(t, "POST", "/automation/my-review-executions", c.login, "", env, 202)
 	return reviewStart{BindingID: c.binding.ID, Generation: c.binding.Generation, BrandID: c.brand, ApplicationID: c.app,
-		TaskID: tid, ExecutionID: mapString(receipt, "execution_id"), ChromeRapidoCoupon: true}
+		TaskID: tid, ExecutionID: mapString(receipt, "execution_id"), ChromeCoupon: true}
 }
 
 func TestChromeCouponApprovalRequiresExactOriginal(t *testing.T) {
-	c := newChromeClient(t, newP4RegisteredFixture(t, "rapido"), false)
+	c := newChromeClient(t, newP4RegisteredFixture(t, "coupon"), false)
 	path := devicesPath + "?client=chrome&brand_id=" + c.brand + "&application_id=" + c.app
 	devices := func() []any { return c.send(t, "GET", path, c.login, "", nil, 200)["items"].([]any) }
 	if len(devices()) != 0 {
@@ -45,7 +45,7 @@ func TestChromeCouponApprovalRequiresExactOriginal(t *testing.T) {
 	verifier := portableTestProof(t)
 	poll := map[string]any{chromeCouponScope: true, "code_challenge": reviewProofDigest(verifier)}
 	c.send(t, "POST", c.path, "", c.token, poll, 200)
-	if len(devices()) != 1 || checkChromePresence(c.a.DB, c.binding.ResourceID, chromeBapeScope) == nil {
+	if len(devices()) != 1 || checkChromePresence(c.a.DB, c.binding.ResourceID, chromeExportScope) == nil {
 		t.Fatal("coupon presence leaked into another capability")
 	}
 	wrong := couponStart(t, c, "price", true)
@@ -61,12 +61,12 @@ func TestChromeCouponApprovalRequiresExactOriginal(t *testing.T) {
 	for _, change := range []func(*reviewStart){
 		func(s *reviewStart) { s.Generation++ },
 		func(s *reviewStart) { s.BindingID = newID() },
-		func(s *reviewStart) { s.ChromeBapePrice = true },
-		func(s *reviewStart) { s.ChromeRapidoCoupon = false },
+		func(s *reviewStart) { s.ChromeExportPrice = true },
+		func(s *reviewStart) { s.ChromeCoupon = false },
 		func(s *reviewStart) { s.DueAt = now().Add(time.Minute).Format(time.RFC3339Nano) },
 		func(s *reviewStart) { s.ScheduledReviews = true },
-		func(s *reviewStart) { s.ApplicationID = bapeToolkitApp },
-		func(s *reviewStart) { s.BrandID = bapeToolkitBrand },
+		func(s *reviewStart) { s.ApplicationID = "p4-export-price-verification" },
+		func(s *reviewStart) { s.BrandID = "33333333333333333333333333333333" },
 	} {
 		bad := in
 		change(&bad)
@@ -86,17 +86,17 @@ func TestChromeCouponApprovalRequiresExactOriginal(t *testing.T) {
 	}
 	query := startPath + "/" + in.ExecutionID + "?binding_id=" + in.BindingID + "&resource_generation="
 	c.send(t, "GET", query+"2", c.login, "", nil, 409)
-	if got := c.send(t, "GET", query+"1", c.login, "", nil, 200); got[chromeCouponScope] != true || got[chromeBapeScope] != nil {
+	if got := c.send(t, "GET", query+"1", c.login, "", nil, 200); got[chromeCouponScope] != true || got[chromeExportScope] != nil {
 		t.Fatal("wrong brand in approval")
 	}
 	c.mutateDispatch(t, in, func(task map[string]any) { task["capture_sha256"] = textHash("manual") }, 409)
 	c.mutateDispatch(t, in, func(task map[string]any) { task["parameters"] = map[string]any{"coupon_ids": []string{"other"}} }, 409)
-	poll[chromeBapeScope], poll["pickup_only"] = true, chromeBapeScope
+	poll[chromeExportScope], poll["pickup_only"] = true, chromeExportScope
 	c.send(t, "POST", c.path, "", c.token, poll, 403)
 	poll["pickup_only"] = chromeCouponScope
 	for range 2 {
 		got := c.send(t, "POST", c.path, "", c.token, poll, 200)
-		if got[chromeCouponScope] != true || got[chromeBapeScope] != nil || got["task_id"] != in.TaskID || got["execution_id"] != in.ExecutionID {
+		if got[chromeCouponScope] != true || got[chromeExportScope] != nil || got["task_id"] != in.TaskID || got["execution_id"] != in.ExecutionID {
 			t.Fatal("coupon poll crossed scopes or lost original assignment")
 		}
 	}
@@ -121,7 +121,7 @@ func TestChromeCouponApprovalRequiresExactOriginal(t *testing.T) {
 }
 
 func TestChromeCouponUnclaimedRequiresOriginalDevice(t *testing.T) {
-	c := newChromeClient(t, newP4RegisteredFixture(t, "rapido"), false)
+	c := newChromeClient(t, newP4RegisteredFixture(t, "coupon"), false)
 	poll := map[string]any{chromeCouponScope: true, "code_challenge": reviewProofDigest(portableTestProof(t))}
 	c.send(t, "POST", c.path, "", c.token, poll, 200)
 	in := couponStart(t, c, "coupon", true)

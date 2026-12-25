@@ -9,14 +9,14 @@ import (
 
 func reviewInputFixture(t *testing.T) (map[string]any, workspaceScope) {
 	t.Helper()
-	raw := `{"source_state":"AVAILABLE","schema_version":1,"rule_version":"af-hco-review-rules-v1","standard_sha256":"` + strings.Repeat("a", 64) + `","parameters":{"activity_id":"P123","sheets":["current"],"baseline_sheet":"baseline","filters":[{"sheet_name":"current","price_flags":["RL"],"columns":[{"column_index":0,"values":["s:0001","s:0002"]}]}],"product_source":"DATA_QUERY"}}`
+	raw := `{"source_state":"AVAILABLE","schema_version":1,"rule_version":"paired-review-rules-v1","standard_sha256":"` + strings.Repeat("a", 64) + `","parameters":{"activity_id":"P123","sheets":["current"],"baseline_sheet":"baseline","filters":[{"sheet_name":"current","price_flags":["RL"],"columns":[{"column_index":0,"values":["s:0001","s:0002"]}]}],"product_source":"DATA_QUERY"}}`
 	var value map[string]any
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.UseNumber()
 	if err := decoder.Decode(&value); err != nil {
 		t.Fatal(err)
 	}
-	return value, workspaceScope{service: "synthetic-p4", module: "P4", brand: anfToolkitBrand, app: anfHcoToolkitApp}
+	return value, workspaceScope{service: "synthetic-p4", module: "P4", brand: "11111111111111111111111111111111", app: "p4-paired-review"}
 }
 
 func TestReviewInputProjectionPreservesOriginalPlanAndNoInternals(t *testing.T) {
@@ -46,7 +46,7 @@ func TestReviewInputProjectionPriceFlags(t *testing.T) {
 	project := func() map[string]any {
 		return publicReviewInput(value, true, scope, strings.Repeat("a", 64), releasedReviewContract)
 	}
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		scope.brand = brand
 		if got := project(); string(mustJSON(got)) != string(mustJSON(value)) {
 			t.Fatal("mixed price selections changed", got)

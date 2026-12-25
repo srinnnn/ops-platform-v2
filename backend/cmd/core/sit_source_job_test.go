@@ -102,7 +102,7 @@ func TestSITSourceJobMarkerScope(t *testing.T) {
 	old := sourceCommit
 	sourceCommit = strings.Repeat("a", 40)
 	t.Cleanup(func() { sourceCommit = old })
-	base := approvedReviewCommandConfig()
+	base := approvedReviewCommandConfig(t)
 	base.Mode, base.Logging = "production", &logging.Config{Env: "sit"}
 	base.HA.SourceVersion, base.HA.ExpectedDatabaseFingerprint = sourceCommit, strings.Repeat("b", 64)
 	five, err := core.ApprovedReviewEnrollmentPeer(base)

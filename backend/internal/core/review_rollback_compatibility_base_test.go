@@ -16,14 +16,14 @@ import (
 // This is an in-memory compatibility candidate, not a deployed rollback. The
 // existing release list alone is changed; no schema/record is downgraded.
 func TestReviewRollbackCompatibleLedgerAndClosedAdmission(t *testing.T) {
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		t.Run(brand, func(t *testing.T) {
 			f := newReleasedReviewFixture(t, brand)
 			db := f.a.DB
 			if err := MigrateWorkflowTemplates(db); err != nil {
 				t.Fatal(err)
 			}
-			legacy := workflowTemplate{ID: "legacy-template", Owner: "user", Visibility: "personal", BrandID: brand, ModuleID: "P4", ApplicationID: anfHcoToolkitApp, Name: "原有合成模板", Description: "preserve", Revision: 1, CreatedAt: now()}
+			legacy := workflowTemplate{ID: "legacy-template", Owner: "user", Visibility: "personal", BrandID: brand, ModuleID: "P4", ApplicationID: "p4-paired-review", Name: "原有合成模板", Description: "preserve", Revision: 1, CreatedAt: now()}
 			if err := db.Create(&legacy).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -88,7 +88,7 @@ func TestReviewRollbackCompatibleLedgerAndClosedAdmission(t *testing.T) {
 			}
 			runningID := f.queue(t, "inflight-read")
 			proof := portableTestProof(t)
-			f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": brand, "application_id": anfHcoToolkitApp, "task_id": "inflight-read", "code_challenge": reviewProofDigest(proof)}, 200)
+			f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": brand, "application_id": "p4-paired-review", "task_id": "inflight-read", "code_challenge": reviewProofDigest(proof)}, 200)
 			grant := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof}, 200)
 			resource, device := grant["resource_id"].(string), grant["device_bearer"].(string)
 			resourcePath := "/automation/resources/" + resource
@@ -105,7 +105,7 @@ func TestReviewRollbackCompatibleLedgerAndClosedAdmission(t *testing.T) {
 			pending := receiptReadSeed(t, f.a, 701, "user", receiptPending, now())
 			unknown := receiptReadSeed(t, f.a, 702, "user", receiptUnknown, now())
 			receiptReadInsert(t, db, &pending, &unknown)
-			if err := audit(db, Principal{Kind: "employee", EmployeeID: "user"}, "execution.display-name.update", brand, anfHcoToolkitApp, "success", map[string]any{"execution_id": historyID}); err != nil {
+			if err := audit(db, Principal{Kind: "employee", EmployeeID: "user"}, "execution.display-name.update", brand, "p4-paired-review", "success", map[string]any{"execution_id": historyID}); err != nil {
 				t.Fatal(err)
 			}
 			var ledgerBefore []SchemaMigration
@@ -137,7 +137,7 @@ func TestReviewRollbackCompatibleLedgerAndClosedAdmission(t *testing.T) {
 				}
 			})
 			t.Run("authorized_history_and_files", func(t *testing.T) {
-				history := f.send(t, "GET", "/me/review-collections/historical-read?brand_id="+brand+"&application_id="+anfHcoToolkitApp, f.login, "", nil, 200)
+				history := f.send(t, "GET", "/me/review-collections/historical-read?brand_id="+brand+"&application_id="+"p4-paired-review", f.login, "", nil, 200)
 				if history["task_id"] != "historical-read" || history["review_outcome"] != "PASS" || history["review_result"].(map[string]any)["source_state"] != "AVAILABLE" {
 					t.Fatal(history)
 				}
@@ -174,7 +174,7 @@ func TestReviewRollbackCompatibleLedgerAndClosedAdmission(t *testing.T) {
 				if err := db.Create(&LoginSession{SessionHash: textHash(adminLogin), CSRFHash: textHash("fixture-csrf"), EmployeeID: "admin", Active: true, ExpiresAt: now().Add(time.Hour)}).Error; err != nil {
 					t.Fatal(err)
 				}
-				events := f.send(t, "GET", "/audit-events?brand_id="+brand+"&actor_id=user&application_id="+anfHcoToolkitApp, adminLogin, "", nil, 200)
+				events := f.send(t, "GET", "/audit-events?brand_id="+brand+"&actor_id=user&application_id="+"p4-paired-review", adminLogin, "", nil, 200)
 				if len(events["items"].([]any)) == 0 {
 					t.Fatal("authorized audit disappeared")
 				}
@@ -191,7 +191,7 @@ func TestReviewRollbackCompatibleLedgerAndClosedAdmission(t *testing.T) {
 				renew := map[string]any{"resource_id": resource, "resource_generation": 1, "lease_id": assignment["lease_id"], "fencing_token": assignment["fencing_token"], "expected_revision": after.Revision, "idempotency_key": newID()}
 				response := call(closed, "POST", "/automation/executions/"+runningID+"/lease-renewals", "", device, "", renew)
 				expected := 404
-				if brand == hcoToolkitBrand {
+				if brand == "22222222222222222222222222222222" {
 					expected = 503
 				}
 				decode(response, expected)

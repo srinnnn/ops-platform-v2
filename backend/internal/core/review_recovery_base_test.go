@@ -53,7 +53,7 @@ func newRecoveryFixture(t *testing.T, brand string) recoveryFixture {
 	recoverySITFixture(f.a)
 	id := f.queue(t, "broken")
 	code := portableTestProof(t)
-	f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": brand, "application_id": anfHcoToolkitApp, "task_id": "broken", "code_challenge": reviewProofDigest(code)}, 200)
+	f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", map[string]any{"brand_id": brand, "application_id": "p4-paired-review", "task_id": "broken", "code_challenge": reviewProofDigest(code)}, 200)
 	grant := f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": code, "runtime_version": "1.1.0", "capabilities": []string{"review"}}, 200)
 	token := grant["device_bearer"].(string)
 	path := "/automation/resources/" + grant["resource_id"].(string)
@@ -114,7 +114,7 @@ func (f recoveryFixture) check(t *testing.T, released bool) {
 	}
 }
 func TestReviewRecoveryBoundRelease(t *testing.T) {
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		t.Run(brand, func(t *testing.T) {
 			f := newRecoveryFixture(t, brand)
 			a := f.a
@@ -213,7 +213,7 @@ func TestReviewRecoveryRefusesUnsafe(t *testing.T) {
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			f := newRecoveryFixture(t, anfToolkitBrand)
+			f := newRecoveryFixture(t, "11111111111111111111111111111111")
 			recoveryOK(t, test.change(f.a, f.a.DB, &f))
 			f.send(t, "POST", f.path, f.admin, "", f.body, test.want)
 			f.check(t, false)
@@ -222,7 +222,7 @@ func TestReviewRecoveryRefusesUnsafe(t *testing.T) {
 }
 
 func TestReviewRecoveryRollbackAndLateResult(t *testing.T) {
-	f := newRecoveryFixture(t, anfToolkitBrand)
+	f := newRecoveryFixture(t, "11111111111111111111111111111111")
 	db := f.a.DB
 	notice := TaskNotification{ID: newID(), ExecutionID: f.ex.ID, EmployeeID: "user", Status: "AWAITING", Enabled: true, Revision: 1, Trigger: "RESULT:01"}
 	recoveryOK(t, db.Create(&notice).Error)
@@ -247,7 +247,7 @@ func TestReviewRecoveryRollbackAndLateResult(t *testing.T) {
 }
 
 func TestReviewRecoveryConcurrentAdmins(t *testing.T) {
-	f := newRecoveryFixture(t, hcoToolkitBrand)
+	f := newRecoveryFixture(t, "22222222222222222222222222222222")
 	db, err := f.a.DB.DB()
 	recoveryOK(t, err)
 	// Serialize SQLite transactions as in the local in-memory Core fixture.
@@ -279,7 +279,7 @@ func TestReviewRecoveryConcurrentAdmins(t *testing.T) {
 
 func TestReviewRecoveryShopHandoff(t *testing.T) {
 	for _, tc := range []struct{ name, brand, want string }{
-		{"Incomplete", anfToolkitBrand, "FAILED"}, {"CancelRequested", hcoToolkitBrand, "CANCELLED"}, {"ResultBeforeWorkspace", anfToolkitBrand, "BLOCKED"},
+		{"Incomplete", "11111111111111111111111111111111", "FAILED"}, {"CancelRequested", "22222222222222222222222222222222", "CANCELLED"}, {"ResultBeforeWorkspace", "11111111111111111111111111111111", "BLOCKED"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := startFixture(t, tc.brand)
@@ -338,7 +338,7 @@ func TestReviewRecoveryShopHandoff(t *testing.T) {
 				want = "CANCELLED"
 			}
 			for _, reader := range []struct{ path, token string }{{"/me", c.login}, {"/admin", f.admin}} {
-				page := c.send(t, "GET", reader.path+"/review-collections?brand_id="+tc.brand+"&application_id="+anfHcoToolkitApp, reader.token, "", nil, 200)
+				page := c.send(t, "GET", reader.path+"/review-collections?brand_id="+tc.brand+"&application_id="+"p4-paired-review", reader.token, "", nil, 200)
 				found := false
 				for _, v := range page["items"].([]any) {
 					item := v.(map[string]any)

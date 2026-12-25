@@ -20,6 +20,9 @@ func bundledSITWorkspaceConfig(t *testing.T) Config {
 	t.Cleanup(func() { RuntimeSourceVersion = previousSource })
 	t.Setenv("OPS_CORE_PUBLIC_ORIGIN", "https://portal.example.test")
 	raw, err := os.ReadFile(filepath.Join("..", "..", "config", "bee-sit.json"))
+	if os.IsNotExist(err) {
+		t.Skip("controlled company deployment profile is not in the public checkout")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +45,7 @@ func TestSITWorkspaceProfilePinsBundledScopeAndKeepsLegacy(t *testing.T) {
 	}
 	if base.HA.Replicas != 1 || base.SharedWorkload != nil || len(base.SecretProvider.Bindings) != 6 || next.HA.Replicas != 2 ||
 		next.HA.ConfigVersion != sitWorkspaceActiveVersion || next.HA.SourceVersion != base.HA.SourceVersion ||
-		next.SecretProvider.Bindings[next.SharedWorkload.WorkspaceVerifierRef] != string(beeWorkspaceVerifierRole) {
+		next.SecretProvider.Bindings[next.SharedWorkload.WorkspaceVerifierRef] != "OPS_CORE_P4_LEGACY_WORKSPACE_SECRET_SHA256" {
 		t.Fatal("profile mutation or wrong workspace settings")
 	}
 	for _, alter := range []func(*Config){
@@ -84,11 +87,11 @@ func TestSITWorkspaceProfilePinsBundledScopeAndKeepsLegacy(t *testing.T) {
 
 func sitWorkspaceTestVault() *beeEnvVault {
 	values := map[string]string{}
-	for i, ref := range []string{"bee-sign-v1", "bee-encrypt-v1", "bee-domain-v1", "bee-cursor-v1", "bee-biore-task-v1"} {
+	for i, ref := range []string{"bee-sign-v1", "bee-encrypt-v1", "bee-domain-v1", "bee-cursor-v1", "bee-legacy-task-v1"} {
 		values[ref] = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{byte(i + 1)}, 32))
 	}
-	values["bee-biore-verifier-v1"] = textHash("archive-fixture")
-	values["bee-biore-workspace-verifier-v1"] = textHash("workspace-fixture")
+	values["bee-legacy-verifier-v1"] = textHash("archive-fixture")
+	values["bee-legacy-workspace-verifier-v1"] = textHash("workspace-fixture")
 	return &beeEnvVault{values: values}
 }
 

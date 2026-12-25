@@ -20,14 +20,14 @@ import (
 
 const serviceArchiveScope = "file.service-archive"
 
-const bapeResultLimit = 128 << 20
-const bapeResultFilename = "bape-verification.zip"
+const exportResultLimit = 128 << 20
+const exportResultFilename = "export-verification.zip"
 
 // The merchant ZIP is nested inside the verified audit package. Originals,
 // private evidence parts and ordinary uploads retain their existing limits.
-func (a *App) bapeArchiveWriter(access serviceArchiveAccess) bool {
+func (a *App) exportArchiveWriter(access serviceArchiveAccess) bool {
 	s := access.scope
-	return s.ModuleID == "P4" && bapeScope(s.BrandID, s.ApplicationID) && s.Report == "" && validID(s.TaskID) &&
+	return s.ModuleID == "P4" && exportScope(s.BrandID, s.ApplicationID) && s.Report == "" && validID(s.TaskID) &&
 		access.receiptScope == serviceArchiveScope && access.principal.Kind == "service" &&
 		access.principal.SourceApplication == "ops-p4-review" && validID(access.principal.EmployeeID) &&
 		a.registeredPilotScope(s.BrandID, s.ApplicationID) && access.principal.Subject == a.Config.SharedWorkload.ServiceID
@@ -35,7 +35,7 @@ func (a *App) bapeArchiveWriter(access serviceArchiveAccess) bool {
 
 // Read the immutable workspace flag, never a filename or client-provided
 // header. The registered workspace also checks the owner, tool, shop and task.
-func (a *App) chromeBapeArchive(db *gorm.DB, access serviceArchiveAccess) (bool, error) {
+func (a *App) chromeExportArchive(db *gorm.DB, access serviceArchiveAccess) (bool, error) {
 	s := access.scope
 	row, ok := a.registeredPilotWorkspace(db, s.BrandID, s.ApplicationID, s.TaskID, access.principal.EmployeeID)
 	var task registeredPilotTask
@@ -47,21 +47,21 @@ func (a *App) chromeBapeArchive(db *gorm.DB, access serviceArchiveAccess) (bool,
 
 func (a *App) serviceArchiveLineage(tx *gorm.DB, access serviceArchiveAccess, input serviceArchiveInput) (string, error) {
 	s := input.Scope
-	if basePlatformDelivery && access.receiptScope == serviceArchiveScope && s.ModuleID == "P4" && bapeScope(s.BrandID, s.ApplicationID) {
-		if s != access.scope || !a.bapeArchiveWriter(access) {
+	if basePlatformDelivery && access.receiptScope == serviceArchiveScope && s.ModuleID == "P4" && exportScope(s.BrandID, s.ApplicationID) {
+		if s != access.scope || !a.exportArchiveWriter(access) {
 			return "", fail("PERMISSION_DENIED", 403)
 		}
-		chrome, err := a.chromeBapeArchive(tx, access)
+		chrome, err := a.chromeExportArchive(tx, access)
 		if err != nil {
 			return "", err
 		}
-		if input.Size > a.Config.MaxFileBytes && (!chrome || input.Role != "result" || input.Filename != bapeResultFilename || input.Size > bapeResultLimit) {
+		if input.Size > a.Config.MaxFileBytes && (!chrome || input.Role != "result" || input.Filename != exportResultFilename || input.Size > exportResultLimit) {
 			return "", fail("FILE_TOO_LARGE", 413)
 		}
 		if chrome {
 			switch input.Role {
 			case "original":
-				return bapeOriginalLineage + newID(), nil
+				return exportOriginalLineage + newID(), nil
 			case "result":
 				// Serialize result publication with P4 failure proofs.
 				// If the file commits first, verifyChromeStop sees the output.
@@ -70,11 +70,11 @@ func (a *App) serviceArchiveLineage(tx *gorm.DB, access serviceArchiveAccess, in
 				if err != nil {
 					return "", err
 				}
-				var doc bapeChromeDocument
+				var doc exportChromeDocument
 				if json.Unmarshal([]byte(row.Payload), &doc) != nil || doc.Task.notSent() || doc.Task.exportRejected() {
 					return "", fail("CAPTURE_BINDING_MISMATCH", 409)
 				}
-				return bapeResultLineage + newID(), nil
+				return exportResultLineage + newID(), nil
 			default:
 				return "", fail("VALIDATION_ERROR", 422)
 			}
@@ -109,8 +109,8 @@ func (a *App) registerServiceArchive() {
 		a.Mux.HandleFunc("PUT /api/core/v1/service-file-uploads/{operation_id}", a.putServiceArchive)
 		a.Mux.HandleFunc("GET /api/core/v1/service-file-uploads/{operation_id}", a.getServiceArchive)
 		a.Mux.HandleFunc("GET /api/core/v1/service-file-uploads/{operation_id}/content", a.readServiceArchiveOriginal)
-		a.Auth("GET /api/core/v1/bape-evidence/{task_id}/{file_id}/content", a.readBAPEEvidence)
-		a.Auth("GET /api/core/v1/rituals-pdf/{task_id}/{file_id}/content", a.readRitualsPDF)
+		a.Auth("GET /api/core/v1/export-evidence/{task_id}/{file_id}/content", a.readExportEvidence)
+		a.Auth("GET /api/core/v1/document-pdf/{task_id}/{file_id}/content", a.readDocumentPDF)
 	}
 }
 
@@ -165,7 +165,7 @@ func (a *App) getServiceArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	access := a.serviceArchiveAccess(claim)
-	for _, policy := range []privatePartPolicy{bapeParts, ritualsPDFParts} {
+	for _, policy := range []privatePartPolicy{exportParts, documentPDFParts} {
 		if strings.HasPrefix(operation, policy.prefix) {
 			base := access
 			access.authorize = func(db *gorm.DB) error { return a.authorizePrivatePartWrite(db, base, policy) }
@@ -273,17 +273,17 @@ func (a *App) putArchive(w http.ResponseWriter, r *http.Request, access serviceA
 		a.error(w, err)
 	}
 	limit := a.archiveFileLimit(access)
-	bapeResult := r.Header.Get("X-File-Role") == "result" && a.bapeArchiveWriter(access)
-	if bapeResult {
-		limit = bapeResultLimit
+	exportResult := r.Header.Get("X-File-Role") == "result" && a.exportArchiveWriter(access)
+	if exportResult {
+		limit = exportResultLimit
 	}
 	input, err := archiveInput(r, access.scope, limit)
 	if err != nil {
 		reject(err)
 		return
 	}
-	if bapeResult && input.Size > a.Config.MaxFileBytes {
-		if input.Filename != bapeResultFilename {
+	if exportResult && input.Size > a.Config.MaxFileBytes {
+		if input.Filename != exportResultFilename {
 			reject(fail("FILE_TOO_LARGE", 413))
 			return
 		}
@@ -292,7 +292,7 @@ func (a *App) putArchive(w http.ResponseWriter, r *http.Request, access serviceA
 			if err := base.authorize(db); err != nil {
 				return err
 			}
-			chrome, err := a.chromeBapeArchive(db, base)
+			chrome, err := a.chromeExportArchive(db, base)
 			if err != nil {
 				return err
 			}
@@ -302,7 +302,7 @@ func (a *App) putArchive(w http.ResponseWriter, r *http.Request, access serviceA
 			return nil
 		}
 	}
-	for _, policy := range []privatePartPolicy{bapeParts, ritualsPDFParts} {
+	for _, policy := range []privatePartPolicy{exportParts, documentPDFParts} {
 		matchesApp := input.Scope.BrandID == policy.brand && input.Scope.ApplicationID == policy.app
 		if strings.HasPrefix(operation, policy.prefix) || matchesApp && (input.Role == "evidence" || policy.filename.MatchString(input.Filename)) {
 			a.putPrivatePart(w, r, access, operation, input, policy)
@@ -310,7 +310,7 @@ func (a *App) putArchive(w http.ResponseWriter, r *http.Request, access serviceA
 		}
 	}
 	if input.Role == "evidence" {
-		a.putPrivatePart(w, r, access, operation, input, bapeParts)
+		a.putPrivatePart(w, r, access, operation, input, exportParts)
 		return
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(uploadBodyTimeout + 4*uploadDBTimeout))
@@ -358,10 +358,10 @@ func (a *App) putArchive(w http.ResponseWriter, r *http.Request, access serviceA
 		return
 	}
 	defer root.Close()
-	// AF recovery checks for outstanding intents under the binding lock.
+	// PRIMARY recovery checks for outstanding intents under the binding lock.
 	// Repeat authorization under that lock before admitting the body.
 	var checks []func(*gorm.DB) error
-	if afReviewWriteScope(access.scope) {
+	if primaryReviewWriteScope(access.scope) {
 		checks = append(checks, access.authorize)
 	}
 	stage, err := a.reserveArchive(r.Context(), root, checks...)
@@ -444,8 +444,8 @@ func (a *App) commitArchive(ctx context.Context, access serviceArchiveAccess, op
 				OriginalName: input.Filename, MimeType: "application/octet-stream", Size: input.Size,
 				SHA256: input.SHA256, StorageKey: stage.key, LineageID: lineage, Version: 1,
 				CreatedBy: principal.EmployeeID, CreatedAt: now()}
-			if row.privateRapidoFile() && a.rapidoRecovery != nil {
-				if err := a.rapidoRecovery.allow(tx); err != nil {
+			if row.privateCouponFile() && a.couponRecovery != nil {
+				if err := a.couponRecovery.allow(tx); err != nil {
 					return nil, err
 				}
 			}

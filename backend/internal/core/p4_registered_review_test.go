@@ -27,10 +27,10 @@ func newP4RegisteredFixture(t *testing.T, tool string) p4RegisteredFixture {
 func newP4RegisteredFixtureAt(t *testing.T, tool, shop string) p4RegisteredFixture {
 	t.Helper()
 	scopes := map[string][3]string{
-		"rituals":  {ritualsPriceAuditBrand, ritualsPriceAuditApp, "sit-rituals-review"},
-		"bape":     {bapeToolkitBrand, bapeToolkitApp, "22"},
-		"rapido":   {"842552234f8c9496f6c55ba2359ae221", "p4-rapido-review", "sit-rapido-review"},
-		"columbia": {"44fb5b8cf9f4700a8ca57bd06605377e", "p4-columbia-review", "sit-columbia-review"},
+		"document": {"66666666666666666666666666666666", "document-price-audit", "sit-document-review"},
+		"export":   {"33333333333333333333333333333333", "p4-export-price-verification", "22"},
+		"coupon":   {"44444444444444444444444444444444", "p4-coupon-review", "sit-coupon-review"},
+		"workbook": {"55555555555555555555555555555555", "p4-workbook-review", "sit-workbook-review"},
 	}
 	s := scopes[tool]
 	if shop != "" {
@@ -65,7 +65,7 @@ func newP4RegisteredFixtureAt(t *testing.T, tool, shop string) p4RegisteredFixtu
 	scope := ReviewPilotScope{BrandID: s[0], ApplicationID: s[1]}
 	cfg.PortableReviewClosureScopes = []ReviewPilotScope{scope}
 	cfg.SharedWorkload = &SharedWorkloadConfig{ServiceID: "p4-registered-fixture", VerifierRef: "service-ref", SigningKeyRef: "sign-ref", ReviewPilots: []ReviewPilotScope{scope}, WorkspaceScopes: []TaskWorkspaceScope{{ModuleID: "P4", BrandID: s[0], ApplicationID: s[1], VerifierRef: "workspace-ref"}}}
-	operations := map[string][]string{"bape": {"price_review"}, "rapido": {"price", "coupon"}, "rituals": {"price"}, "columbia": {"direct"}}
+	operations := map[string][]string{"export": {"price_review"}, "coupon": {"price", "coupon"}, "document": {"price"}, "workbook": {"direct"}}
 	cfg.SharedWorkload.ReviewRegistrations = []ReviewPilotRegistration{{ReviewPilotScope: scope, ShopID: s[2], Tool: tool, Operations: operations[tool]}}
 	vault := &MemoryVault{Values: map[string]string{"service-ref": textHash(workload), "workspace-ref": textHash(workspace), "sign-ref": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("S", 32)))}}
 	a, err := NewApp(cfg, seed.DB, vault, nil)
@@ -103,7 +103,7 @@ func (f p4RegisteredFixture) send(t *testing.T, method, path, login, bearer stri
 }
 
 func (f p4RegisteredFixture) source(task string) createWorkspaceRequest {
-	op := map[string]string{"bape": "price_review", "rapido": "price", "columbia": "direct", "rituals": "price"}[f.tool]
+	op := map[string]string{"export": "price_review", "coupon": "price", "workbook": "direct", "document": "price"}[f.tool]
 	identity := map[string]any{"task_id": task, "employee_id": "user", "brand_id": f.brand, "application_id": f.app, "shop_id": f.shop, "tool": f.tool, "operation": op}
 	raw := copyMap(identity)
 	raw["pilot"] = 1
@@ -121,7 +121,7 @@ func (f p4RegisteredFixture) workspacePath() string {
 }
 
 func TestRegisteredP4WorkspaceAdmission(t *testing.T) {
-	for _, tool := range []string{"bape", "rapido", "columbia"} {
+	for _, tool := range []string{"export", "coupon", "workbook"} {
 		t.Run(tool, func(t *testing.T) {
 			f := newP4RegisteredFixture(t, tool)
 			f.send(t, "POST", f.workspacePath(), "", f.workspace, f.source("synthetic-task"), 201)
@@ -130,7 +130,7 @@ func TestRegisteredP4WorkspaceAdmission(t *testing.T) {
 }
 
 func TestRegisteredP4UnapprovedProofWaitsWithoutWrites(t *testing.T) {
-	for _, tool := range []string{"bape", "rapido", "columbia"} {
+	for _, tool := range []string{"export", "coupon", "workbook"} {
 		t.Run(tool, func(t *testing.T) {
 			f := newP4RegisteredFixture(t, tool)
 			counts := func() []int64 {
@@ -171,7 +171,7 @@ func (f p4RegisteredFixture) prepareOriginalSource(t *testing.T, task string, or
 	f.send(t, "POST", "/service-task-intents", "", f.workload, intent, 200)
 	f.send(t, "PUT", "/service-task-bindings/"+task, f.login, "", map[string]any{"module_id": "P4", "brand_id": f.brand, "application_id": f.app}, 200)
 	credential := f.send(t, "POST", "/service-credentials", "", f.workload, scope, 200)["access_token"].(string)
-	name := map[string]string{"bape": "synthetic.xlsx", "rapido": "rapido-standard.json", "columbia": "columbia-standard.json", "rituals": "confirmed-standard.json"}[f.tool]
+	name := map[string]string{"export": "synthetic.xlsx", "coupon": "coupon-standard.json", "workbook": "workbook-standard.json", "document": "confirmed-standard.json"}[f.tool]
 	operation := "original-" + task
 	file := archiveTestRequest(t, f.a, "PUT", "/service-file-uploads/"+operation, credential, strings.NewReader(task), map[string]string{
 		"Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=" + name, "X-File-Role": "original", "X-File-SHA256": textHash(task), "X-File-Size": strconv.Itoa(len(task)),
@@ -190,7 +190,7 @@ func (f p4RegisteredFixture) prepareOriginalSource(t *testing.T, task string, or
 	f.send(t, "PUT", f.workspacePath()+"/"+task, "", f.workspace, replaceWorkspaceRequest{ExpectedRevision: 1, Payload: mustJSON(payload), Summary: mustJSON(summary)}, 200)
 }
 
-func (f p4RegisteredFixture) reserveRituals(t *testing.T, task string, envelope map[string]any) {
+func (f p4RegisteredFixture) reserveDocument(t *testing.T, task string, envelope map[string]any) {
 	t.Helper()
 	var row serviceTaskWorkspace
 	if err := f.a.DB.Take(&row, "task_id = ?", task).Error; err != nil {
@@ -216,22 +216,22 @@ func (f p4RegisteredFixture) envelope(task string) map[string]any {
 }
 
 func TestRegisteredP4OriginalBeforeCaptureCanClaimExactTask(t *testing.T) {
-	tools := []string{"bape", "rapido", "columbia"}
+	tools := []string{"export", "coupon", "workbook"}
 	if basePlatformDelivery {
-		tools = append(tools, "rituals")
+		tools = append(tools, "document")
 	}
 	for _, tool := range tools {
 		t.Run(tool, func(t *testing.T) {
 			f := newP4RegisteredFixture(t, tool)
 			task := "synthetic-original-before-capture"
-			if tool == "rituals" {
+			if tool == "document" {
 				task = newID()
 			}
 			f.send(t, "POST", f.workspacePath(), "", f.workspace, f.source(task), 201)
 			f.prepareOriginal(t, task)
 			envelope := f.envelope(task)
-			if tool == "rituals" {
-				f.reserveRituals(t, task, envelope)
+			if tool == "document" {
+				f.reserveDocument(t, task, envelope)
 			}
 			eid := f.send(t, "POST", "/automation/my-review-executions", f.login, "", envelope, 202)["execution_id"].(string)
 			token, resource, assignment := f.claimReview(t, task, eid)
@@ -287,9 +287,9 @@ func (f p4RegisteredFixture) finishWithServiceReceipt(t *testing.T, task, eid, r
 	scope := SharedTaskScope{ModuleID: "P4", BrandID: f.brand, ApplicationID: f.app, TaskID: task}
 	serviceToken := f.send(t, "POST", "/service-credentials", "", f.workload, scope, 200)["access_token"].(string)
 	name := "synthetic-result.zip"
-	if f.tool == "rapido" {
-		name = "rapido-review.json"
-	} else if f.tool == "rituals" {
+	if f.tool == "coupon" {
+		name = "coupon-review.json"
+	} else if f.tool == "document" {
 		name = "price-review.json"
 	}
 	output := archiveTestRequest(t, f.a, "PUT", "/service-file-uploads/result-"+task, serviceToken, strings.NewReader("out"), map[string]string{
@@ -333,9 +333,9 @@ func TestRegisteredP4AdmissionRejectsUntrustedOrMismatchedDraft(t *testing.T) {
 	if !basePlatformDelivery {
 		t.Skip("base admission boundary; ordinary workspace tests retain non-base behavior")
 	}
-	for _, change := range []string{"owner", "task", "shop", "standard", "producer", "af-contract", "no-pilot", "no-closure", "no-workspace", "client-token", "existing-historical-binding"} {
+	for _, change := range []string{"owner", "task", "shop", "standard", "producer", "primary-contract", "no-pilot", "no-closure", "no-workspace", "client-token", "existing-historical-binding"} {
 		t.Run(change, func(t *testing.T) {
-			f := newP4RegisteredFixture(t, "rapido")
+			f := newP4RegisteredFixture(t, "coupon")
 			in := f.source("synthetic-negative")
 			var p, s map[string]any
 			if err := json.Unmarshal(in.Payload, &p); err != nil {
@@ -355,7 +355,7 @@ func TestRegisteredP4AdmissionRejectsUntrustedOrMismatchedDraft(t *testing.T) {
 				s["standard_sha256"] = textHash("other")
 			case "producer":
 				s["review_result"].(map[string]any)["producer"] = "CLIENT"
-			case "af-contract":
+			case "primary-contract":
 				p["task"].(map[string]any)["execution_contract"] = releasedReviewContract
 			case "no-pilot":
 				f.a.Config.SharedWorkload.ReviewPilots = nil
@@ -385,8 +385,8 @@ func TestRegisteredP4AdmissionRejectsUntrustedOrMismatchedDraft(t *testing.T) {
 }
 
 func TestRegisteredP4TrustedShopIsolation(t *testing.T) {
-	first := newP4RegisteredFixtureAt(t, "rapido", "fixture-east")
-	second := newP4RegisteredFixtureAt(t, "rapido", "fixture-west")
+	first := newP4RegisteredFixtureAt(t, "coupon", "fixture-east")
+	second := newP4RegisteredFixtureAt(t, "coupon", "fixture-west")
 	for _, pair := range [][2]p4RegisteredFixture{{first, second}, {second, first}} {
 		f, other := pair[0], pair[1]
 		const task = "same-task"
@@ -429,7 +429,7 @@ func TestRegisteredP4TrustedShopIsolation(t *testing.T) {
 }
 
 func TestRegisteredP4TrustedRegistrationRequired(t *testing.T) {
-	f := newP4RegisteredFixture(t, "rapido")
+	f := newP4RegisteredFixture(t, "coupon")
 	in := f.source("existing")
 	f.send(t, "POST", f.workspacePath(), "", f.workspace, in, 201)
 	cfg, workload := f.a.Config, *f.a.Config.SharedWorkload
@@ -452,7 +452,7 @@ func TestRegisteredP4TrustedRegistrationRequired(t *testing.T) {
 }
 
 func TestRegisteredP4TrustedRegistrationValidation(t *testing.T) {
-	f := newP4RegisteredFixture(t, "rapido")
+	f := newP4RegisteredFixture(t, "coupon")
 	for _, change := range []string{"brand", "application", "closure", "duplicate", "shop", "tool", "operation", "duplicate-operation", "missing-workspace", "reused-verifier"} {
 		t.Run(change, func(t *testing.T) {
 			cfg, workload := f.a.Config, *f.a.Config.SharedWorkload
@@ -498,7 +498,7 @@ func TestRegisteredP4TrustedRegistrationValidation(t *testing.T) {
 }
 
 func TestRegisteredP4TrustedSnapshotAndHADigest(t *testing.T) {
-	f := newP4RegisteredFixture(t, "rapido")
+	f := newP4RegisteredFixture(t, "coupon")
 	cfg, workload := f.a.Config, *f.a.Config.SharedWorkload
 	cfg.SharedWorkload = &workload
 	workload.ReviewRegistrations = []ReviewPilotRegistration{{ReviewPilotScope: ReviewPilotScope{f.brand, f.app}, ShopID: "other-shop", Tool: f.tool, Operations: []string{"price"}}}
@@ -533,7 +533,7 @@ func TestRegisteredP4TrustedSnapshotAndHADigest(t *testing.T) {
 }
 
 func TestRegisteredP4TrustedReenrollmentRejectsPriorShop(t *testing.T) {
-	f := newP4RegisteredFixtureAt(t, "rapido", "fixture-old")
+	f := newP4RegisteredFixtureAt(t, "coupon", "fixture-old")
 	const task = "legacy-task"
 	in := f.source(task)
 	f.send(t, "POST", f.workspacePath(), "", f.workspace, in, 201)
@@ -562,7 +562,7 @@ func TestRegisteredP4TrustedReenrollmentRejectsPriorShop(t *testing.T) {
 }
 
 func TestRegisteredP4TrustedWorkspaceAloneIsNotDeviceEnrollment(t *testing.T) {
-	f := newP4RegisteredFixture(t, "columbia")
+	f := newP4RegisteredFixture(t, "workbook")
 	cfg, workload := f.a.Config, *f.a.Config.SharedWorkload
 	cfg.SharedWorkload = &workload
 	cfg.PortableReviewSessions = false
@@ -586,7 +586,7 @@ func TestRegisteredP4TrustedWorkspaceAloneIsNotDeviceEnrollment(t *testing.T) {
 }
 
 func TestRegisteredP4TrustedRevocationNeverFallsBack(t *testing.T) {
-	f := newP4RegisteredFixture(t, "rapido")
+	f := newP4RegisteredFixture(t, "coupon")
 	for _, change := range []string{"withdraw", "shop", "operation", "service", "verifier", "workspace", "workspace-ref", "signing", "pilot", "closure", "grant"} {
 		t.Run(change, func(t *testing.T) {
 			copy := f
@@ -632,7 +632,7 @@ func TestRegisteredP4TrustedRevocationNeverFallsBack(t *testing.T) {
 }
 
 func TestRegisteredP4WorkspaceReadsStayWithRegisteredShop(t *testing.T) {
-	f := newP4RegisteredFixtureAt(t, "rapido", "fixture-original")
+	f := newP4RegisteredFixtureAt(t, "coupon", "fixture-original")
 	const task = "original-job"
 	path := f.workspacePath()
 	query := path + "?employee_id=user"
@@ -690,7 +690,7 @@ func TestRegisteredP4WorkspaceReadsStayWithRegisteredShop(t *testing.T) {
 }
 
 func TestRegisteredP4RepeatDispatchChecksCurrentShop(t *testing.T) {
-	f := newP4RegisteredFixtureAt(t, "rapido", "fixture-first")
+	f := newP4RegisteredFixtureAt(t, "coupon", "fixture-first")
 	const task = "repeat-job"
 	const route = "/automation/my-review-executions"
 	f.send(t, "POST", f.workspacePath(), "", f.workspace, f.source(task), 201)
@@ -741,7 +741,7 @@ func TestRegisteredP4RepeatDispatchChecksCurrentShop(t *testing.T) {
 }
 
 func TestRegisteredP4FilteredWorkspacePageStillAdvances(t *testing.T) {
-	f := newP4RegisteredFixtureAt(t, "rapido", "fixture-kept")
+	f := newP4RegisteredFixtureAt(t, "coupon", "fixture-kept")
 	path := f.workspacePath()
 	query := path + "?employee_id=user"
 	f.send(t, "POST", path, "", f.workspace, f.source("visible"), 201)
@@ -778,7 +778,7 @@ func TestRegisteredP4FilteredWorkspacePageStillAdvances(t *testing.T) {
 }
 
 func TestRegisteredP4ShopKeySpelling(t *testing.T) {
-	f := newP4RegisteredFixtureAt(t, "rapido", "new-shop")
+	f := newP4RegisteredFixtureAt(t, "coupon", "new-shop")
 	for _, field := range []string{"payload", "summary", "identity", "task", "duplicate"} {
 		t.Run(field, func(t *testing.T) {
 			in := f.source("job-" + field)
@@ -805,7 +805,7 @@ func TestRegisteredP4GrantStaysWithApprovedShop(t *testing.T) {
 	const redeem = "/automation/review-session-grants/redeem"
 	for _, stage := range []string{"approve", "redeem", "resource"} {
 		t.Run(stage, func(t *testing.T) {
-			f := newP4RegisteredFixtureAt(t, "rapido", "initial-shop")
+			f := newP4RegisteredFixtureAt(t, "coupon", "initial-shop")
 			task := "grant-task"
 			f.send(t, "POST", f.workspacePath(), "", f.workspace, f.source(task), 201)
 			f.prepareOriginal(t, task)
@@ -843,7 +843,7 @@ func TestRegisteredP4GrantStaysWithApprovedShop(t *testing.T) {
 }
 
 func TestRegisteredP4ClosuresCannotCreateNewTasks(t *testing.T) {
-	for _, tool := range []string{"bape", "rapido", "columbia"} {
+	for _, tool := range []string{"export", "coupon", "workbook"} {
 		t.Run(tool, func(t *testing.T) {
 			f := newP4RegisteredFixture(t, tool)
 			cfg := f.a.Config.withReviewSnapshot()

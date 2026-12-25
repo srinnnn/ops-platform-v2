@@ -5,14 +5,14 @@ package main
 import "testing"
 
 func TestBaseDeliveryStoreTLSNeverStarts(t *testing.T) {
-	t.Setenv("OPS_BAPE_SHOPS_TLS_DIR", "")
-	closeFn, err := serveBAPEShopsTLS(nil, nil, &beeReleaseStartup{}, nil)
+	t.Setenv("OPS_SHOPS_TLS_DIR", "")
+	closeFn, err := serveShopsTLS(nil, nil, &beeReleaseStartup{}, nil)
 	if err != nil || closeFn == nil {
 		t.Fatalf("empty config: %v", err)
 	}
 	closeFn()
-	t.Setenv("OPS_BAPE_SHOPS_TLS_DIR", "synthetic-invalid")
-	if _, err = serveBAPEShopsTLS(nil, nil, &beeReleaseStartup{}, nil); err == nil || err.Error() != "BASE_PLATFORM_BAPE_TLS_FORBIDDEN" {
+	t.Setenv("OPS_SHOPS_TLS_DIR", "synthetic-invalid")
+	if _, err = serveShopsTLS(nil, nil, &beeReleaseStartup{}, nil); err == nil || err.Error() != "BASE_PLATFORM_SHOPS_TLS_FORBIDDEN" {
 		t.Fatalf("configured: %v", err)
 	}
 }

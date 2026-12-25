@@ -27,7 +27,7 @@ type SharedWorkloadConfig struct {
 	ReviewPilots         []ReviewPilotScope        `json:"review_pilots,omitempty"`
 	ReviewRegistrations  []ReviewPilotRegistration `json:"review_registrations,omitempty"`
 	WorkspaceScopes      []TaskWorkspaceScope      `json:"workspace_scopes,omitempty"`
-	RapidoCollection     *ReviewPilotScope         `json:"rapido_collection,omitempty"`
+	CouponCollection     *ReviewPilotScope         `json:"coupon_collection,omitempty"`
 }
 
 // ReviewPilotRegistration restricts an existing P4 grant. It cannot enroll
@@ -103,9 +103,12 @@ func (c *SharedWorkloadConfig) retainsRegistration(entry *reviewPilotGrant) bool
 
 // Protocol classification must not depend on whether a grant is still active.
 func registeredPilotPair(brand, app string) bool {
-	return bapeScope(brand, app) || couponScope(brand, app) ||
-		brand == ritualsPriceAuditBrand && app == ritualsPriceAuditApp ||
-		brand == columbiaSITBrand && app == columbiaSITApplication
+	if brand == "" || app == "" {
+		return false
+	}
+	return exportScope(brand, app) || couponScope(brand, app) ||
+		brand == reviewProfiles["document"].BrandID && app == reviewProfiles["document"].ApplicationID ||
+		brand == reviewProfiles["workbook"].BrandID && app == reviewProfiles["workbook"].ApplicationID
 }
 
 func (c *SharedWorkloadConfig) validateReviewRegistrations(closures map[ReviewPilotScope]bool) error {
@@ -165,10 +168,10 @@ func (c Config) validateSharedWorkload() error {
 		closureScopes[scope] = true
 	}
 	for pilot := range seenPilots {
-		if pilot.ApplicationID != ritualsPriceAuditApp {
+		if pilot.ApplicationID != reviewProfiles["document"].ApplicationID {
 			continue
 		}
-		if pilot.BrandID != ritualsPriceAuditBrand || !closureScopes[pilot] {
+		if pilot.BrandID != reviewProfiles["document"].BrandID || !closureScopes[pilot] {
 			return errors.New("INVALID_SHARED_REVIEW_PILOT")
 		}
 		if !slices.ContainsFunc(workload.WorkspaceScopes, func(scope TaskWorkspaceScope) bool {
@@ -428,10 +431,10 @@ func (a *App) readSharedCredential(r *http.Request) (sharedCredential, error) {
 }
 
 func (a *App) authorizeSharedTask(db *gorm.DB, claim sharedCredential) error {
-	// Rituals supports an existing workspace-only PDF archive, independently
+	// Document supports an existing workspace-only PDF archive, independently
 	// of device enrollment. It still requires the exact workspace and binding.
-	if claim.Scope.ModuleID == "P4" && claim.Scope.ApplicationID == ritualsPriceAuditApp {
-		if _, ok := a.taskWorkspaceGrants[taskWorkspaceScopeKey{"P4", ritualsPriceAuditApp, claim.Scope.BrandID}]; !ok {
+	if claim.Scope.ModuleID == "P4" && claim.Scope.ApplicationID == reviewProfiles["document"].ApplicationID {
+		if _, ok := a.taskWorkspaceGrants[taskWorkspaceScopeKey{"P4", reviewProfiles["document"].ApplicationID, claim.Scope.BrandID}]; !ok {
 			return fail("PERMISSION_DENIED", 403)
 		}
 	} else if claim.Scope.ModuleID == "P4" && additionalReviewApplication(claim.Scope.ApplicationID) && !a.reviewScopeEnabled(claim.Scope.BrandID, claim.Scope.ApplicationID) {

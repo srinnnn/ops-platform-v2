@@ -22,12 +22,12 @@ func (c *cardCapture) SendCard(_ context.Context, _ string, to feishu.Recipient,
 }
 
 func TestTaskNotificationSearchReuseAndOwnerOnly(t *testing.T) {
-	a := reviewNotifyFixture(t, anfToolkitBrand)
+	a := reviewNotifyFixture(t, "11111111111111111111111111111111")
 	if err := MigrateFeishuEmployeeIdentities(a.DB); err != nil {
 		t.Fatal(err)
 	}
 	trustedNumber(t, a, "target", "00_17")
-	q := "?brand_id=" + anfToolkitBrand + "&application_id=" + anfHcoToolkitApp
+	q := "?brand_id=" + "11111111111111111111111111111111" + "&application_id=" + "p4-paired-review"
 	_, res := requestIDCall(t, a, "GET", "/me/task-notification-employees"+q+"&q=00_17", "user", "", nil, 200)
 	if len(res["items"].([]any)) != 1 || res["items"].([]any)[0].(map[string]any)["employee_number"] != "00_17" {
 		t.Fatal(res)
@@ -114,7 +114,7 @@ func TestTaskNotificationHistorySafeRetry(t *testing.T) {
 }
 
 func TestTaskNotificationRegisteredBrands(t *testing.T) {
-	for _, tool := range []string{"bape", "rapido", "columbia"} {
+	for _, tool := range []string{"export", "coupon", "workbook"} {
 		t.Run(tool, func(t *testing.T) {
 			f := newP4RegisteredFixture(t, tool)
 			a := seedNotificationFixture(t, f.a)
@@ -159,11 +159,11 @@ func TestTaskNotificationRegisteredBrands(t *testing.T) {
 
 func TestTaskNotificationHistoryRequiresCurrentViewAndBinding(t *testing.T) {
 	for _, which := range []string{"view", "binding"} {
-		a := reviewNotifyFixture(t, anfToolkitBrand)
+		a := reviewNotifyFixture(t, "11111111111111111111111111111111")
 		requestIDCall(t, a, "POST", reviewNotifyPath, "user", "", taskNotificationInput{RecipientID: immediateNotificationRecipient, IncludeResult: true}, 200)
 		requestIDCall(t, a, "GET", reviewNotifyPath+"/history", "user", "", nil, 200)
 		if which == "view" {
-			if err := a.DB.Model(&Grant{}).Where("employee_id = ? AND brand_id = ? AND id <> ?", "user", anfToolkitBrand, "owner-exec").Update("status", "REVOKED").Error; err != nil {
+			if err := a.DB.Model(&Grant{}).Where("employee_id = ? AND brand_id = ? AND id <> ?", "user", "11111111111111111111111111111111", "owner-exec").Update("status", "REVOKED").Error; err != nil {
 				t.Fatal(err)
 			}
 		} else {

@@ -26,13 +26,13 @@ func bmPatch(t *testing.T, a *App, id string, revision int, fields map[string]an
 }
 func TestBrandMasterFieldsAndSearch(t *testing.T) {
 	a := testApp(t)
-	one := bmCreate(t, a, "Calvin Klein", "CK")
+	one := bmCreate(t, a, "Fictional Outfitters", "FO")
 	id := one["brand_id"].(string)
-	if id == "Calvin Klein" || one["display_name"] != "Calvin Klein" || one["official_name"] != nil || one["brand_status"] != "DISABLED" || one["status"] != "INACTIVE" {
+	if id == "Fictional Outfitters" || one["display_name"] != "Fictional Outfitters" || one["official_name"] != nil || one["brand_status"] != "DISABLED" || one["status"] != "INACTIVE" {
 		t.Fatal(one)
 	}
 	bmPatch(t, a, id, 1, map[string]any{"brand_status": "ENABLED", "official_name": "Synthetic Official"}, 200)
-	for _, q := range []string{"ck", "%20CK%20", "calvin%20%20klein", "synthetic%20official"} {
+	for _, q := range []string{"fo", "%20FO%20", "fictional%20%20outfitters", "synthetic%20official"} {
 		got := mgRequest(t, a, "GET", "/admin/brands?q="+q, "admin", "", nil, 200)
 		items := got["items"].([]any)
 		if len(items) != 1 || items[0].(map[string]any)["brand_id"] != id {
@@ -44,8 +44,8 @@ func TestBrandMasterFieldsAndSearch(t *testing.T) {
 	if got["official_name"] != nil || len(got["aliases"].([]any)) != 0 {
 		t.Fatal(got)
 	}
-	mgRequest(t, a, "GET", "/admin/brands?q=ck", "admin", "", nil, 200)
-	for _, body := range []map[string]any{{"display_name": " "}, {"display_name": "Calvin Klein"}, {"display_name": "calvin   klein"}, {"display_name": "Other", "aliases": []string{"Calvin Klein"}}} {
+	mgRequest(t, a, "GET", "/admin/brands?q=fo", "admin", "", nil, 200)
+	for _, body := range []map[string]any{{"display_name": " "}, {"display_name": "Fictional Outfitters"}, {"display_name": "fictional   outfitters"}, {"display_name": "Other", "aliases": []string{"Fictional Outfitters"}}} {
 		code := 409
 		if body["display_name"] == " " {
 			code = 422
@@ -61,11 +61,24 @@ func TestBrandMasterFieldsAndSearch(t *testing.T) {
 	bmPatch(t, a, id, 3, map[string]any{"verification_status": "UNKNOWN"}, 422)
 }
 func TestBrandMasterCombinationAliases(t *testing.T) {
+	old := sharedNames
+	t.Cleanup(func() { sharedNames = old })
+	for _, raw := range []string{"", "[]", `[["N&S","North"]]`, `[["N&S","North","north"]]`, `[["N&S","North","South"],["n&s","East","West"]]`} {
+		sharedNames = readSharedNames(raw)
+		if _, err := brandClaims(Brand{Name: "Intruder", ID: "id", VerificationStatus: "VERIFIED", Aliases: []string{"N&S"}}); err == nil {
+			t.Fatal("unregistered pair admitted")
+		}
+	}
+	sharedNames = readSharedNames(`[["N&S","North Valley","South Valley"],["E&W","East","West"]]`)
+	if brandMatches(Brand{Name: "Intruder", Aliases: []string{"N&S"}}, "N&S") {
+		t.Fatal("non-member matched")
+	}
+
 	a := testApp(t)
 	for _, pair := range []struct {
 		alias string
 		names []string
-	}{{"AF&HCO", []string{"Abercrombie & Fitch", "Hollister"}}, {"爱茉莉&coach", []string{"爱茉莉", "Coach"}}} {
+	}{{"N&S", []string{"North Valley", "South Valley"}}, {"E&W", []string{"East", "West"}}} {
 		for _, name := range pair.names {
 			bmCreate(t, a, name, pair.alias)
 		}
@@ -89,8 +102,8 @@ func TestBrandMasterCombinationAliases(t *testing.T) {
 		t.Fatal(count)
 	}
 	// A fragment of the combination must not make its other brand match.
-	x := Brand{Name: "Hollister", Aliases: []string{"AF&HCO"}}
-	if brandMatches(x, "AF") {
+	x := Brand{Name: "South Valley", Aliases: []string{"N&S"}}
+	if brandMatches(x, "N&") {
 		t.Fatal("combination substring leaked")
 	}
 }

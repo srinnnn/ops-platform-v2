@@ -9,10 +9,13 @@ import (
 	"gorm.io/gorm"
 )
 
-const chromeCouponScope = "chrome_rapido_coupon"
+const chromeCouponScope = "chrome_coupon"
 
 func couponScope(brand, app string) bool {
-	return brand == rapidoSITBrand && app == rapidoSITApplication
+	if brand == "" || app == "" {
+		return false
+	}
+	return brand == reviewProfiles["coupon"].BrandID && app == reviewProfiles["coupon"].ApplicationID
 }
 
 type chromeCouponDocument struct {
@@ -65,9 +68,9 @@ func (a *App) validateCouponDispatch(payload workspaceJSON, ex Execution, in *re
 	}
 	t := doc.Task
 	issued, err := time.Parse(time.RFC3339Nano, t.IssuedAt)
-	entry := a.registeredPilot(ex.BrandID, rapidoSITApplication)
-	if t.ExportConfirmed || !ritualsTaskID.MatchString(t.TaskID) || t.Brand != "RAPIDO" || t.BrandID != ex.BrandID ||
-		t.ApplicationID != rapidoSITApplication || t.Operation != "coupon" || !entry.matches(t.ShopID, t.Tool, t.Operation) || ex.AccountRef != digest([]string{ex.BrandID, entry.ShopID}) ||
+	entry := a.registeredPilot(ex.BrandID, reviewProfiles["coupon"].ApplicationID)
+	if t.ExportConfirmed || !documentTaskID.MatchString(t.TaskID) || t.Brand != reviewProfiles["coupon"].Code || t.BrandID != ex.BrandID ||
+		t.ApplicationID != reviewProfiles["coupon"].ApplicationID || t.Operation != "coupon" || !entry.matches(t.ShopID, t.Tool, t.Operation) || ex.AccountRef != digest([]string{ex.BrandID, entry.ShopID}) ||
 		t.Identity.Shop.Scope != entry.ShopID || t.Identity.Subject == "" || t.Identity.Shop.Code == "" || t.Identity.Shop.ID == "" || t.Identity.Shop.Name == "" ||
 		len(t.Parameters.IDs) == 0 || t.Version != reviewCollectionVersion || t.EmployeeID != ex.EmployeeID ||
 		t.TaskID != mapString(ex.Envelope, "task_id") || !t.Submission.Attempted || t.Submission.Key != t.TaskID ||

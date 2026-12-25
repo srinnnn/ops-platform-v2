@@ -16,7 +16,7 @@ import (
 )
 
 func TestReviewPilotTaskIntentBindingAndRevocation(t *testing.T) {
-	for _, appID := range []string{"p4-biore-review", "p4-anf-hco-review", "p4-bape-price-verification"} {
+	for _, appID := range []string{"p4-legacy-review", "p4-paired-review", "p4-export-price-verification"} {
 		t.Run(appID, func(t *testing.T) { checkPilotBinding(t, appID) })
 	}
 }
@@ -240,7 +240,7 @@ func checkReviewRuntime(t *testing.T, one, two *App, scope SharedTaskScope) {
 	mgRequest(t, one, "POST", check, "good", "", in, 409)
 }
 
-func TestBioreHARotation(t *testing.T) {
+func TestLegacyHARotation(t *testing.T) {
 	for _, legacy := range []bool{false, true} {
 		base, c, v := haFixture(t)
 		preset := &SharedWorkloadConfig{ServiceID: "ops-business-shared-sit", SigningKeyRef: "shared"}
@@ -332,9 +332,9 @@ func checkBoundReviewArchive(t *testing.T, one, two *App, scope SharedTaskScope,
 		}
 	}
 }
-func TestBioreTwoReplicaSITProfile(t *testing.T) {
+func TestLegacyTwoReplicaSITProfile(t *testing.T) {
 	t.Setenv(beePublicOriginVariable, "https://portal.example.invalid")
-	c := bundledBEETestConfig(t)
+	c := beeRuntimeTestConfig(t)
 	c.HA.Replicas = 2
 	c.SharedWorkload = &SharedWorkloadConfig{ServiceID: "ops-business-shared-sit", SigningKeyRef: "shared-test", VerifierRef: "verifier-test"}
 	c.SecretProvider.Bindings["shared-test"] = "OPS_CORE_SHARED_TASK_KEY_V1"

@@ -12,12 +12,12 @@ import (
 	"time"
 )
 
-func TestRitualsWorkspaceOptInWithoutDeviceEnrollment(t *testing.T) {
+func TestDocumentWorkspaceOptInWithoutDeviceEnrollment(t *testing.T) {
 	cfg := SharedWorkloadConfig{VerifierRef: "archive-ref"}
 	if cfg.WorkspaceEnabled() {
 		t.Fatal("workspace enabled without an explicit verifier")
 	}
-	scope := TaskWorkspaceScope{ModuleID: "P4", ApplicationID: "rituals-price-audit", BrandID: "fixture", VerifierRef: "rituals-ref"}
+	scope := TaskWorkspaceScope{ModuleID: "P4", ApplicationID: "document-price-audit", BrandID: "fixture", VerifierRef: "document-ref"}
 	cfg.WorkspaceScopes = []TaskWorkspaceScope{scope}
 	if err := cfg.validateWorkspaceScopes(nil); err != nil {
 		t.Fatal(err)
@@ -39,13 +39,13 @@ func TestRitualsWorkspaceOptInWithoutDeviceEnrollment(t *testing.T) {
 	}
 }
 
-func TestBioreTaskWorkspacePersistenceAndConcurrentReplay(t *testing.T) {
-	seed := seedBioreApp(t, "view", "execute", "file.upload")
+func TestLegacyTaskWorkspacePersistenceAndConcurrentReplay(t *testing.T) {
+	seed := seedLegacyApp(t, "view", "execute", "file.upload")
 	mgWrite(t, seed, "POST", "/employees/user/grants", map[string]any{
-		"brand_id": bioreToolkitBrand, "module_id": "P4", "application_id": bioreToolkitApp,
+		"brand_id": "77777777777777777777777777777777", "module_id": "P4", "application_id": "p4-legacy-review",
 		"actions": []string{"view", "execute", "file.upload"}, "expected_revision": 1, "reason": "fixture",
 	}, 201)
-	const url = "/service-task-workspaces/P4/" + bioreToolkitApp + "/" + bioreToolkitBrand + "/tasks"
+	const url = "/service-task-workspaces/P4/" + "p4-legacy-review" + "/" + "77777777777777777777777777777777" + "/tasks"
 	archiveTestRequest(t, seed, "GET", url+"?employee_id=user", "unused", nil, nil, 503)
 	if err := MigrateTaskWorkspaces(seed.DB); err == nil {
 		t.Fatal("workspace migration accepted without task binding schema")
@@ -85,7 +85,7 @@ func TestBioreTaskWorkspacePersistenceAndConcurrentReplay(t *testing.T) {
 	apps := []*App{open(), open()}
 	archiveTestRequest(t, apps[0], "GET", url+"?employee_id=user", "bad", nil, nil, 401)
 	archiveTestRequest(t, apps[0], "GET", url+"?employee_id=user", sharedBearer, nil, nil, 401)
-	archiveTestRequest(t, apps[0], "GET", "/service-task-workspaces/P4/wrong-app/"+bioreToolkitBrand+"/tasks?employee_id=user", bearer, nil, nil, 403)
+	archiveTestRequest(t, apps[0], "GET", "/service-task-workspaces/P4/wrong-app/"+"77777777777777777777777777777777"+"/tasks?employee_id=user", bearer, nil, nil, 403)
 	archiveTestRequest(t, apps[0], "GET", url+"?employee_id=unknown", bearer, nil, nil, 403)
 	archiveTestRequest(t, apps[0], "GET", url+"?employee_id=user&cursor=-1", bearer, nil, nil, 422)
 	create := func(task, owner, key, request string) createWorkspaceRequest {
@@ -161,13 +161,13 @@ func TestBioreTaskWorkspacePersistenceAndConcurrentReplay(t *testing.T) {
 	}
 	// A timing receipt travels through the same CAS write as the task summary.
 	end := now()
-	summary, _ := json.Marshal(map[string]any{"task_id": first.TaskID, "brand_id": bioreToolkitBrand, "application_id": bioreToolkitApp, "deliveryFinishedAt": end, "timing": map[string]any{"deliveryMs": 1234}})
+	summary, _ := json.Marshal(map[string]any{"task_id": first.TaskID, "brand_id": "77777777777777777777777777777777", "application_id": "p4-legacy-review", "deliveryFinishedAt": end, "timing": map[string]any{"deliveryMs": 1234}})
 	timingWrite := replaceWorkspaceRequest{ExpectedRevision: 2, Payload: winner.Payload, Summary: summary}
 	parse(write(apps[0], http.MethodPut, item, timingWrite), 200)
 	date := taskMetricWindow(end).Date
 	timingPath := "/admin/execution-timing?from=" + date + "&to=" + date
 	mgRequest(t, apps[1], "GET", timingPath, "user", "", nil, 403)
-	measured := mgRequest(t, apps[1], "GET", timingPath+"&brand_id="+bioreToolkitBrand, "admin", "", nil, 200)
+	measured := mgRequest(t, apps[1], "GET", timingPath+"&brand_id="+"77777777777777777777777777777777", "admin", "", nil, 200)
 	human, ok := measured["human_effort"].(map[string]any)
 	if measured["delivery_count"] != float64(1) || measured["delivery_avg_ms"] != float64(1234) ||
 		measured["execution_avg_ms"] != nil || measured["timing_state"] != "AVAILABLE" ||
@@ -190,7 +190,7 @@ func TestBioreTaskWorkspacePersistenceAndConcurrentReplay(t *testing.T) {
 		{end, end, 500, "invalid-duration", float64(500), nil, 1, 0},
 	} {
 		summary, err := json.Marshal(map[string]any{
-			"task_id": first.TaskID, "brand_id": bioreToolkitBrand, "application_id": bioreToolkitApp,
+			"task_id": first.TaskID, "brand_id": "77777777777777777777777777777777", "application_id": "p4-legacy-review",
 			"executionFinishedAt": sample.finishedExecution, "deliveryFinishedAt": sample.finishedDelivery,
 			"timing": map[string]any{"executionMs": sample.executionMs, "deliveryMs": sample.deliveryMs},
 		})
@@ -200,7 +200,7 @@ func TestBioreTaskWorkspacePersistenceAndConcurrentReplay(t *testing.T) {
 		parse(write(apps[0], http.MethodPut, item, replaceWorkspaceRequest{
 			ExpectedRevision: 3 + int64(i), Payload: winner.Payload, Summary: summary,
 		}), 200)
-		out := mgRequest(t, apps[1], "GET", timingPath+"&brand_id="+bioreToolkitBrand, "admin", "", nil, 200)
+		out := mgRequest(t, apps[1], "GET", timingPath+"&brand_id="+"77777777777777777777777777777777", "admin", "", nil, 200)
 		if out["timing_state"] != "AVAILABLE" || out["execution_avg_ms"] != sample.wantExecution || out["delivery_avg_ms"] != sample.wantDelivery ||
 			out["execution_count"] != sample.wantExecutionCount || out["delivery_count"] != sample.wantDeliveryCount {
 			t.Errorf("unexpected independent timing results: %v", out)
@@ -219,7 +219,7 @@ func TestBioreTaskWorkspacePersistenceAndConcurrentReplay(t *testing.T) {
 	if items := next["items"].([]any); len(items) != 1 || items[0].(map[string]any)["task_id"] != first.TaskID || next["next_cursor"] != nil {
 		t.Fatal("keyset pagination changed after a new task")
 	}
-	scope := SharedTaskScope{ModuleID: "P4", ApplicationID: bioreToolkitApp, BrandID: bioreToolkitBrand, TaskID: first.TaskID}
+	scope := SharedTaskScope{ModuleID: "P4", ApplicationID: "p4-legacy-review", BrandID: "77777777777777777777777777777777", TaskID: first.TaskID}
 	const intentURL = "/service-task-intents"
 	w := write(apps[0], http.MethodPost, intentURL, map[string]any{
 		"task_id": scope.TaskID, "employee_id": "admin", "module_id": scope.ModuleID, "application_id": scope.ApplicationID, "brand_id": scope.BrandID,
@@ -265,17 +265,17 @@ func TestExecutionTimingWorkspaceAccessDoesNotImplyTimingSource(t *testing.T) {
 	if err := MigrateTaskWorkspaces(seed.DB); err != nil {
 		t.Fatal(err)
 	}
-	const brand = "fixture-columbia"
-	const application = "p4-columbia-review"
+	const brand = "fixture-workbook"
+	const application = "p4-workbook-review"
 	cfg := seed.Config
 	cfg.EnableLocal = false
 	cfg.SharedWorkload = &SharedWorkloadConfig{
 		ServiceID: "fixture-service", SigningKeyRef: "fixture-sign", VerifierRef: "fixture-archive",
-		WorkspaceVerifierRef: "fixture-biore",
-		WorkspaceScopes:      []TaskWorkspaceScope{{ModuleID: "P4", ApplicationID: application, BrandID: brand, VerifierRef: "fixture-columbia"}},
+		WorkspaceVerifierRef: "fixture-legacy",
+		WorkspaceScopes:      []TaskWorkspaceScope{{ModuleID: "P4", ApplicationID: application, BrandID: brand, VerifierRef: "fixture-workbook"}},
 	}
 	vault := &MemoryVault{Values: map[string]string{
-		"fixture-archive": textHash("archive"), "fixture-biore": textHash("biore"), "fixture-columbia": textHash("columbia"),
+		"fixture-archive": textHash("archive"), "fixture-legacy": textHash("legacy"), "fixture-workbook": textHash("workbook"),
 	}}
 	app, err := NewApp(cfg, seed.DB, vault, seed.Identity)
 	if err != nil {
@@ -291,7 +291,7 @@ func TestExecutionTimingWorkspaceAccessDoesNotImplyTimingSource(t *testing.T) {
 			t.Fatalf("brand %s: want %s and %v, got %v", brandID, wantState, wantAverage, result)
 		}
 	}
-	read(bioreToolkitBrand, "NO_DATA", nil)
+	read("77777777777777777777777777777777", "NO_DATA", nil)
 	read(brand, "NOT_CONNECTED", nil)
 
 	// Preserve a previously stored, correctly scoped receipt from any authorized workspace.
@@ -323,11 +323,11 @@ func TestExecutionTimingOptionalStartAndTrustedModuleScope(t *testing.T) {
 	cfg.EnableLocal = false
 	cfg.SharedWorkload = &SharedWorkloadConfig{
 		ServiceID: "fixture-service", SigningKeyRef: "fixture-sign", VerifierRef: "fixture-archive",
-		WorkspaceVerifierRef: "fixture-biore",
-		WorkspaceScopes:      []TaskWorkspaceScope{{ModuleID: "P1", ApplicationID: bioreDailyApp, BrandID: bioreToolkitBrand, VerifierRef: "fixture-daily"}},
+		WorkspaceVerifierRef: "fixture-legacy",
+		WorkspaceScopes:      []TaskWorkspaceScope{{ModuleID: "P1", ApplicationID: legacyDailyApp, BrandID: "77777777777777777777777777777777", VerifierRef: "fixture-daily"}},
 	}
 	vault := &MemoryVault{Values: map[string]string{
-		"fixture-archive": textHash("archive"), "fixture-biore": textHash("biore"), "fixture-daily": textHash("daily"),
+		"fixture-archive": textHash("archive"), "fixture-legacy": textHash("legacy"), "fixture-daily": textHash("daily"),
 	}}
 	app, err := NewApp(cfg, seed.DB, vault, seed.Identity)
 	if err != nil {
@@ -339,7 +339,7 @@ func TestExecutionTimingOptionalStartAndTrustedModuleScope(t *testing.T) {
 		t.Helper()
 		scope := workspaceScope{service: cfg.SharedWorkload.ServiceID, module: keyModule, app: application, brand: keyBrand}
 		summary, err := json.Marshal(map[string]any{
-			"task_id": task, "brand_id": bioreToolkitBrand, "application_id": application, "module_id": claimedModule,
+			"task_id": task, "brand_id": "77777777777777777777777777777777", "application_id": application, "module_id": claimedModule,
 			"executionFinishedAt": finished.UTC(), "timing": map[string]any{"executionMs": elapsed},
 		})
 		if err != nil {
@@ -350,15 +350,15 @@ func TestExecutionTimingOptionalStartAndTrustedModuleScope(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	add("p1-before", "P1", bioreToolkitBrand, "P1", bioreDailyApp, day.Add(-time.Nanosecond), 100)
-	add("p1-start", "P1", bioreToolkitBrand, "P1", bioreDailyApp, day, 200)
-	add("p4-end", "P4", bioreToolkitBrand, "P1", bioreToolkitApp, day.AddDate(0, 0, 1).Add(-time.Nanosecond), 301)
-	add("p4-next", "P4", bioreToolkitBrand, "P4", bioreToolkitApp, day.AddDate(0, 0, 1), 900)
-	add("wrong-key-module", "P2", bioreToolkitBrand, "P1", bioreDailyApp, day, 999)
-	add("wrong-key-brand", "P1", "another", "P1", bioreDailyApp, day, 999)
-	add("observed-zero", "P4", bioreToolkitBrand, "P4", bioreToolkitApp, day.AddDate(0, 0, 2), 0)
-	add("near-json-limit", "P4", bioreToolkitBrand, "P4", bioreToolkitApp, day.AddDate(0, 0, 3), maxTimingMilliseconds)
-	add("over-json-limit", "P4", bioreToolkitBrand, "P4", bioreToolkitApp, day.AddDate(0, 0, 3), 1)
+	add("p1-before", "P1", "77777777777777777777777777777777", "P1", legacyDailyApp, day.Add(-time.Nanosecond), 100)
+	add("p1-start", "P1", "77777777777777777777777777777777", "P1", legacyDailyApp, day, 200)
+	add("p4-end", "P4", "77777777777777777777777777777777", "P1", "p4-legacy-review", day.AddDate(0, 0, 1).Add(-time.Nanosecond), 301)
+	add("p4-next", "P4", "77777777777777777777777777777777", "P4", "p4-legacy-review", day.AddDate(0, 0, 1), 900)
+	add("wrong-key-module", "P2", "77777777777777777777777777777777", "P1", legacyDailyApp, day, 999)
+	add("wrong-key-brand", "P1", "another", "P1", legacyDailyApp, day, 999)
+	add("observed-zero", "P4", "77777777777777777777777777777777", "P4", "p4-legacy-review", day.AddDate(0, 0, 2), 0)
+	add("near-json-limit", "P4", "77777777777777777777777777777777", "P4", "p4-legacy-review", day.AddDate(0, 0, 3), maxTimingMilliseconds)
+	add("over-json-limit", "P4", "77777777777777777777777777777777", "P4", "p4-legacy-review", day.AddDate(0, 0, 3), 1)
 	const path = "/admin/execution-timing"
 	for _, tc := range []struct {
 		name, query, state string

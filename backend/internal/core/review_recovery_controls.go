@@ -101,7 +101,7 @@ func (a *App) reviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any, er
 		return nil, execute
 	}
 	shop := releasedReviewShop(in.Brand)
-	if app == bapeToolkitApp {
+	if app == reviewProfiles["export"].ApplicationID {
 		shop, _ = a.registeredPilotShop(in.Brand, app)
 	}
 	var binding serviceTaskBinding
@@ -168,7 +168,7 @@ func (a *App) reviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any, er
 	if err != nil {
 		return nil, err
 	}
-	if err := projectBapePickupExpiry(tx, &ex); err != nil {
+	if err := projectExportPickupExpiry(tx, &ex); err != nil {
 		return nil, err
 	}
 	cancel := execute == nil && !held && ex.State == "QUEUED" && ex.ResourceID == "" && ex.LeaseID == "" && ex.Fence == 0 && ex.EventRevision == 0 && ex.ClosureState == ""
@@ -186,7 +186,7 @@ func (a *App) reviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any, er
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, err
 		}
-		unlock = err == nil && json.Unmarshal([]byte(receipt.Response), &proof) == nil && proof.valid() && digest(proof) == receipt.RequestHash && proof.matches(ex, res) && proof.Failure == "BAPE_NO_EXPORT"
+		unlock = err == nil && json.Unmarshal([]byte(receipt.Response), &proof) == nil && proof.valid() && digest(proof) == receipt.RequestHash && proof.matches(ex, res) && proof.Failure == "EXPORT_UNAVAILABLE"
 	}
 	if !write {
 		return reviewStartResponse(map[string]any{"execution_id": id, "task_id": task, "brand_id": ex.BrandID, "application_id": app, "shop_id": shop, "revision": ex.Revision, "state": ex.State, "store_held": held, "device_suffix": suffix, "device_status": status, "last_heartbeat_at": hb, "closure_received": ex.ClosureState == "RECEIVED", "can_cancel": cancel, "can_unlock": unlock, "recovery_mode": reviewRecoveryMode(ex)}), nil
@@ -221,7 +221,7 @@ func (a *App) reviewRecovery(tx *gorm.DB, r *http.Request, p Principal) (any, er
 		if err := saveRevision(tx, &ex); err != nil {
 			return nil, err
 		}
-		if err := audit(tx, p, "automation.review_recovery."+strings.ToLower(in.Action), in.Brand, app, "success", map[string]any{"execution_id": id, "task_id": task, "shop_id": shop, "device_suffix": suffix, "before": before, "after": ex.State, "mode": "MANUAL", "reason": map[string]string{"CANCEL": "UNCLAIMED", "UNLOCK": "BAPE_NO_EXPORT"}[in.Action], "proof_sha256": proof.ProofSHA256}); err != nil {
+		if err := audit(tx, p, "automation.review_recovery."+strings.ToLower(in.Action), in.Brand, app, "success", map[string]any{"execution_id": id, "task_id": task, "shop_id": shop, "device_suffix": suffix, "before": before, "after": ex.State, "mode": "MANUAL", "reason": map[string]string{"CANCEL": "UNCLAIMED", "UNLOCK": "EXPORT_UNAVAILABLE"}[in.Action], "proof_sha256": proof.ProofSHA256}); err != nil {
 			return nil, err
 		}
 		return map[string]any{"execution_id": id, "revision": ex.Revision, "state": ex.State}, nil
@@ -275,7 +275,7 @@ func (a *App) reviewRecoveryDevice(tx *gorm.DB, ex Execution, res Resource, held
 		status = "BUSY"
 	default:
 		view, checkErr := a.activeReviewDevice(tx, b, true)
-		if checkErr != nil || in.isChrome() && !view.readySites.has(chromeCapability(in.BrandID, in.ApplicationID)) || !in.isChrome() && g.ApplicationID == bapeToolkitApp && !view.BapeReady {
+		if checkErr != nil || in.isChrome() && !view.readySites.has(chromeCapability(in.BrandID, in.ApplicationID)) || !in.isChrome() && g.ApplicationID == reviewProfiles["export"].ApplicationID && !view.ExportReady {
 			return reviewSuffix(b.ID), status, device.LastHeartbeat, nil
 		}
 		busy, err := reviewDeviceOccupied(tx, b)

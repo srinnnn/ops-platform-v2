@@ -120,9 +120,9 @@ type Config struct {
 }
 type App struct {
 	runtimeObservation     *runtimeObservation
-	rapidoRecovery         *rapidoRecoveryGate
-	hcoAdmission           *hcoAdmission
-	anfOnlyActivity        bool
+	couponRecovery         *couponRecoveryGate
+	partnerAdmission       *partnerAdmission
+	primaryOnlyActivity    bool
 	SharedTaskTrust        SharedTaskTrust
 	fieldDictionary        *fieldDictionary
 	taskWorkspaceGrants    map[taskWorkspaceScopeKey]taskWorkspaceGrant

@@ -85,7 +85,7 @@ func TestBrowserSetupAtomicDispatch(t *testing.T) {
 		brand             string
 		scheduled, notify bool
 	}{
-		{anfToolkitBrand, false, true}, {hcoToolkitBrand, true, true}, {anfToolkitBrand, true, false},
+		{"11111111111111111111111111111111", false, true}, {"22222222222222222222222222222222", true, true}, {"11111111111111111111111111111111", true, false},
 	} {
 		t.Run(tc.brand, func(t *testing.T) {
 			f, env, due := browserSetupFixture(t, tc.brand, tc.scheduled, "")
@@ -161,7 +161,7 @@ func TestBrowserSetupAtomicDispatch(t *testing.T) {
 				for _, v := range []any{
 					&BrandMembership{EmployeeID: "target", BrandID: tc.brand, Active: true, Confirmed: true, Epoch: 1, Revision: 1},
 					&ModuleMembership{EmployeeID: "target", BrandID: tc.brand, ModuleID: "P4", Active: true, Confirmed: true, Epoch: 1, Revision: 1},
-					&Grant{ID: "target-access", EmployeeID: "target", BrandID: tc.brand, Epoch: 1, ModuleID: "P4", ApplicationID: anfHcoToolkitApp, Actions: []string{"view"}, StartsAt: syntheticGrantStart(), Status: "ACTIVE", Revision: 1},
+					&Grant{ID: "target-access", EmployeeID: "target", BrandID: tc.brand, Epoch: 1, ModuleID: "P4", ApplicationID: "p4-paired-review", Actions: []string{"view"}, StartsAt: syntheticGrantStart(), Status: "ACTIVE", Revision: 1},
 				} {
 					if err := db.Create(v).Error; err != nil {
 						t.Fatal(err)
@@ -241,7 +241,7 @@ func TestBrowserSetupAtomicDispatch(t *testing.T) {
 }
 
 func TestBrowserSetupRequiresOriginalGrant(t *testing.T) {
-	f, env, due := browserSetupFixture(t, hcoToolkitBrand, true, "")
+	f, env, due := browserSetupFixture(t, "22222222222222222222222222222222", true, "")
 	db := f.a.DB
 	env["browser_setup"] = map[string]any{"display_name": "授权隔离验证", "notification": nil}
 	body := map[string]any{"envelope": env, "due_at": due}
@@ -302,9 +302,9 @@ func TestBrowserSetupRequiresOriginalGrant(t *testing.T) {
 
 func TestBrowserSetupBoundDigest(t *testing.T) {
 	for _, scheduled := range []bool{false, true} {
-		brand := anfToolkitBrand
+		brand := "11111111111111111111111111111111"
 		if scheduled {
-			brand = hcoToolkitBrand
+			brand = "22222222222222222222222222222222"
 		}
 		t.Run(brand, func(t *testing.T) {
 			setup := map[string]any{"display_name": "复查 <&>", "notification": nil}

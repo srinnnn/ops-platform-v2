@@ -8,13 +8,16 @@ import (
 // These are the additional Functions consumers of the Shanghai private listener.
 // The existing Core handlers still check the employee or workload and task owner.
 func additionalCallbackWorkspace(s taskWorkspaceScopeKey) bool {
+	if s.brand == "" || s.application == "" {
+		return false
+	}
 	switch s {
-	case bioreWorkspaceScope,
-		taskWorkspaceScopeKey{"P4", anfHcoToolkitApp, anfToolkitBrand},
-		taskWorkspaceScopeKey{"P4", anfHcoToolkitApp, hcoToolkitBrand},
-		taskWorkspaceScopeKey{"P4", rapidoSITApplication, rapidoSITBrand},
-		taskWorkspaceScopeKey{"P4", columbiaSITApplication, columbiaSITBrand},
-		taskWorkspaceScopeKey{"P4", ritualsPriceAuditApp, ritualsPriceAuditBrand}:
+	case legacyWorkspaceScope,
+		taskWorkspaceScopeKey{"P4", reviewProfiles["primary"].ApplicationID, reviewProfiles["primary"].BrandID},
+		taskWorkspaceScopeKey{"P4", reviewProfiles["primary"].ApplicationID, reviewProfiles["partner"].BrandID},
+		taskWorkspaceScopeKey{"P4", reviewProfiles["coupon"].ApplicationID, reviewProfiles["coupon"].BrandID},
+		taskWorkspaceScopeKey{"P4", reviewProfiles["workbook"].ApplicationID, reviewProfiles["workbook"].BrandID},
+		taskWorkspaceScopeKey{"P4", reviewProfiles["document"].ApplicationID, reviewProfiles["document"].BrandID}:
 		return true
 	}
 	return false
@@ -38,8 +41,8 @@ func (a *App) registerSITBusinessCallbacks(m *http.ServeMux) {
 		for _, pattern := range []string{"GET " + tasks, "POST " + tasks, "GET " + tasks + "/{task_id}", "PUT " + tasks + "/{task_id}"} {
 			m.Handle(pattern, a)
 		}
-		if scope.application == ritualsPriceAuditApp {
-			m.Handle("GET /api/core/v1/rituals-pdf/{task_id}/{file_id}/content", a)
+		if scope.application == reviewProfiles["document"].ApplicationID {
+			m.Handle("GET /api/core/v1/document-pdf/{task_id}/{file_id}/content", a)
 		}
 	}
 }

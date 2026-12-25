@@ -14,47 +14,50 @@ import (
 )
 
 func TestSITBusinessCallbacksOverTLS(t *testing.T) {
-	a := seedBioreApp(t, "view", "execute")
-	mgWrite(t, a, "POST", "/employees/user/grants", map[string]any{"brand_id": bioreToolkitBrand, "module_id": "P4", "application_id": bioreToolkitApp, "actions": []string{"view"}, "expected_revision": 1, "reason": "fixture"}, 201)
+	a := seedLegacyApp(t, "view", "execute")
+	mgWrite(t, a, "POST", "/employees/user/grants", map[string]any{"brand_id": "77777777777777777777777777777777", "module_id": "P4", "application_id": "p4-legacy-review", "actions": []string{"view"}, "expected_revision": 1, "reason": "fixture"}, 201)
 	if err := MigrateTaskBindings(a.DB); err != nil {
 		t.Fatal(err)
 	}
 	if err := MigrateTaskWorkspaces(a.DB); err != nil {
 		t.Fatal(err)
 	}
-	biore := taskWorkspaceScopeKey{"P1", bioreDailyApp, bioreToolkitBrand}
-	scopes := []taskWorkspaceScopeKey{biore, bioreWorkspaceScope, {"P4", anfHcoToolkitApp, anfToolkitBrand}, {"P4", anfHcoToolkitApp, hcoToolkitBrand}}
-	for _, cfg := range sitFiveWorkspaceScopes {
-		scopes = append(scopes, cfg.scope.scopeKey())
-	}
+	legacy := taskWorkspaceScopeKey{"P1", legacyDailyApp, "77777777777777777777777777777777"}
+	scopes := []taskWorkspaceScopeKey{legacy, legacyWorkspaceScope, {"P4", "p4-paired-review", "11111111111111111111111111111111"}, {"P4", "p4-paired-review", "22222222222222222222222222222222"}}
+	scopes = append(scopes,
+		taskWorkspaceScopeKey{"P1", pairedDailyWorkspaceApp, "11111111111111111111111111111111"},
+		taskWorkspaceScopeKey{"P1", pairedDailyWorkspaceApp, "22222222222222222222222222222222"},
+		taskWorkspaceScopeKey{"P4", "p4-coupon-review", "44444444444444444444444444444444"},
+		taskWorkspaceScopeKey{"P4", "p4-workbook-review", "55555555555555555555555555555555"},
+		taskWorkspaceScopeKey{"P4", "document-price-audit", "66666666666666666666666666666666"})
 	cfg := a.Config
 	cfg.EnableLocal = false
 	cfg.SharedNASRoot = t.TempDir()
-	cfg.SharedWorkload = &SharedWorkloadConfig{ServiceID: "fixture", VerifierRef: "service", SigningKeyRef: "signing", WorkspaceVerifierRef: "biore"}
+	cfg.SharedWorkload = &SharedWorkloadConfig{ServiceID: "fixture", VerifierRef: "service", SigningKeyRef: "signing", WorkspaceVerifierRef: "legacy"}
 	serviceToken := portableTestProof(t)
 	vault := &MemoryVault{Values: map[string]string{"service": textHash(serviceToken), "signing": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("s", 32)))}}
 	tokens := map[taskWorkspaceScopeKey]string{}
 	for _, s := range scopes {
 		token := portableTestProof(t)
 		tokens[s] = token
-		if s == bioreWorkspaceScope {
-			vault.Values["biore"] = textHash(token)
+		if s == legacyWorkspaceScope {
+			vault.Values["legacy"] = textHash(token)
 			continue
 		}
 		ref := "fixture-" + strings.ToLower(s.module) + "-" + s.brand[:8]
 		ws := TaskWorkspaceScope{ModuleID: s.module, ApplicationID: s.application, BrandID: s.brand, VerifierRef: ref}
-		if s == biore {
+		if s == legacy {
 			ws.Report = "daily"
 		}
 		vault.Values[ref] = textHash(token)
 		cfg.SharedWorkload.WorkspaceScopes = append(cfg.SharedWorkload.WorkspaceScopes, ws)
-		if s.application == anfHcoToolkitApp || s.application == rapidoSITApplication {
+		if s.application == "p4-paired-review" || s.application == "p4-coupon-review" {
 			cfg.SharedWorkload.ReviewPilots = append(cfg.SharedWorkload.ReviewPilots, ReviewPilotScope{BrandID: s.brand, ApplicationID: s.application})
 		}
 	}
-	legacy := *cfg.SharedWorkload
-	legacy.RapidoCollection = &ReviewPilotScope{BrandID: rapidoSITBrand, ApplicationID: rapidoSITApplication}
-	if err := legacy.validateWorkspaceScopes(nil); err == nil || err.Error() != "INVALID_RAPIDO_COLLECTION_SCOPE" {
+	retiredProfile := *cfg.SharedWorkload
+	retiredProfile.CouponCollection = &ReviewPilotScope{BrandID: "44444444444444444444444444444444", ApplicationID: "p4-coupon-review"}
+	if err := retiredProfile.validateWorkspaceScopes(nil); err == nil || err.Error() != "INVALID_COUPON_COLLECTION_SCOPE" {
 		t.Fatal("a registered review must not be enrolled as a collection-only application")
 	}
 	core, err := NewApp(cfg, a.DB, vault, &SessionIdentity{})
@@ -66,7 +69,7 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer upstream.Close()
-	private := httptest.NewTLSServer(core.registerBAPEShops(upstream.Client(), upstream.URL))
+	private := httptest.NewTLSServer(core.registerExportShops(upstream.Client(), upstream.URL))
 	defer private.Close()
 	var internal *httptest.Server
 	if basePlatformDelivery {
@@ -117,7 +120,7 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 	}
 	// The private listener deliberately omits P1 routes. Exercise Core's
 	// separate rule handler with the same three credentials as the DB suite.
-	checkMissingHistoricalRules(t, core, workspace(biore), serviceToken, tokens[biore])
+	checkMissingHistoricalRules(t, core, workspace(legacy), serviceToken, tokens[legacy])
 	for _, s := range scopes {
 		path := workspace(s)
 		if s.module == "P1" {
@@ -142,9 +145,9 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 			}
 			continue
 		}
-		other := tokens[bioreWorkspaceScope]
-		if s == bioreWorkspaceScope {
-			other = tokens[biore]
+		other := tokens[legacyWorkspaceScope]
+		if s == legacyWorkspaceScope {
+			other = tokens[legacy]
 		}
 		check("GET", path, "", 401)
 		check("GET", path+"/job", "", 401)
@@ -180,12 +183,12 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 		check("GET", query(s), "", 401)
 		check("GET", path+"?employee_id=user&cursor=0", other, 403)
 	}
-	check("GET", workspace(bioreWorkspaceScope)+"?employee_id=user&cursor=0", tokens[bioreWorkspaceScope], 200)
+	check("GET", workspace(legacyWorkspaceScope)+"?employee_id=user&cursor=0", tokens[legacyWorkspaceScope], 200)
 	session := newID()
 	if err := a.DB.Create(&LoginSession{EmployeeID: "user", SessionHash: textHash(session), CSRFHash: textHash(newID()), Active: true, ExpiresAt: now().Add(time.Hour)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	request, err := http.NewRequest("GET", private.URL+"/api/core/v1"+query(bioreWorkspaceScope), nil)
+	request, err := http.NewRequest("GET", private.URL+"/api/core/v1"+query(legacyWorkspaceScope), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,27 +204,27 @@ func TestSITBusinessCallbacksOverTLS(t *testing.T) {
 	}
 	err = json.NewDecoder(reply.Body).Decode(&granted)
 	reply.Body.Close()
-	if err != nil || reply.StatusCode != 200 || granted.EmployeeID != "user" || granted.BrandID != bioreToolkitBrand || len(granted.Permissions) != 1 || granted.Permissions[0] != (Permission{"P4", bioreToolkitApp, "view"}) {
+	if err != nil || reply.StatusCode != 200 || granted.EmployeeID != "user" || granted.BrandID != "77777777777777777777777777777777" || len(granted.Permissions) != 1 || granted.Permissions[0] != (Permission{"P4", "p4-legacy-review", "view"}) {
 		t.Fatalf("missing original employee grant %d %v", reply.StatusCode, granted)
 	}
 
 	for _, route := range []struct{ method, suffix string }{{"GET", "/job/report-rules"}, {"GET", "/job/files/op"}, {"PUT", "/job/files/op"}, {"GET", "/job/files/op/content"}} {
-		check(route.method, workspace(bioreWorkspaceScope)+route.suffix, "", 404)
+		check(route.method, workspace(legacyWorkspaceScope)+route.suffix, "", 404)
 	}
-	for _, b := range []string{anfToolkitBrand, hcoToolkitBrand} {
+	for _, b := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		path := "/p3-sort-collections/" + b + "/" + strings.Repeat("a", 64)
 		check("GET", query(taskWorkspaceScopeKey{"P3", "retired-sort", b}), "", 403)
 		check("GET", path, "", 404)
 		check("PUT", path+"/request", "", 404)
 		check("PUT", path+"/capture", "", 404)
 	}
-	price := taskWorkspaceScopeKey{"P3", "p3-bape-price-adjustment", bapeToolkitBrand}
+	price := taskWorkspaceScopeKey{"P3", "p3-export-price-adjustment", "33333333333333333333333333333333"}
 	check("GET", query(price), "", 403)
 	check("GET", query(price)+"&module_id=P3", "", 403)
-	check("GET", query(taskWorkspaceScopeKey{"P3", "retired-sort", bapeToolkitBrand}), "", 403)
-	check("GET", query(taskWorkspaceScopeKey{"P4", ritualsPriceAuditApp, anfToolkitBrand}), "", 403)
-	check("GET", "/p3-sort-collections/"+bapeToolkitBrand+"/job", "", 404)
-	check("GET", "/rituals-pdf/job/file/content", "", 401)
+	check("GET", query(taskWorkspaceScopeKey{"P3", "retired-sort", "33333333333333333333333333333333"}), "", 403)
+	check("GET", query(taskWorkspaceScopeKey{"P4", "document-price-audit", "11111111111111111111111111111111"}), "", 403)
+	check("GET", "/p3-sort-collections/"+"33333333333333333333333333333333"+"/job", "", 404)
+	check("GET", "/document-pdf/job/file/content", "", 401)
 	check("GET", "/audit-events", "", 404)
 }
 
@@ -251,7 +254,7 @@ func TestPrivateListenerRejectsAuthenticatedImageAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	private := a.registerBAPEShops(http.DefaultClient, "https://fixture.invalid")
+	private := a.registerExportShops(http.DefaultClient, "https://fixture.invalid")
 	check := func(h http.Handler, method, path string, want int) {
 		t.Helper()
 		r := httptest.NewRequest(method, "/api/core/v1"+path, nil)
@@ -289,7 +292,7 @@ func TestPrivateListenerRejectsAuthenticatedImageAccess(t *testing.T) {
 }
 
 func TestTaskDashboardNeverPollsRetiredReports(t *testing.T) {
-	for _, appID := range []string{bioreDailyApp, anfHcoDailyWorkspaceApp} {
+	for _, appID := range []string{legacyDailyApp, pairedDailyWorkspaceApp} {
 		t.Run(appID, func(t *testing.T) {
 			base := testApp(t)
 			brand := mgSeed(t, base)
@@ -353,7 +356,7 @@ func TestTaskDashboardRejectsRetiredSourceAlias(t *testing.T) {
 	pilot := settings.pilots()[0]
 	input := taskDashboardSnapshot(pilot, now())
 	coverage := input["coverage"].(taskMetricCoverage)
-	coverage.Source = strings.TrimPrefix(bioreDailyApp, "p1-")
+	coverage.Source = strings.TrimPrefix(legacyDailyApp, "p1-")
 	input["coverage"] = coverage
 	raw, err := json.Marshal(input)
 	if err != nil {

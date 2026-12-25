@@ -55,7 +55,7 @@ func readReviewSourceRecord(db *gorm.DB, scope, resource string) (reviewSourceRe
 		!validID(proof.BrandID) || !validID(proof.ApplicationID) || !validID(proof.TaskID) || !validID(proof.ExecutionID) ||
 		(proof.Mode == "" && (proof.DatasetID != "" || proof.StandardSHA256 != "")) ||
 		(proof.Mode != "" && (proof.Mode != reviewAcceptanceMode || proof.DatasetID != reviewAcceptanceDataset ||
-			proof.ApplicationID != anfHcoToolkitApp || !validSHA256(proof.StandardSHA256))) {
+			proof.ApplicationID != reviewProfiles["primary"].ApplicationID || !validSHA256(proof.StandardSHA256))) {
 		return proof, false, fail("REVIEW_SESSION_SOURCE_UNCONFIRMED", 409)
 	}
 	return proof, true, nil

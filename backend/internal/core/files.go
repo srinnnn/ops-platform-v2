@@ -115,7 +115,7 @@ func (a *App) openStored(row FileRecord) (*os.File, error) {
 func (a *App) readStored(tx *gorm.DB, row FileRecord) ([]byte, error) {
 	large := row.Size > a.Config.MaxFileBytes
 	if large {
-		if row.Size > bapeResultLimit || !strings.HasPrefix(row.LineageID, bapeResultLineage) || row.ModuleID != "P4" || !bapeScope(row.BrandID, row.ApplicationID) || row.OriginalName != bapeResultFilename ||
+		if row.Size > exportResultLimit || !strings.HasPrefix(row.LineageID, exportResultLineage) || row.ModuleID != "P4" || !exportScope(row.BrandID, row.ApplicationID) || row.OriginalName != exportResultFilename ||
 			a.Config.SharedWorkload == nil {
 			return nil, fail("FILE_INTEGRITY_ERROR", 503)
 		}
@@ -162,23 +162,23 @@ func fileMetadata(row FileRecord) map[string]any {
 
 // Only the authenticated archive writer assigns this lineage. Historical
 // uploads and ordinary employee files keep their existing brand policy.
-const rapidoTaskFileLineage = "rapido-private-"
-const bapeOriginalLineage = "bape-verified-original-"
-const bapeResultLineage = "bape-verified-result-"
+const couponTaskFileLineage = "coupon-private-"
+const exportOriginalLineage = "export-verified-original-"
+const exportResultLineage = "export-verified-result-"
 
-func (row FileRecord) privateRapidoFile() bool {
-	return strings.HasPrefix(row.LineageID, rapidoTaskFileLineage)
+func (row FileRecord) privateCouponFile() bool {
+	return strings.Contains(row.LineageID, "-private-")
 }
 
 func (row FileRecord) privateTaskFile() bool {
-	return row.privateRapidoFile() || strings.HasPrefix(row.LineageID, bapeOriginalLineage) || strings.HasPrefix(row.LineageID, bapeResultLineage)
+	return row.privateCouponFile() || strings.Contains(row.LineageID, "-verified-original-") || strings.Contains(row.LineageID, "-verified-result-")
 }
 
 // Before device enrollment, standalone evidence and PDF parts used a parent
 // containing only ownership keys. Never treat a prior dispatch as such a parent.
 func (a *App) independentPartParent(s workspaceScope, row serviceTaskWorkspace) bool {
 	if basePlatformDelivery || a.Config.PortableReviewSessions || s.module != "P4" || s.report != "" ||
-		!bapeScope(s.brand, s.app) && (s.brand != ritualsPriceAuditBrand || s.app != ritualsPriceAuditApp) {
+		!exportScope(s.brand, s.app) && (s.brand != reviewProfiles["document"].BrandID || s.app != reviewProfiles["document"].ApplicationID) {
 		return false
 	}
 	grant := a.taskWorkspaceGrants[taskWorkspaceScopeKey{s.module, s.app, s.brand}]
@@ -239,7 +239,7 @@ func (a *App) visibleFile(tx *gorm.DB, p Principal, fid, bid, action string) (Fi
 	if row.BrandID != bid {
 		return row, fail("RESOURCE_NOT_FOUND", 404)
 	}
-	if strings.HasPrefix(row.LineageID, bapePriceLineage) {
+	if strings.HasPrefix(row.LineageID, exportPriceLineage) {
 		return row, fail("RESOURCE_NOT_FOUND", 404)
 	}
 	if row.privateTaskFile() {

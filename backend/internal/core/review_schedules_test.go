@@ -12,8 +12,8 @@ func TestReviewScheduleLifecycle(t *testing.T) {
 	if err := MigrateTaskBindings(db); err != nil {
 		t.Fatal(err)
 	}
-	app := "p4-biore-review"
-	brand := bioreToolkitBrand
+	app := "p4-legacy-review"
+	brand := "77777777777777777777777777777777"
 	a.Config.SharedWorkload = &SharedWorkloadConfig{ServiceID: "schedule-test", VerifierRef: "fixture"}
 	a.registerSharedWorkload()
 	for _, m := range []any{&Brand{ID: brand, Status: "ACTIVE", Epoch: 1}, &Application{ID: app, ModuleID: "P4", Active: true, Actions: []string{"execute", "view"}}, &BrandApplication{BrandID: brand, ApplicationID: app, Active: true}, &BrandMembership{Confirmed: true, EmployeeID: "user", BrandID: brand, Epoch: 1, Active: true}, &ModuleMembership{Confirmed: true, EmployeeID: "user", BrandID: brand, ModuleID: "P4", Epoch: 1, Active: true}, &Grant{StartsAt: syntheticGrantStart(), ID: "execute-grant", EmployeeID: "user", BrandID: brand, Epoch: 1, ModuleID: "P4", ApplicationID: app, Actions: []string{"execute", "view"}, Status: "ACTIVE"}} {
@@ -125,7 +125,7 @@ func TestReviewScheduleLifecycle(t *testing.T) {
 func TestReviewScheduleTrustedReadback(t *testing.T) {
 	const endpoint = "/automation/my-review-schedules"
 	if !basePlatformDelivery {
-		f := newP4RegisteredFixtureAt(t, "rapido", "ordinary")
+		f := newP4RegisteredFixtureAt(t, "coupon", "ordinary")
 		input := map[string]any{"due_at": now().Add(time.Minute), "envelope": f.envelope("no-schedule")}
 		f.send(t, "POST", endpoint, f.login, "", input, 403)
 		if got := f.send(t, "GET", endpoint, f.login, "", nil, 200)["items"].([]any); len(got) != 0 {
@@ -143,7 +143,7 @@ func TestReviewScheduleTrustedReadback(t *testing.T) {
 	}
 	for _, change := range []string{"current", "shop", "missing", "revoked", "expired", "revision", "execution", "ambiguous", "workspace", "grant", "hidden-conflict"} {
 		t.Run(change, func(t *testing.T) {
-			f := newP4RegisteredFixtureAt(t, "rapido", "prior-shop")
+			f := newP4RegisteredFixtureAt(t, "coupon", "prior-shop")
 			input, receipt := create(t, f)
 			id, task, eid := mapString(receipt, "schedule_id"), mapString(receipt, "task_id"), mapString(receipt, "execution_id")
 			cancel := endpoint + "/" + id + "/cancellations"

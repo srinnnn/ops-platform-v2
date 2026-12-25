@@ -145,7 +145,7 @@ func TestBEEBundledSIT131SingleRelease(t *testing.T) {
 	b := a
 	b.SourceVersion = strings.Repeat("b", 40)
 	b.ConfigDigest = "b"
-	row := sit131Target{ExecutionID: "ex", ResourceID: "res", Binding: "bind", BrandID: "brand", ApplicationID: "p4-bape-price-verification", TaskID: "task", AccountRef: "shop", Fence: 1}
+	row := sit131Target{ExecutionID: "ex", ResourceID: "res", Binding: "bind", BrandID: "brand", ApplicationID: "p4-export-price-verification", TaskID: "task", AccountRef: "shop", Fence: 1}
 	for _, v := range []any{&a, &Execution{ID: "ex", Revision: 11, State: "OUTCOME_UNKNOWN"}, &Resource{ID: "res", Revision: 11, State: "QUARANTINED"}, &AccountLock{AccountRef: "shop", ExecutionID: "ex", Fence: 1}, &AccountLock{AccountRef: "other", ExecutionID: "other", Fence: 1}, &serviceTaskBinding{ID: "bind", ExecutionID: "ex", Revision: 1}} {
 		if e := db.Create(v).Error; e != nil {
 			t.Fatal(e)
@@ -187,7 +187,7 @@ func TestBEEBundledSIT131SingleRelease(t *testing.T) {
 		"SELECT count(*) FROM account_locks WHERE account_ref='other' AND execution_id='other'",
 		"SELECT count(*) FROM service_task_bindings WHERE id='bind' AND revoked=true AND revision=2",
 		"SELECT count(*) FROM resources WHERE id='res' AND state='OFFLINE' AND revision=12",
-		"SELECT count(*) FROM audit_events WHERE action='automation.review_recovery.manual_release' AND application_id='p4-bape-price-verification'",
+		"SELECT count(*) FROM audit_events WHERE action='automation.review_recovery.manual_release' AND application_id='p4-export-price-verification'",
 		"SELECT count(*) FROM audit_events WHERE action='deployment.sit135.renew'",
 	} {
 		if err := db.Raw(q).Scan(&n).Error; err != nil || n != 1 {
@@ -244,7 +244,7 @@ SELECT x.id AS execution_id,x.resource_id AS resource_id,x.account_ref,x.fence,x
  AND x.envelope::jsonb->>'application_id'=b.application_id AND x.envelope::jsonb->>'task_id'=b.task_id
  AND r.kind='EMPLOYEE_AGENT' AND r.state='QUARANTINED' AND r.revision=11 AND r.generation=1
  AND r.last_heartbeat<now()-interval '3 minutes' AND g.expires_at<now() AND g.redeem_by<now()
- AND b.service_id='ops-business-shared-sit' AND b.module_id='P4' AND b.application_id='p4-bape-price-verification'
+ AND b.service_id='ops-business-shared-sit' AND b.module_id='P4' AND b.application_id='p4-export-price-verification'
  AND g.credential_hash IS NOT NULL AND b.expires_at>now()
  AND b.revision=1 AND b.revoked=false AND coalesce(b.report,'')=''
  AND w.revision=6 AND w.summary::jsonb->>'execution_id'=x.id AND w.summary::jsonb->>'shop_id'='22'
@@ -361,13 +361,13 @@ func sit135Fixture(t *testing.T, db *gorm.DB) (string, string) {
 	}
 	hb := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	expired := now().Add(-time.Hour)
-	x := Execution{ID: "unknown", ResourceID: "old", EmployeeID: "operator", BrandID: "hco", Kind: "EMPLOYEE_AGENT", SourceApplication: "ops-p4-review", Revision: 5, ClosureState: "REVIEW_REQUIRED", State: "OUTCOME_UNKNOWN", LeaseExpiresAt: &expired, ExpiresAt: expired, Envelope: map[string]any{"task_id": "task1", "task_type": "review", "application_id": anfHcoToolkitApp}}
+	x := Execution{ID: "unknown", ResourceID: "old", EmployeeID: "operator", BrandID: "partner", Kind: "EMPLOYEE_AGENT", SourceApplication: "ops-p4-review", Revision: 5, ClosureState: "REVIEW_REQUIRED", State: "OUTCOME_UNKNOWN", LeaseExpiresAt: &expired, ExpiresAt: expired, Envelope: map[string]any{"task_id": "task1", "task_type": "review", "application_id": "p4-paired-review"}}
 	r := Resource{ID: x.ResourceID, EmployeeID: x.EmployeeID, Kind: x.Kind, State: "QUARANTINED", LastHeartbeat: &hb}
-	b := serviceTaskBinding{ID: "one", ExecutionID: x.ID, EmployeeID: x.EmployeeID, ExpiresAt: &expired, SharedTaskScope: SharedTaskScope{BrandID: x.BrandID, ApplicationID: anfHcoToolkitApp, TaskID: "task1", ModuleID: "P4"}}
-	y := Execution{ID: "done", EmployeeID: "operator", BrandID: anfToolkitBrand, Revision: 102, State: "FAILED", ClosureState: "RECEIVED", RecoveryRef: strings.Repeat("c", 64), ErrorCode: recoveryIncomplete, Envelope: map[string]any{"task_id": "task2"}}
-	e := AuditEvent{ID: "receipt", EventID: "freeze", Action: "automation.review_recovery.freeze", Status: "success", BrandID: y.BrandID, ApplicationID: anfHcoToolkitApp, Details: map[string]any{"execution_id": y.ID, "revision": 101}}
+	b := serviceTaskBinding{ID: "one", ExecutionID: x.ID, EmployeeID: x.EmployeeID, ExpiresAt: &expired, SharedTaskScope: SharedTaskScope{BrandID: x.BrandID, ApplicationID: "p4-paired-review", TaskID: "task1", ModuleID: "P4"}}
+	y := Execution{ID: "done", EmployeeID: "operator", BrandID: "11111111111111111111111111111111", Revision: 102, State: "FAILED", ClosureState: "RECEIVED", RecoveryRef: strings.Repeat("c", 64), ErrorCode: recoveryIncomplete, Envelope: map[string]any{"task_id": "task2"}}
+	e := AuditEvent{ID: "receipt", EventID: "freeze", Action: "automation.review_recovery.freeze", Status: "success", BrandID: y.BrandID, ApplicationID: "p4-paired-review", Details: map[string]any{"execution_id": y.ID, "revision": 101}}
 	m := IdempotencyRecord{KeyHash: reviewSourceKeyFor(reviewFreezeWriteScope, y.ID), Owner: y.ID}
-	z := serviceTaskBinding{ID: "two", ExecutionID: y.ID, EmployeeID: y.EmployeeID, ExpiresAt: &expired, SharedTaskScope: SharedTaskScope{BrandID: y.BrandID, ApplicationID: anfHcoToolkitApp, TaskID: "task2", ModuleID: "P4"}}
+	z := serviceTaskBinding{ID: "two", ExecutionID: y.ID, EmployeeID: y.EmployeeID, ExpiresAt: &expired, SharedTaskScope: SharedTaskScope{BrandID: y.BrandID, ApplicationID: "p4-paired-review", TaskID: "task2", ModuleID: "P4"}}
 	for _, v := range []any{&x, &r, &b, &y, &e, &m, &z} {
 		if err := db.Create(v).Error; err != nil {
 			t.Fatal(err)

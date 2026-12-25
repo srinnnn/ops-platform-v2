@@ -269,7 +269,7 @@ func (a *App) revokeTask(tx *gorm.DB, r *http.Request, p Principal) (any, error)
 func (a *App) linkReviewExecution(tx *gorm.DB, ex Execution) error {
 	c := a.Config.SharedWorkload
 	app := mapString(ex.Envelope, "application_id")
-	if ex.SourceApplication != "ops-p4-review" || (app != "p4-biore-review" && !additionalReviewApplication(app)) {
+	if ex.SourceApplication != "ops-p4-review" || (app != reviewProfiles["legacy"].ApplicationID && !additionalReviewApplication(app)) {
 		return nil
 	}
 	if c == nil || c.VerifierRef == "" {

@@ -9,9 +9,9 @@ import (
 )
 
 func TestReviewAcceptanceSourceReceiptProjectionAndFreeze(t *testing.T) {
-	f := newReleasedReviewFixture(t, anfToolkitBrand)
+	f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 	eid := f.queue(t, "source-receipt")
-	row, ok := f.a.releasedReviewWorkspace(f.a.DB, anfToolkitBrand, anfHcoToolkitApp, "source-receipt", "user")
+	row, ok := f.a.releasedReviewWorkspace(f.a.DB, "11111111111111111111111111111111", "p4-paired-review", "source-receipt", "user")
 	if !ok {
 		t.Fatal("workspace missing")
 	}
@@ -25,7 +25,7 @@ func TestReviewAcceptanceSourceReceiptProjectionAndFreeze(t *testing.T) {
 	if err := f.a.DB.Save(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	g := reviewSessionGrant{EmployeeID: "user", BrandID: anfToolkitBrand, ApplicationID: anfHcoToolkitApp,
+	g := reviewSessionGrant{EmployeeID: "user", BrandID: "11111111111111111111111111111111", ApplicationID: "p4-paired-review",
 		TaskID: "source-receipt", ExecutionID: eid, ResourceID: "source-resource"}
 	source := map[string]any{"mode": reviewAcceptanceMode, "dataset_id": reviewAcceptanceDataset, "standard_sha256": sum}
 	if err := rememberReviewSourceReceipt(f.a.DB, g, source); err != nil {
@@ -51,7 +51,7 @@ func TestReviewAcceptanceSourceReceiptProjectionAndFreeze(t *testing.T) {
 	if err := f.a.DB.Take(&binding, "execution_id = ?", eid).Error; err != nil {
 		t.Fatal(err)
 	}
-	scope := workspaceScope{service: binding.ServiceID, module: "P4", app: anfHcoToolkitApp, brand: anfToolkitBrand}
+	scope := workspaceScope{service: binding.ServiceID, module: "P4", app: "p4-paired-review", brand: "11111111111111111111111111111111"}
 	project := func(hash string, expected bool) {
 		t.Helper()
 		result := map[string]any{"standard_sha256": hash}
@@ -135,18 +135,18 @@ func TestReviewAcceptanceSourceReceiptProjectionAndFreeze(t *testing.T) {
 	if _, err := f.a.frozenReviewSource(f.a.DB, g); err == nil {
 		t.Fatal("unknown legacy SIT source guessed")
 	}
-	g.ApplicationID = "p4-bape-price-verification"
+	g.ApplicationID = "p4-export-price-verification"
 	if _, err := f.a.frozenReviewSource(f.a.DB, g); err != nil {
 		t.Fatal("unrelated legacy application changed", err)
 	}
 }
 
 func TestReviewSourceSITRealReceiptAndMissingHistory(t *testing.T) {
-	f := newReleasedReviewFixture(t, anfToolkitBrand)
+	f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 	execution := f.queue(t, "real-receipt-history")
 	// A grant approved before source tracking must not borrow a later approval.
 	legacy := portableTestProof(t)
-	af700Approve(t, f, "real-receipt-history", legacy)
+	scheduledSourceApprove(t, f, "real-receipt-history", legacy)
 	f.a.Config.PublicOrigin = reviewAcceptanceOrigin
 	f.a.Config.HA = &HAConfig{DeploymentEnvironment: "sit"}
 	var live HAContract
@@ -155,10 +155,10 @@ func TestReviewSourceSITRealReceiptAndMissingHistory(t *testing.T) {
 	}
 	f.a.Config.HA.SourceVersion = live.SourceVersion
 	proof := portableTestProof(t)
-	af700Approve(t, f, "real-receipt-history", proof)
-	beforeLegacy := af700Counts(t, f)
+	scheduledSourceApprove(t, f, "real-receipt-history", proof)
+	beforeLegacy := scheduledSourceCounts(t, f)
 	f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": legacy}, 409)
-	if !reflect.DeepEqual(beforeLegacy, af700Counts(t, f)) {
+	if !reflect.DeepEqual(beforeLegacy, scheduledSourceCounts(t, f)) {
 		t.Fatal("legacy challenge borrowed a newer source approval")
 	}
 	var approval IdempotencyRecord
@@ -169,9 +169,9 @@ func TestReviewSourceSITRealReceiptAndMissingHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := map[string]any{"code_verifier": proof}
-	before := af700Counts(t, f)
+	before := scheduledSourceCounts(t, f)
 	f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", body, 409)
-	if !reflect.DeepEqual(before, af700Counts(t, f)) {
+	if !reflect.DeepEqual(before, scheduledSourceCounts(t, f)) {
 		t.Fatal("missing approval history silently backfilled source")
 	}
 	if err := f.a.DB.Create(&approval).Error; err != nil {
@@ -196,10 +196,10 @@ func TestReviewSourceSITRealReceiptAndMissingHistory(t *testing.T) {
 	if err := f.a.DB.Delete(&receipt).Error; err != nil {
 		t.Fatal(err)
 	}
-	before = af700Counts(t, f)
+	before = scheduledSourceCounts(t, f)
 	f.send(t, "GET", path, "", bearer, nil, 409)
 	f.send(t, "POST", "/automation/review-session-grants/redeem", "", "", body, 409)
-	if !reflect.DeepEqual(before, af700Counts(t, f)) {
+	if !reflect.DeepEqual(before, scheduledSourceCounts(t, f)) {
 		t.Fatal("missing issued history silently regenerated source or credential")
 	}
 	if err := f.a.DB.Create(&receipt).Error; err != nil {

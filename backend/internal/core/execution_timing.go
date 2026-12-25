@@ -103,8 +103,8 @@ func (a *App) readExecutionTiming(db *gorm.DB, r *http.Request, p Principal) (an
 		}
 		selectedScopes = append(selectedScopes, scope)
 		// A workspace grant enables storage. Only these publishers document a timing projection.
-		if scope == bioreWorkspaceScope || (scope.module == "P1" &&
-			(scope.application == bioreDailyApp || scope.application == anfHcoDailyWorkspaceApp)) {
+		if scope == legacyWorkspaceScope || (scope.module == "P1" &&
+			(scope.application == legacyDailyApp || scope.application == pairedDailyWorkspaceApp)) {
 			timingState = "NO_DATA"
 		}
 	}

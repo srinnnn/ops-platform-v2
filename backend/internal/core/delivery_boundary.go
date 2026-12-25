@@ -27,7 +27,7 @@ func blocksHistoricalExecution(r *http.Request) bool {
 			return true
 		}
 	}
-	for _, prefix := range []string{"/p1/", "/api/core/v1/bape/", "/api/core/v1/anf-hco-daily/", "/api/core/v1/brand-toolkits/", "/api/core/v1/application-toolkits/"} {
+	for _, prefix := range []string{"/p1/", "/api/core/v1/export/", "/api/core/v1/paired-daily/", "/api/core/v1/brand-toolkits/", "/api/core/v1/application-toolkits/"} {
 		if strings.HasPrefix(path, prefix) {
 			return true
 		}

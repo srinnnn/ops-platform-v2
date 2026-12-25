@@ -50,7 +50,7 @@ func TestBaseDeliveryReadinessRequiresFeedbackAndWorkflowTemplateMigrations(t *t
 }
 
 func TestBaseDeliveryRejectsCompanyBusinessRelays(t *testing.T) {
-	for _, path := range []string{"/p1/brand/application/", "/api/core/v1/bape/pilot-shops", "/api/core/v1/bape/price-workspaces/shop/batches", "/api/core/v1/anf-hco-daily/combined-reports"} {
+	for _, path := range []string{"/p1/brand/application/", "/api/core/v1/export/pilot-shops", "/api/core/v1/export/price-workspaces/shop/batches", "/api/core/v1/paired-daily/combined-reports"} {
 		for _, method := range []string{"GET", "POST", "PUT", "PATCH"} {
 			if !blocksHistoricalExecution(httptest.NewRequest(method, path, nil)) {
 				t.Fatalf("allowed %s %s", method, path)

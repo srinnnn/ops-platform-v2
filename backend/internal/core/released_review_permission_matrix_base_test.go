@@ -10,10 +10,10 @@ import (
 func TestN04CurrentReleasedDeviceDenialMatrix(t *testing.T) {
 	for _, scenario := range []string{"view-only", "unregistered", "expired", "signed-out"} {
 		t.Run(scenario, func(t *testing.T) {
-			f := newReleasedReviewFixture(t, anfToolkitBrand)
+			f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 			f.queue(t, "node-4-task")
 			proof := portableTestProof(t)
-			approval := map[string]any{"brand_id": f.brand, "application_id": anfHcoToolkitApp, "task_id": "node-4-task", "code_challenge": reviewProofDigest(proof)}
+			approval := map[string]any{"brand_id": f.brand, "application_id": "p4-paired-review", "task_id": "node-4-task", "code_challenge": reviewProofDigest(proof)}
 			if scenario == "view-only" {
 				if err := f.a.DB.Model(&Grant{}).Where("employee_id = ? AND brand_id = ?", "user", f.brand).Update("actions", `["view"]`).Error; err != nil {
 					t.Fatal(err)

@@ -235,7 +235,7 @@ func withWorkloadConfigDigest(c Config, v SecretStore, row HAContract) (HAContra
 	if err != nil {
 		return HAContract{}, err
 	}
-	if workspaceVerifier := grants[bioreWorkspaceScope].verifier; workspaceVerifier != "" {
+	if workspaceVerifier := grants[legacyWorkspaceScope].verifier; workspaceVerifier != "" {
 		row.ConfigDigest = digest([]string{row.ConfigDigest, workspaceVerifier})
 	}
 	if len(c.SharedWorkload.WorkspaceScopes) != 0 {

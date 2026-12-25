@@ -17,16 +17,16 @@ const reviewStartPrefix = "autostart-"
 const reviewStartPresence = 30 * time.Second
 
 type reviewStart struct {
-	BindingID          string `json:"binding_id"`
-	Generation         int64  `json:"resource_generation"`
-	BrandID            string `json:"brand_id"`
-	ApplicationID      string `json:"application_id"`
-	TaskID             string `json:"task_id"`
-	ExecutionID        string `json:"execution_id"`
-	ScheduledReviews   bool   `json:"scheduled_reviews,omitempty"`
-	ChromeBapePrice    bool   `json:"chrome_bape_price,omitempty"`
-	ChromeRapidoCoupon bool   `json:"chrome_rapido_coupon,omitempty"`
-	DueAt              string `json:"due_at,omitempty"`
+	BindingID         string `json:"binding_id"`
+	Generation        int64  `json:"resource_generation"`
+	BrandID           string `json:"brand_id"`
+	ApplicationID     string `json:"application_id"`
+	TaskID            string `json:"task_id"`
+	ExecutionID       string `json:"execution_id"`
+	ScheduledReviews  bool   `json:"scheduled_reviews,omitempty"`
+	ChromeExportPrice bool   `json:"chrome_export_price,omitempty"`
+	ChromeCoupon      bool   `json:"chrome_coupon,omitempty"`
+	DueAt             string `json:"due_at,omitempty"`
 }
 
 // A separate, replaceable presence snapshot per device. A heartbeat alone
@@ -36,24 +36,24 @@ func presenceKey(id string) string { return digest([]string{"core.review-start.p
 // The latest poll atomically replaces both presence and collector capability.
 // A legacy poll restores the original boolean fingerprint, including after downgrade.
 func pilotPresenceHash() string { return digest(map[string]bool{"enabled": true, "pilot_auto": true}) }
-func bapePresenceHash() string {
-	return digest(map[string]bool{"enabled": true, "pilot_auto": true, "bape_ready": true})
+func exportPresenceHash() string {
+	return digest(map[string]bool{"enabled": true, "pilot_auto": true, "export_ready": true})
 }
-func bapeDeviceReady(tx *gorm.DB, id string, fresh bool) bool {
-	query := tx.Where("key_hash = ? AND owner = ? AND response = ? AND request_hash = ?", presenceKey(id), id, "true", bapePresenceHash())
+func exportDeviceReady(tx *gorm.DB, id string, fresh bool) bool {
+	query := tx.Where("key_hash = ? AND owner = ? AND response = ? AND request_hash = ?", presenceKey(id), id, "true", exportPresenceHash())
 	if fresh {
 		query = query.Where("created_at > ?", now().Add(-reviewStartPresence))
 	}
 	return query.Take(&IdempotencyRecord{}).Error == nil
 }
-func setReviewPresence(tx *gorm.DB, id string, enabled, pilotAuto, bape bool, chrome chromeSites) error {
+func setReviewPresence(tx *gorm.DB, id string, enabled, pilotAuto, export bool, chrome chromeSites) error {
 	row := IdempotencyRecord{KeyHash: presenceKey(id), Owner: id, RequestHash: digest(enabled), Response: "false", CreatedAt: now()}
 	if enabled {
 		row.Response = "true"
 		if chrome != (chromeSites{}) {
 			row.RequestHash = chrome.hash()
-		} else if bape {
-			row.RequestHash = bapePresenceHash()
+		} else if export {
+			row.RequestHash = exportPresenceHash()
 		} else if pilotAuto {
 			row.RequestHash = pilotPresenceHash()
 		}
@@ -65,8 +65,8 @@ type reviewStartDeviceView struct {
 	readySites    chromeSites
 	ReadyBrandIDs []string `json:"ready_brand_ids,omitempty"`
 	employeeDeviceBindingView
-	PilotAuto bool `json:"pilot_auto,omitempty"`
-	BapeReady bool `json:"bape_ready,omitempty"`
+	PilotAuto   bool `json:"pilot_auto,omitempty"`
+	ExportReady bool `json:"export_ready,omitempty"`
 }
 
 func (a *App) activeReviewDevice(tx *gorm.DB, b employeeDeviceBinding, online bool) (reviewStartDeviceView, error) {
@@ -94,8 +94,8 @@ func (a *App) activeReviewDevice(tx *gorm.DB, b employeeDeviceBinding, online bo
 	if !snapshot.CreatedAt.After(now().Add(-window)) {
 		return view, fail("REVIEW_DEVICE_OFFLINE", 409)
 	}
-	view.BapeReady = snapshot.RequestHash == bapePresenceHash()
-	view.PilotAuto = view.BapeReady || snapshot.RequestHash == pilotPresenceHash()
+	view.ExportReady = snapshot.RequestHash == exportPresenceHash()
+	view.PilotAuto = view.ExportReady || snapshot.RequestHash == pilotPresenceHash()
 	return view, nil
 }
 
@@ -182,12 +182,12 @@ func lockReviewStart(tx *gorm.DB, id string, automatic bool) error {
 // Limit automatic handoff to explicitly enrolled scopes. reviewSessionExecution
 // independently checks the employee, original workspace, shop and EMPLOYEE_AGENT target.
 func (a *App) supportsReviewStart(brand, app string) bool {
-	return app == anfHcoToolkitApp && a.releasedReviewScope(brand, app) ||
-		app == bapeToolkitApp && brand == bapeToolkitBrand && a.registeredPilotScope(brand, app)
+	return app == reviewProfiles["primary"].ApplicationID && a.releasedReviewScope(brand, app) ||
+		app == reviewProfiles["export"].ApplicationID && brand == reviewProfiles["export"].BrandID && a.registeredPilotScope(brand, app)
 }
 
 func (a *App) reviewStartScopeEnabled(brand, app string) bool {
-	if app == anfHcoToolkitApp {
+	if app == reviewProfiles["primary"].ApplicationID {
 		return a.releasedReviewScope(brand, app)
 	}
 	return a.registeredPilotScope(brand, app)
@@ -221,7 +221,7 @@ func (a *App) approveReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any
 	if err := a.requirePortableReviewTrust(in.BrandID, in.ApplicationID); err != nil {
 		return nil, err
 	}
-	if gate := a.hcoGateFor(in.BrandID, in.ApplicationID); gate != nil {
+	if gate := a.partnerGateFor(in.BrandID, in.ApplicationID); gate != nil {
 		if err := gate.allow(tx); err != nil {
 			return nil, err
 		}
@@ -246,7 +246,7 @@ func (a *App) approveReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any
 		if err != nil {
 			return nil, err
 		}
-		if in.isChrome() && !view.readySites.has(chromeCapability(in.BrandID, in.ApplicationID)) || !in.isChrome() && (in.ApplicationID != anfHcoToolkitApp && !view.PilotAuto || in.ApplicationID == bapeToolkitApp && !view.BapeReady) {
+		if in.isChrome() && !view.readySites.has(chromeCapability(in.BrandID, in.ApplicationID)) || !in.isChrome() && (in.ApplicationID != reviewProfiles["primary"].ApplicationID && !view.PilotAuto || in.ApplicationID == reviewProfiles["export"].ApplicationID && !view.ExportReady) {
 			return nil, fail("REVIEW_DEVICE_OFFLINE", 409)
 		}
 		if err := lockReviewStart(tx, ex.ID, true); err != nil {
@@ -417,29 +417,29 @@ func (a *App) pollReviewStart(tx *gorm.DB, r *http.Request, p Principal) (any, e
 		return a.pollChromeReview(tx, r, p)
 	}
 	var in struct {
-		Challenge string `json:"code_challenge"`
-		Enabled   *bool  `json:"enabled,omitempty"`
-		PilotAuto bool   `json:"pilot_auto,omitempty"`
-		BapeReady bool   `json:"bape_ready,omitempty"`
+		Challenge   string `json:"code_challenge"`
+		Enabled     *bool  `json:"enabled,omitempty"`
+		PilotAuto   bool   `json:"pilot_auto,omitempty"`
+		ExportReady bool   `json:"export_ready,omitempty"`
 	}
 	r.Body = http.MaxBytesReader(nil, r.Body, 4096)
 	if err := decode(r, &in); err != nil {
 		return nil, err
 	}
 	idle := reviewStartResponse(map[string]any{"available": false})
-	if !in.PilotAuto && !in.BapeReady && in.Enabled != nil && !*in.Enabled && in.Challenge == "" {
+	if !in.PilotAuto && !in.ExportReady && in.Enabled != nil && !*in.Enabled && in.Challenge == "" {
 		return idle, setReviewPresence(tx, p.ResourceID, false, false, false, chromeSites{})
 	}
-	if in.BapeReady && !in.PilotAuto || in.Enabled != nil || !validReviewSessionProof(in.Challenge) {
+	if in.ExportReady && !in.PilotAuto || in.Enabled != nil || !validReviewSessionProof(in.Challenge) {
 		return nil, fail("VALIDATION_ERROR", 422)
 	}
-	if err := setReviewPresence(tx, p.ResourceID, true, in.PilotAuto, in.BapeReady, chromeSites{}); err != nil {
+	if err := setReviewPresence(tx, p.ResourceID, true, in.PilotAuto, in.ExportReady, chromeSites{}); err != nil {
 		return nil, err
 	}
-	return a.offerReviewStart(tx, p, in.Challenge, in.PilotAuto, in.BapeReady, chromeSites{}, serverRequestID(r))
+	return a.offerReviewStart(tx, p, in.Challenge, in.PilotAuto, in.ExportReady, chromeSites{}, serverRequestID(r))
 }
 
-func (a *App) offerReviewStart(tx *gorm.DB, p Principal, challenge string, pilotAuto, bapeReady bool, pickup chromeSites, requestID string) (any, error) {
+func (a *App) offerReviewStart(tx *gorm.DB, p Principal, challenge string, pilotAuto, exportReady bool, pickup chromeSites, requestID string) (any, error) {
 	idle := reviewStartResponse(map[string]any{"available": false})
 	chrome := p.Scopes["device.chrome"]
 	grants, err := a.reviewQueue(tx, p, challenge)
@@ -464,7 +464,7 @@ func (a *App) offerReviewStart(tx *gorm.DB, p Principal, challenge string, pilot
 	}
 	for _, g := range grants {
 		capability := chromeCapability(g.BrandID, g.ApplicationID)
-		if chrome && !pickup.has(capability) || !chrome && (g.ApplicationID == bapeToolkitApp && !bapeReady || g.ApplicationID != anfHcoToolkitApp && !pilotAuto) {
+		if chrome && !pickup.has(capability) || !chrome && (g.ApplicationID == reviewProfiles["export"].ApplicationID && !exportReady || g.ApplicationID != reviewProfiles["primary"].ApplicationID && !pilotAuto) {
 			continue
 		}
 		if g.Challenge != challenge && g.RedeemBy.After(now()) {

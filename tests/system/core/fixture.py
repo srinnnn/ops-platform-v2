@@ -36,9 +36,19 @@ def json_file(path, value):
     private_write(path, json.dumps(value, ensure_ascii=False, indent=2))
 
 
+# Fixed fixture registration only. No store or credential is inferred from a request.
+REVIEW_PROFILES = json.dumps([{
+    "Role": "legacy", "BrandID": "7" * 32, "ApplicationID": "p4-legacy-review",
+    "ShopID": "legacy-shop", "Label": "Legacy", "VerifierRef": "fixture-p4-workspace",
+    "Environment": "OPS_CORE_TASK_WORKSPACE_LEGACY_SECRET_SHA256", "Code": "LEGACY",
+}], separators=(",", ":"))
+
+
 def env_file(path, values):
     # Docker --env-file gets literal one-line ASCII values only.
-    if any(not re.fullmatch(r"[A-Za-z0-9_./:=+-]+", value) for value in values.values()):
+    if any(not re.fullmatch(r"[A-Za-z0-9_./:=+-]+", value)
+           and (key, value) != ("OPS_CORE_REVIEW_PROFILES", REVIEW_PROFILES)
+           for key, value in values.items()):
         raise ValueError("unsafe fixture environment value")
     private_write(path, "\n".join(f"{key}={value}" for key, value in values.items()))
 
@@ -64,7 +74,7 @@ def prepare(args, root):
         "fixture-ha-encrypt": "OPS_CORE_ENCRYPTION_KEY_V1",
         "fixture-shared-sign": "OPS_CORE_SHARED_TASK_KEY_V1",
         "fixture-workload": "OPS_CORE_BUSINESS_WORKLOAD_SECRET_SHA256",
-        "fixture-p4-workspace": "OPS_CORE_P4_BIORE_WORKSPACE_SECRET_SHA256",
+        "fixture-p4-workspace": "OPS_CORE_P4_LEGACY_WORKSPACE_SECRET_SHA256",
     }
     db_path = runtime.rstrip("/\\") + "/core.sqlite3"
     storage = runtime.rstrip("/\\") + "/storage"
@@ -99,6 +109,7 @@ def prepare(args, root):
     }
     json_file(root / "core.json", config)
     env_file(root / "core.env", {
+        "OPS_CORE_REVIEW_PROFILES": REVIEW_PROFILES,
         refs["fixture-ha-sign"]: b64encode(secrets.token_bytes(32)).decode("ascii"),
         refs["fixture-ha-encrypt"]: b64encode(secrets.token_bytes(32)).decode("ascii"),
         refs["fixture-shared-sign"]: b64encode(secrets.token_bytes(32)).decode("ascii"),

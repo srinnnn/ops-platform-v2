@@ -78,7 +78,7 @@ func projectReviewExecutionState(out map[string]any, execution Execution) {
 	if execution.State == "CANCELLED" && mapString(out, "schedule_status") == "BLOCKED" && mapString(out, "state") == "BLOCKED" {
 		return
 	}
-	if mapString(execution.Envelope, "application_id") == anfHcoToolkitApp {
+	if mapString(execution.Envelope, "application_id") == reviewProfiles["primary"].ApplicationID {
 		if execution.State == "CANCEL_REQUESTED" {
 			out["state"] = "UNKNOWN"
 			return
@@ -118,14 +118,14 @@ func (a *App) projectReviewManagementTask(db *gorm.DB, scope workspaceScope, row
 	if err := db.Take(&execution, "id = ?", binding.ExecutionID).Error; err != nil {
 		return nil, err
 	}
-	if execution.CreatedAt.IsZero() || execution.CreatedAt.After(now()) || !binding.matchesExecution(execution) || (execution.Kind != "EMPLOYEE_AGENT" && !(scope.app == anfHcoToolkitApp && execution.Kind == browserReviewKind)) {
+	if execution.CreatedAt.IsZero() || execution.CreatedAt.After(now()) || !binding.matchesExecution(execution) || (execution.Kind != "EMPLOYEE_AGENT" && !(scope.app == reviewProfiles["primary"].ApplicationID && execution.Kind == browserReviewKind)) {
 		return nil, nil
 	}
 	// Core105's registered acceptance tasks predate frozen source receipts.
 	// Exact historical tuples remain synthetic after their execution approval
 	// expires; this classification neither renews nor changes that approval.
 	for _, approved := range a.Config.ReviewAcceptanceTasks {
-		if scope.app == anfHcoToolkitApp && approved.TaskID == row.TaskID && approved.ExecutionID == execution.ID &&
+		if scope.app == reviewProfiles["primary"].ApplicationID && approved.TaskID == row.TaskID && approved.ExecutionID == execution.ID &&
 			approved.EmployeeID == row.EmployeeID && approved.BrandID == scope.brand {
 			return nil, nil
 		}
@@ -251,29 +251,29 @@ func (a *App) readReviewManagementFacts(db *gorm.DB, p Principal, q url.Values, 
 	if module := q.Get("module_id"); module != "" && module != "P4" {
 		return nil, coverage, nil
 	}
-	if app := q.Get("application_id"); app != "" && app != anfHcoToolkitApp {
+	if app := q.Get("application_id"); app != "" && app != reviewProfiles["primary"].ApplicationID {
 		return nil, coverage, nil
 	}
 	brands := q["brand_id"]
 	if len(brands) == 0 {
-		brands = []string{anfToolkitBrand, hcoToolkitBrand}
+		brands = []string{reviewProfiles["primary"].BrandID, reviewProfiles["partner"].BrandID}
 	}
 	facts := []reviewManagementFact{}
 	seen := map[string]bool{}
 	unattributedCompletion := false
 	for _, brand := range brands {
-		if brand != anfToolkitBrand && brand != hcoToolkitBrand {
+		if brand != reviewProfiles["primary"].BrandID && brand != reviewProfiles["partner"].BrandID {
 			continue
 		}
-		key := taskWorkspaceScopeKey{"P4", anfHcoToolkitApp, brand}
+		key := taskWorkspaceScopeKey{"P4", reviewProfiles["primary"].ApplicationID, brand}
 		if _, ok := a.taskWorkspaceGrants[key]; !ok || a.Config.SharedWorkload == nil {
 			continue
 		}
-		scope, err := a.afReviewCollectionScope(db, p, afReviewCollectionQuery{brand: brand, application: anfHcoToolkitApp}, true)
+		scope, err := a.pairedReviewCollectionScope(db, p, pairedReviewCollectionQuery{brand: brand, application: reviewProfiles["primary"].ApplicationID}, true)
 		if err != nil {
 			return nil, coverage, err
 		}
-		coverage.CoveredScopes = append(coverage.CoveredScopes, reviewManagementScope{brand, "P4", anfHcoToolkitApp})
+		coverage.CoveredScopes = append(coverage.CoveredScopes, reviewManagementScope{brand, "P4", reviewProfiles["primary"].ApplicationID})
 		bindings := db.Model(&serviceTaskBinding{}).Select("task_id").Where("service_id = ? AND brand_id = ? AND module_id = ? AND application_id = ? AND revoked = ?", scope.service, brand, "P4", scope.app, false)
 		after := int64(0)
 		for {
@@ -305,7 +305,7 @@ func (a *App) readReviewManagementFacts(db *gorm.DB, p Principal, q url.Values, 
 		coverage.State = "PARTIAL"
 		// An explicit app identifies this provider's entire business domain. An
 		// omitted app still means all apps, including unconnected domains.
-		if q.Get("application_id") == anfHcoToolkitApp && len(coverage.CoveredScopes) == len(brands) && !unattributedCompletion {
+		if q.Get("application_id") == reviewProfiles["primary"].ApplicationID && len(coverage.CoveredScopes) == len(brands) && !unattributedCompletion {
 			coverage.State, coverage.MissingScope = "FULL", false
 		}
 	}

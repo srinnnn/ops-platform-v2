@@ -63,7 +63,7 @@ func TestDispatchRecoveryPostgres(t *testing.T) {
 	if os.Getenv("OPS_DISPATCH_PG_PORT") == "" {
 		t.Skip("requires isolated local PostgreSQL")
 	}
-	f := newRecoveryFixture(t, anfToolkitBrand)
+	f := newRecoveryFixture(t, "11111111111111111111111111111111")
 	dispatchPGFixture(t, f.a, "recovery")
 	db := f.a.DB
 	second := portableTestProof(t)

@@ -621,7 +621,7 @@ func (a *App) armClaimScoped(tx *gorm.DB, r *http.Request, p Principal, scope *i
 				continue
 			}
 			if a.Config.SharedWorkload != nil && a.Config.SharedWorkload.VerifierRef != "" && ex.SourceApplication == "ops-p4-review" &&
-				(app == "p4-biore-review" || additionalReviewApplication(app)) && !reviewResourceEligible(res, ex.BrandID, app) {
+				(app == reviewProfiles["legacy"].ApplicationID || additionalReviewApplication(app)) && !reviewResourceEligible(res, ex.BrandID, app) {
 				continue
 			}
 			if !matching {
@@ -971,9 +971,9 @@ func (a *App) armReport(tx *gorm.DB, r *http.Request, p Principal) (any, error) 
 			return nil, fail("INVALID_STATE_TRANSITION", 409)
 		}
 		status := mapString(b, "status")
-		noExport := status == "FAILED" && mapString(b, "error_code") == "BAPE_NO_EXPORT" && ex.State == "RUNNING" && b["result_ref"] == nil
-		rejected := bapeScope(ex.BrandID, mapString(ex.Envelope, "application_id")) && mapString(b, "error_code") == bapeExportRejected
-		if rejected && (!p.Scopes[chromeBapeScope] || p.ReviewExecutionID != ex.ID || ex.State != "RUNNING" || status != "FAILED" || b["result_ref"] != nil) {
+		noExport := status == "FAILED" && mapString(b, "error_code") == "EXPORT_UNAVAILABLE" && ex.State == "RUNNING" && b["result_ref"] == nil
+		rejected := exportScope(ex.BrandID, mapString(ex.Envelope, "application_id")) && mapString(b, "error_code") == exportRejectedCode
+		if rejected && (!p.Scopes[chromeExportScope] || p.ReviewExecutionID != ex.ID || ex.State != "RUNNING" || status != "FAILED" || b["result_ref"] != nil) {
 			return nil, fail("REVIEW_CLOSURE_RESULT_MISMATCH", 409)
 		}
 		if p.ReviewExecutionID != "" && (status == "EXECUTION_COMPLETED" || noExport || rejected) {
@@ -985,7 +985,7 @@ func (a *App) armReport(tx *gorm.DB, r *http.Request, p Principal) (any, error) 
 			if e != nil {
 				return nil, e
 			}
-			if !closureReceived && (noExport || p.Scopes[chromeBapeScope] || p.Scopes[chromeCouponScope]) {
+			if !closureReceived && (noExport || p.Scopes[chromeExportScope] || p.Scopes[chromeCouponScope]) {
 				return nil, fail("REVIEW_CLOSURE_PROOF_REQUIRED", 409)
 			}
 		}
@@ -1221,7 +1221,7 @@ func (a *App) submitExecutionBody(tx *gorm.DB, p Principal, myReview bool, reque
 	body := dispatchEnvelope(request)
 	raw, withSetup := request["browser_setup"]
 	if withSetup && (!myReview || p.Kind != "employee" || mapString(body, "task_type") != browserReviewType ||
-		!anfActivityScope(mapString(body, "brand_id"), mapString(body, "application_id"))) {
+		!primaryActivityScope(mapString(body, "brand_id"), mapString(body, "application_id"))) {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	if basePlatformDelivery && myReview {

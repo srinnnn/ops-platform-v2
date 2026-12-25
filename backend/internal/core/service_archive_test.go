@@ -57,7 +57,7 @@ func archiveTestRequest(t *testing.T, a *App, method, path, token string, body i
 func TestServiceArchiveCredentialAndCrossReplicaReadback(t *testing.T) {
 	seed := testApp(t)
 	brand := mgSeed(t, seed)
-	const appID = "p4-biore-review"
+	const appID = "p4-legacy-review"
 	mgWrite(t, seed, "POST", "/applications", map[string]any{
 		"application_id": appID, "module_id": "P4", "name": "review",
 		"actions": []string{"file.upload", "file.download", "execute"},
@@ -267,7 +267,7 @@ func reopenTaskFiles(t *testing.T, f p4RegisteredFixture, change string) p4Regis
 		cfg.PortableReviewSessions = false
 		cfg.PortableReviewClosureScopes = nil
 		cfg.SharedWorkload.ReviewRegistrations = nil
-		if f.app == ritualsPriceAuditApp {
+		if f.app == "document-price-audit" {
 			cfg.SharedWorkload.ReviewPilots = nil
 		}
 	case "expired", "revoked", "wrong-owner", "wrong-service":
@@ -322,7 +322,7 @@ func TestFilesTrustedTaskDownload(t *testing.T) {
 	}
 	for _, change := range []string{"shop", "missing", "disabled", "expired", "revoked", "wrong-owner", "wrong-service", "view-only"} {
 		t.Run(change, func(t *testing.T) {
-			f := newP4RegisteredFixtureAt(t, "rapido", "prior-shop")
+			f := newP4RegisteredFixtureAt(t, "coupon", "prior-shop")
 			task := newID()
 			f.send(t, "POST", f.workspacePath(), "", f.workspace, f.source(task), 201)
 			f.prepareOriginal(t, task)
@@ -457,7 +457,7 @@ func TestFilesTrustedTaskDownload(t *testing.T) {
 }
 
 func TestFilesTrustedTaskParts(t *testing.T) {
-	for _, tool := range []string{"bape", "rituals"} {
+	for _, tool := range []string{"export", "document"} {
 		t.Run(tool+"/private-scope", func(t *testing.T) {
 			f := newP4RegisteredFixtureAt(t, tool, "prior-shop")
 			task := newID()
@@ -585,7 +585,7 @@ func TestFilesTrustedTaskParts(t *testing.T) {
 				}
 				f = reopenTaskFiles(t, f, change)
 				want := 404
-				if tool == "bape" && (change == "missing" || basePlatformDelivery && change == "disabled") {
+				if tool == "export" && (change == "missing" || basePlatformDelivery && change == "disabled") {
 					want = 403
 				}
 				if string(taskFileRequest(t, f, "GET", path, nil, headers, want)) == task {
@@ -599,9 +599,9 @@ func TestFilesTrustedTaskParts(t *testing.T) {
 func archivePrivateTaskPart(t *testing.T, f p4RegisteredFixture, task string) (string, map[string]string) {
 	t.Helper()
 	scope := SharedTaskScope{ModuleID: "P4", BrandID: f.brand, ApplicationID: f.app, TaskID: task}
-	policy, path, name := bapeParts, "/bape-evidence/", "evidence-000001.json.part"
-	if f.app == ritualsPriceAuditApp {
-		policy, path, name = ritualsPDFParts, "/rituals-pdf/", "source-"+textHash(task)+"-001.pdf.part"
+	policy, path, name := exportParts, "/export-evidence/", "evidence-000001.json.part"
+	if f.app == "document-price-audit" {
+		policy, path, name = documentPDFParts, "/document-pdf/", "source-"+textHash(task)+"-001.pdf.part"
 	}
 	operation := policy.prefix + textHash(task)
 	if !f.a.Config.PortableReviewSessions {

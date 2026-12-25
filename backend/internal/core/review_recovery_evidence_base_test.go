@@ -17,13 +17,13 @@ func TestDispatchWitness(t *testing.T) {
 			name = "PostgreSQL"
 		}
 		t.Run(name, func(t *testing.T) {
-			f := newRecoveryFixture(t, anfToolkitBrand)
+			f := newRecoveryFixture(t, "11111111111111111111111111111111")
 			if pg {
 				dispatchPGFixture(t, f.a, "recovery")
 			}
 			// Public deterministic test fixtures, never installed into a runtime.
 			sk := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{1}, 32))
-			ck := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{2}, 32))
+			cleanupKey := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{2}, 32))
 			sign := func(x ReviewRecoveryEvidence, k ed25519.PrivateKey) SignedReviewEvidence {
 				b, err := json.Marshal(x)
 				recoveryOK(t, err)
@@ -31,7 +31,7 @@ func TestDispatchWitness(t *testing.T) {
 			}
 			e := f.ex
 			recoveryOK(t, f.a.DB.Model(&Execution{}).Where("id = ?", e.ID).Update("created_at", now().Add(-48*time.Hour)).Error)
-			base := ReviewRecoveryEvidence{Version: "P4_FAULT_V1", Cluster: sitWorkspaceCluster, Brand: e.BrandID, Application: anfHcoToolkitApp, Account: e.AccountRef, Employee: e.EmployeeID, Task: "broken", Execution: e.ID, Resource: e.ResourceID, Generation: 1, Fence: e.Fence, Lease: e.LeaseID, ObservedAt: now().UTC()}
+			base := ReviewRecoveryEvidence{Version: "P4_FAULT_V1", Cluster: sitWorkspaceCluster, Brand: e.BrandID, Application: "p4-paired-review", Account: e.AccountRef, Employee: e.EmployeeID, Task: "broken", Execution: e.ID, Resource: e.ResourceID, Generation: 1, Fence: e.Fence, Lease: e.LeaseID, ObservedAt: now().UTC()}
 			f.a.ClosureVerifier = f.proof
 			f.a.ReviewRecoveryVerifier = nil
 			f.send(t, "POST", f.path, f.admin, "", f.body, 503)
@@ -57,7 +57,7 @@ func TestDispatchWitness(t *testing.T) {
 				case "cross-task":
 					s.Task = "other"
 				case "cross-brand":
-					c.Brand = hcoToolkitBrand
+					c.Brand = "22222222222222222222222222222222"
 				case "old-lease":
 					c.Lease = newID()
 				case "different-device":
@@ -82,11 +82,11 @@ func TestDispatchWitness(t *testing.T) {
 				if variant == "unlinked" {
 					c.StopDigest = newID()
 				}
-				cleanup := sign(c, ck)
+				cleanup := sign(c, cleanupKey)
 				if variant == "same-signer" {
 					cleanup = sign(c, sk)
 				}
-				w := NewReviewRecoveryWitness(sk.Public().(ed25519.PublicKey), ck.Public().(ed25519.PublicKey), []SignedReviewEvidence{stop, cleanup}, true)
+				w := NewReviewRecoveryWitness(sk.Public().(ed25519.PublicKey), cleanupKey.Public().(ed25519.PublicKey), []SignedReviewEvidence{stop, cleanup}, true)
 				f.a.ReviewRecoveryVerifier = w
 				b := copyMap(f.body)
 				b["idempotency_key"], b["stop_evidence_ref"], b["cleanup_evidence_ref"] = newID(), reviewEvidenceRef(stop), reviewEvidenceRef(cleanup)

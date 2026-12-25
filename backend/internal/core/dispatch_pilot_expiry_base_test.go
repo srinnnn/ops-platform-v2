@@ -47,7 +47,7 @@ func claimPilotForExpiry(t *testing.T, f p4RegisteredFixture) Execution {
 }
 
 func TestDispatchPilotLeaseExpiry(t *testing.T) {
-	for _, tool := range []string{"bape", "rapido", "columbia"} {
+	for _, tool := range []string{"export", "coupon", "workbook"} {
 		for _, scenario := range []string{"expired", "authorization removed", "cross-brand application"} {
 			t.Run(tool+"/"+scenario, func(t *testing.T) {
 				f := newP4RegisteredFixture(t, tool)
@@ -62,9 +62,9 @@ func TestDispatchPilotLeaseExpiry(t *testing.T) {
 				case "authorization removed":
 					f.a.Config.SharedWorkload.ReviewPilots = nil
 				case "cross-brand application":
-					other := bapeToolkitApp
+					other := "p4-export-price-verification"
 					if other == f.app {
-						other = rapidoSITApplication
+						other = "p4-coupon-review"
 					}
 					ex.Envelope["application_id"] = other
 				}

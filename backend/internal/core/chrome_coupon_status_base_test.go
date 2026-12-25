@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func (c chromeBapeClient) saveCouponResult(t *testing.T, in reviewStart, proof map[string]any, service string) {
+func (c chromeExportClient) saveCouponResult(t *testing.T, in reviewStart, proof map[string]any, service string) {
 	t.Helper()
 	var row serviceTaskWorkspace
 	if err := c.a.DB.Take(&row, "task_id = ?", in.TaskID).Error; err != nil {
@@ -20,7 +20,7 @@ func (c chromeBapeClient) saveCouponResult(t *testing.T, in reviewStart, proof m
 		t.Fatal("invalid coupon workspace")
 	}
 	initial := archiveTestRequest(t, c.a, "PUT", "/service-file-uploads/initial-"+in.TaskID, service, strings.NewReader("initial"), map[string]string{
-		"Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=rapido-review.json",
+		"Content-Type": "application/octet-stream", "Content-Disposition": "attachment; filename=coupon-review.json",
 		"X-File-Role": "result", "X-File-SHA256": textHash("initial"), "X-File-Size": "7",
 	}, 201)
 	payload["archive"].(map[string]any)["output"] = map[string]any{"state": "VERIFIED", "files": []any{initial}}
@@ -42,7 +42,7 @@ func (c chromeBapeClient) saveCouponResult(t *testing.T, in reviewStart, proof m
 	c.send(t, "PUT", c.workspacePath()+"/"+in.TaskID, "", c.workspace, replaceWorkspaceRequest{ExpectedRevision: row.Revision, Payload: mustJSON(payload), Summary: mustJSON(summary)}, 200)
 }
 
-func (c chromeBapeClient) claimCoupon(t *testing.T) (reviewStart, map[string]any, string, string, map[string]any) {
+func (c chromeExportClient) claimCoupon(t *testing.T) (reviewStart, map[string]any, string, string, map[string]any) {
 	t.Helper()
 	proof := portableTestProof(t)
 	poll := map[string]any{chromeCouponScope: true, "code_challenge": reviewProofDigest(proof)}
@@ -50,7 +50,7 @@ func (c chromeBapeClient) claimCoupon(t *testing.T) (reviewStart, map[string]any
 	in := couponStart(t, c, "coupon", true)
 	c.send(t, "POST", startPath, c.login, "", in, 200)
 	c.send(t, "POST", c.path, "", c.token, poll, 200)
-	status := map[string]any{"chrome_rapido_coupon_status": true, "code_challenge": reviewProofDigest(proof), "task_id": in.TaskID, "execution_id": in.ExecutionID}
+	status := map[string]any{"chrome_coupon_status": true, "code_challenge": reviewProofDigest(proof), "task_id": in.TaskID, "execution_id": in.ExecutionID}
 	c.send(t, "POST", c.path, "", c.token, status, 409)
 	grant := c.send(t, "POST", "/automation/review-session-grants/redeem", "", "", map[string]any{"code_verifier": proof}, 200)
 	token, rid := mapString(grant, "device_bearer"), mapString(grant, "resource_id")
@@ -61,7 +61,7 @@ func (c chromeBapeClient) claimCoupon(t *testing.T) (reviewStart, map[string]any
 }
 
 func TestChromeCouponTerminalAfterLostReply(t *testing.T) {
-	c := newChromeClient(t, newP4RegisteredFixture(t, "rapido"), true)
+	c := newChromeClient(t, newP4RegisteredFixture(t, "coupon"), true)
 	in, status, token, rid, assignment := c.claimCoupon(t)
 	read := func(want int) { c.send(t, "POST", c.path, "", c.token, status, want) }
 	c.finishWithServiceReceipt(t, in.TaskID, in.ExecutionID, rid, token, assignment, func(receipt map[string]any, service string) {
@@ -69,11 +69,11 @@ func TestChromeCouponTerminalAfterLostReply(t *testing.T) {
 		read(409)
 		c.checkAccount(t, in.ExecutionID)
 	})
-	c.assertChromeTerminal(t, in, status, "chrome_rapido_coupon_status", chromeCouponScope, "EXECUTION_COMPLETED", nil)
+	c.assertChromeTerminal(t, in, status, "chrome_coupon_status", chromeCouponScope, "EXECUTION_COMPLETED", nil)
 	mixed := copyMap(status)
-	mixed["chrome_bape_status"] = true
+	mixed["chrome_export_status"] = true
 	c.send(t, "POST", c.path, "", c.token, mixed, 422)
-	delete(mixed, "chrome_rapido_coupon_status")
+	delete(mixed, "chrome_coupon_status")
 	c.send(t, "POST", c.path, "", c.token, mixed, 403)
 	c.checkChromeStatusConflicts(t, in, status)
 	mrUpdate(t, c.a, &Grant{}, "brand_id = ?", c.brand, map[string]any{"status": "REVOKED"})

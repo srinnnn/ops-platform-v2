@@ -20,7 +20,7 @@ func (f releasedReviewFixture) prepareSchedule(t *testing.T, task string, due ti
 	binding := f.scope(task)
 	delete(binding, "task_id")
 	f.send(t, "PUT", "/service-task-bindings/"+task, f.login, "", binding, 200)
-	absent := f.send(t, "GET", "/automation/my-review-executions/"+task+"?brand_id="+f.brand+"&application_id="+anfHcoToolkitApp, f.login, "", nil, 404)
+	absent := f.send(t, "GET", "/automation/my-review-executions/"+task+"?brand_id="+f.brand+"&application_id="+"p4-paired-review", f.login, "", nil, 404)
 	if absent["error"].(map[string]any)["code"] != "RESOURCE_NOT_FOUND" {
 		t.Fatal("not exact active-binding absence", absent)
 	}
@@ -28,7 +28,7 @@ func (f releasedReviewFixture) prepareSchedule(t *testing.T, task string, due ti
 	env["expires_at"] = due.Add(2 * time.Hour).Format(time.RFC3339Nano)
 	input := map[string]any{"due_at": due, "envelope": env}
 	receipt := f.send(t, "POST", "/automation/my-review-schedules", f.login, "", input, 201)
-	confirmed := f.send(t, "GET", "/automation/my-review-executions/"+task+"?brand_id="+f.brand+"&application_id="+anfHcoToolkitApp, f.login, "", nil, 200)
+	confirmed := f.send(t, "GET", "/automation/my-review-executions/"+task+"?brand_id="+f.brand+"&application_id="+"p4-paired-review", f.login, "", nil, 200)
 	if confirmed["execution_id"] != receipt["execution_id"] || confirmed["dispatch_state"] != "SCHEDULED" {
 		t.Fatal("execution readback disagrees", confirmed, receipt)
 	}
@@ -37,7 +37,7 @@ func (f releasedReviewFixture) prepareSchedule(t *testing.T, task string, due ti
 	}
 	// Mirror only the ordinary P4 public summary; Core GET must not rewrite it.
 	var row serviceTaskWorkspace
-	scope := workspaceScope{service: f.a.Config.SharedWorkload.ServiceID, module: "P4", brand: f.brand, app: anfHcoToolkitApp}
+	scope := workspaceScope{service: f.a.Config.SharedWorkload.ServiceID, module: "P4", brand: f.brand, app: "p4-paired-review"}
 	if err := f.a.DB.Take(&row, "task_key = ?", scope.key("task", task)).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func (f releasedReviewFixture) prepareSchedule(t *testing.T, task string, due ti
 }
 
 func TestReleasedReviewScheduleRealDueThenFreshGrantAndClaim(t *testing.T) {
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		t.Run(brand, func(t *testing.T) {
 			f := newReleasedReviewFixture(t, brand)
 			due := now().Add(2 * time.Second)
@@ -66,7 +66,7 @@ func TestReleasedReviewScheduleRealDueThenFreshGrantAndClaim(t *testing.T) {
 				t.Fatal("approved scheduler unavailable")
 			}
 			proof := portableTestProof(t)
-			approval := map[string]any{"brand_id": brand, "application_id": anfHcoToolkitApp, "task_id": "scheduled", "code_challenge": reviewProofDigest(proof)}
+			approval := map[string]any{"brand_id": brand, "application_id": "p4-paired-review", "task_id": "scheduled", "code_challenge": reviewProofDigest(proof)}
 			f.send(t, "POST", "/automation/my-review-session-grants", f.login, "", approval, 409)
 			var grants int64
 			if err := f.a.DB.Model(&reviewSessionGrant{}).Count(&grants).Error; err != nil || grants != 0 {
@@ -122,7 +122,7 @@ func TestReleasedReviewScheduleRealDueThenFreshGrantAndClaim(t *testing.T) {
 }
 
 func TestReleasedReviewScheduleReadProjectionFiltersDerivedStateWithoutWrites(t *testing.T) {
-	f := newReleasedReviewFixture(t, anfToolkitBrand)
+	f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 	due := now().Add(time.Minute)
 	receipt := f.prepareSchedule(t, "scheduled", due)
 	before := f.send(t, "GET", reviewCollectionPath(false, f.brand, "scheduled"), f.login, "", nil, 200)
@@ -170,7 +170,7 @@ func TestReleasedReviewScheduleReadProjectionFiltersDerivedStateWithoutWrites(t 
 }
 
 func TestReleasedReviewSchedulePaginationUsesDerivedState(t *testing.T) {
-	f := newReleasedReviewFixture(t, anfToolkitBrand)
+	f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 	due := now().Add(time.Minute)
 	for _, task := range []string{"queued-first", "not-due", "queued-last"} {
 		receipt := f.prepareSchedule(t, task, due)
@@ -201,7 +201,7 @@ func TestReleasedReviewSchedulePaginationUsesDerivedState(t *testing.T) {
 }
 
 func TestReleasedReviewScheduleSkipsOldQueueWithoutStarvingNewWork(t *testing.T) {
-	f := newReleasedReviewFixture(t, anfToolkitBrand)
+	f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 	receipt := f.prepareSchedule(t, "new-task", now().Add(time.Minute))
 	if err := f.a.DB.Model(&reviewSchedule{}).Where("id = ?", receipt["schedule_id"]).Update("due_at", now().Add(-time.Second)).Error; err != nil {
 		t.Fatal(err)
@@ -212,7 +212,7 @@ func TestReleasedReviewScheduleSkipsOldQueueWithoutStarvingNewWork(t *testing.T)
 		if err := f.a.DB.Create(&ex).Error; err != nil {
 			t.Fatal(err)
 		}
-		row := reviewSchedule{ID: newID(), TaskID: id, EmployeeID: "user", BrandID: f.brand, ApplicationID: anfHcoToolkitApp, BindingRevision: 1, DueAt: now().Add(-time.Hour), Status: "SCHEDULED", ExecutionID: id, RequestHash: textHash(id)}
+		row := reviewSchedule{ID: newID(), TaskID: id, EmployeeID: "user", BrandID: f.brand, ApplicationID: "p4-paired-review", BindingRevision: 1, DueAt: now().Add(-time.Hour), Status: "SCHEDULED", ExecutionID: id, RequestHash: textHash(id)}
 		if err := f.a.DB.Create(&row).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -233,7 +233,7 @@ func TestReleasedReviewScheduleSkipsOldQueueWithoutStarvingNewWork(t *testing.T)
 func TestReleasedReviewScheduleReauthorizationExpiryCancellationAndDefaultIsolation(t *testing.T) {
 	for _, change := range []string{"revoked", "expired", "cancelled", "legacy", "default-off"} {
 		t.Run(change, func(t *testing.T) {
-			f := newReleasedReviewFixture(t, anfToolkitBrand)
+			f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 			receipt := f.prepareSchedule(t, "scheduled", now().Add(time.Minute))
 			if err := f.a.DB.Model(&reviewSchedule{}).Where("id = ?", receipt["schedule_id"]).Update("due_at", now().Add(-time.Second)).Error; err != nil {
 				t.Fatal(err)
@@ -289,7 +289,7 @@ func TestReleasedReviewScheduleReauthorizationExpiryCancellationAndDefaultIsolat
 }
 
 func TestReleasedReviewScheduleUnknownCommitIsReadableWithoutRememberOrCacheWrites(t *testing.T) {
-	f := newReleasedReviewFixture(t, anfToolkitBrand)
+	f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 	due := now().Add(time.Minute)
 	receipt := f.prepareSchedule(t, "unknown-commit", due)
 	var row serviceTaskWorkspace
@@ -323,7 +323,7 @@ func TestReleasedReviewScheduleUnknownCommitIsReadableWithoutRememberOrCacheWrit
 func TestReleasedReviewScheduleIntentAndImmediateAdmissionAreMutuallyExclusive(t *testing.T) {
 	for _, winner := range []string{"scheduled", "immediate"} {
 		t.Run(winner, func(t *testing.T) {
-			f := newReleasedReviewFixture(t, anfToolkitBrand)
+			f := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 			task := "mutual-mode"
 			if winner == "immediate" {
 				f.queue(t, task)

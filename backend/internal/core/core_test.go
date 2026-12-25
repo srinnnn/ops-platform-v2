@@ -100,8 +100,12 @@ func TestIdempotencyFailureRollbackAndConcurrentReplay(t *testing.T) {
 }
 func TestEnvelopeFrozenBytesAndStrictEndAssertions(t *testing.T) {
 	h := sha256.Sum256(envelopeBytes)
-	if hex.EncodeToString(h[:]) != "e4bee2a5dde9696b60c252c713927ba462f46feec751744fde1269838504ed5c" {
+	if hex.EncodeToString(h[:]) != "f8cf70d6ecf93c8ee5e4183afbe9775c5251e2a1c80e58f2ec3b4d0e353c7374" {
 		t.Fatal("frozen Envelope modified")
+	}
+	published, err := os.ReadFile("../../docs/execution-envelope.schema.json")
+	if err != nil || sha256.Sum256(published) != h {
+		t.Fatal("embedded and published execution envelopes differ", err)
 	}
 	b := armBody("brand", "test")
 	b["brand_id"] = "brand\n"

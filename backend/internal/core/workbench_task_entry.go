@@ -49,8 +49,8 @@ func (a *App) readWorkbenchTaskEntry(tx *gorm.DB, r *http.Request, p Principal) 
 			}
 		}
 		result.Entry, result.Reason = "P4_COLLECTOR_REVIEW", "AVAILABLE"
-		if application == ritualsPriceAuditApp {
-			result.Entry = "RITUALS_REVIEW"
+		if application == reviewProfiles["document"].ApplicationID {
+			result.Entry = "DOCUMENT_REVIEW"
 		}
 		return result, nil
 	}
@@ -73,10 +73,10 @@ func (a *App) readWorkbenchTaskEntry(tx *gorm.DB, r *http.Request, p Principal) 
 			result.Reason = "NO_EXECUTE_PERMISSION"
 			return result, nil
 		}
-		result.Entry, result.Reason = "ANF_HCO_REVIEW", "AVAILABLE"
+		result.Entry, result.Reason = "PAIRED_REVIEW", "AVAILABLE"
 		return result, nil
 	}
-	if brand != bioreToolkitBrand || application != bioreToolkitApp || app.ModuleID != "P4" {
+	if brand != reviewProfiles["legacy"].BrandID || application != reviewProfiles["legacy"].ApplicationID || app.ModuleID != "P4" {
 		return result, nil
 	}
 	if err := authorizeWorkbenchUse(tx, p, brand, app.ModuleID, application); err != nil {
@@ -86,7 +86,7 @@ func (a *App) readWorkbenchTaskEntry(tx *gorm.DB, r *http.Request, p Principal) 
 		result.Reason = "NO_EXECUTE_PERMISSION"
 		return result, nil
 	}
-	// A legacy Bioré workspace verifier proves enrollment, not approval to reopen
+	// A legacy dedicated workspace verifier proves enrollment, not approval to reopen
 	// the business module. Keep the entry closed even when that verifier exists.
 	return result, nil
 }
@@ -96,7 +96,7 @@ func authorizeWorkbenchUse(tx *gorm.DB, p Principal, brand, module, application 
 	if err := authorizeAccess(tx, p, brand, module, application, "execute", false); err != nil {
 		return err
 	}
-	if brand == bioreToolkitBrand && module == "P4" && application == bioreToolkitApp {
+	if brand == reviewProfiles["legacy"].BrandID && module == "P4" && application == reviewProfiles["legacy"].ApplicationID {
 		return authorizeAccess(tx, p, brand, module, application, "file.upload", false)
 	}
 	return nil

@@ -11,6 +11,9 @@ import (
 func bundledBEETestConfig(t *testing.T) Config {
 	t.Helper()
 	b, err := os.ReadFile("../../config/bee-sit.json")
+	if os.IsNotExist(err) {
+		t.Skip("controlled company deployment profile is not in the public checkout")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,10 +25,46 @@ func bundledBEETestConfig(t *testing.T) Config {
 	return c
 }
 
+// Exercise generic runtime checks with the public examples when the
+// deployment file is absent. Tests of an installed profile still require it.
+func beeRuntimeTestConfig(t *testing.T) Config {
+	t.Helper()
+	if _, err := os.Stat("../../config/bee-sit.json"); !os.IsNotExist(err) {
+		return bundledBEETestConfig(t)
+	}
+	t.Log("using local fixtures for configuration validation only")
+	var c Config
+	for _, name := range []string{"bee-sit.fragment.example.json", "logging.fragment.example.json"} {
+		raw, err := os.ReadFile(filepath.Join("../../config", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.BEEPublicOriginEnv = beePublicOriginVariable
+	c.DatabaseDriver, c.DatabaseDSN = "postgres", "postgres://fixture@127.0.0.1/fixture?sslmode=require"
+	c.Issuer, c.ClientID = "https://issuer.example.invalid", "fixture"
+	c.StorageRoot, c.SharedNASRoot = "/fixture/storage", "/fixture/storage"
+	c.OperationReceipts, c.OperationReceiptUploads = true, true
+	c.SharedWorkload = &SharedWorkloadConfig{ServiceID: "fixture", SigningKeyRef: "shared-test", VerifierRef: "verifier-test"}
+	c.SecretProvider.Bindings["shared-test"] = "OPS_CORE_SHARED_TASK_KEY_V1"
+	c.SecretProvider.Bindings["verifier-test"] = "OPS_CORE_BUSINESS_WORKLOAD_SECRET_SHA256"
+	c.HA.ClusterID, c.HA.ConfigVersion, c.HA.SharedStorageID = "fixture", "fixture-v1", "fixture-storage"
+	c.HA.SourceVersion = RuntimeSourceVersion
+	fp, err := DatabaseFingerprint(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.HA.ExpectedDatabaseFingerprint = fp
+	return c
+}
+
 // Generic origin derivation is independent of the optional SIT-only acceptance
 // module, whose fixed-origin restriction is checked with the full profile below.
 func bundledBEEOriginTestConfig(t *testing.T) Config {
-	c := bundledBEETestConfig(t)
+	c := beeRuntimeTestConfig(t)
 	return isolatedBEEOriginTestConfig(c)
 }
 
@@ -73,7 +112,7 @@ func TestBEEBundledEmployeeDeviceProfilesKeepFullSITAndGenericOriginsSeparate(t 
 			name = "enabled"
 		}
 		t.Run(name, func(t *testing.T) {
-			full := bundledBEETestConfig(t)
+			full := beeRuntimeTestConfig(t)
 			full.EmployeeDeviceBindings = enabled
 			t.Setenv(beePublicOriginVariable, employeeDeviceOrigin)
 			got, err := loadBundledBEETestConfig(t, full)

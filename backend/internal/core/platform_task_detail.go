@@ -55,7 +55,7 @@ func (a *App) platformTaskDetail(db *gorm.DB, r *http.Request, p Principal) (any
 	if err := verify(); err != nil {
 		return nil, err
 	}
-	if err := projectBapePickupExpiry(db, &ex); err != nil {
+	if err := projectExportPickupExpiry(db, &ex); err != nil {
 		return nil, err
 	}
 	if ex.State == "EXPIRED" {

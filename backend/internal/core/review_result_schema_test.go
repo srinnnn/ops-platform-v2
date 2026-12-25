@@ -118,7 +118,7 @@ func TestReviewResultUnknownAndInvalidCannotProjectPass(t *testing.T) {
 
 func TestReviewResultAllFourReadsRetainScopeAndArchiveIndependence(t *testing.T) {
 	a := reviewCollectionFixture(t)
-	for _, brand := range []string{anfToolkitBrand, hcoToolkitBrand} {
+	for _, brand := range []string{"11111111111111111111111111111111", "22222222222222222222222222222222"} {
 		row := reviewCollectionRow(t, a, brand, "result-"+brand, "user")
 		summary := collectionSchemaValue(t, string(row.Summary))
 		summary["review_result"] = resultFixture(t)

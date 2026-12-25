@@ -446,6 +446,9 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 	var workspaceMode string
 	var successor core.Config
 	if bee != nil {
+		if err := bee.validateWorkspaceRequest(false); err != nil {
+			return err
+		}
 		workspaceMode = bee.workspaceMode
 	}
 	if workspaceMode != "" {
@@ -454,12 +457,10 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 			c, successor, err = core.SITPilotWorkspaceProfiles(base)
 		case workspacePortableBridge, workspacePortableActive:
 			c, successor, err = core.SITPortableReviewProfiles(base)
-		case core.FiveScopeBridge, core.FiveScopeActive, core.FiveScopeRestore, core.FiveReleaseBridge, core.FiveReleaseActive, core.FiveReleaseRestore, core.FiveReleaseCompatibleRestore, core.FiveReleasePreviousRestore, core.ANFReviewBridge, core.ANFReviewActive:
-			c, successor, err = core.SITFiveWorkspaceProfiles(base)
-		case core.HCOClosureBridge, core.HCOClosureActive, core.HCOClosureRestore, core.HCOClosureCompatibleRestore:
-			c, successor, err = core.SITHCOClosureProfiles(base)
-		default:
+		case workspaceBridge, workspaceActive:
 			successor, err = core.SITWorkspaceProfile(base)
+		default:
+			return startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID")
 		}
 		if err != nil {
 			return startupFailure("WORKSPACE_ROLLOUT_CONFIG_INVALID")
@@ -467,7 +468,7 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 		if err := bee.rejectRetiredToolkitActivation(successor); err != nil {
 			return err
 		}
-		if workspaceMode == workspaceActive || workspaceMode == workspacePilotActive || workspaceMode == workspacePortableActive || workspaceMode == core.FiveScopeActive || workspaceMode == core.HCOClosureActive || core.IsFiveReleaseMode(workspaceMode) {
+		if workspaceMode == workspaceActive || workspaceMode == workspacePilotActive || workspaceMode == workspacePortableActive {
 			c = successor
 		}
 	}
@@ -506,8 +507,7 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 		return startupFailure("SECRET_PROVIDER_UNAVAILABLE")
 	}
 	var successorVault core.SecretStore
-	fiveScopes := workspaceMode == core.FiveScopeBridge || workspaceMode == core.FiveScopeActive || workspaceMode == core.FiveScopeRestore
-	if workspaceMode == workspaceBridge || workspaceMode == workspacePilotBridge || workspaceMode == workspacePortableBridge || fiveScopes {
+	if workspaceMode == workspaceBridge || workspaceMode == workspacePilotBridge || workspaceMode == workspacePortableBridge {
 		successorVault, err = core.NewSecretStore(successor)
 		if err != nil {
 			return startupFailure("WORKSPACE_ROLLOUT_SECRET_PROVIDER_UNAVAILABLE")
@@ -553,35 +553,6 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 		a, err = core.NewSITPilotWorkspaceBridge(base, successor, db.WithContext(ctx), vault, successorVault, nil)
 	case workspacePortableBridge:
 		a, err = core.NewSITPortableReviewBridge(base, successor, db.WithContext(ctx), vault, successorVault, nil)
-	case core.FiveScopeBridge, core.FiveScopeActive, core.FiveScopeRestore:
-		if workspaceMode != core.FiveScopeBridge {
-			if err := bee.switchFiveScopes(ctx, base, successor, db, successorVault); err != nil {
-				return err
-			}
-		}
-		if workspaceMode == core.FiveScopeActive && bee.workspaceActivation == "" {
-			a, workspaceMode, err = core.NewSITFiveActiveOrReleaseBridge(base, successor, db.WithContext(ctx), successorVault, nil)
-		} else if workspaceMode == core.FiveScopeActive {
-			a, err = core.NewSITFiveReleaseApp(base, successor, db.WithContext(ctx), successorVault, core.FiveReleaseActive, nil)
-		} else {
-			a, err = core.NewSITFiveWorkspaceApp(base, successor, db.WithContext(ctx), successorVault, workspaceMode, nil)
-		}
-	case core.FiveReleaseBridge, core.FiveReleaseActive, core.FiveReleaseRestore, core.FiveReleaseCompatibleRestore, core.FiveReleasePreviousRestore, core.ANFReviewBridge, core.ANFReviewActive:
-		if workspaceMode == core.FiveReleaseActive && bee.workspaceActivation == "" {
-			a, workspaceMode, err = core.NewSITFiveReleaseActiveOrBridge(base, successor, db.WithContext(ctx), vault, nil)
-		} else {
-			a, err = core.NewSITFiveReleaseApp(base, successor, db.WithContext(ctx), vault, workspaceMode, nil)
-		}
-	case core.HCOClosureBridge, core.HCOClosureActive, core.HCOClosureRestore, core.HCOClosureCompatibleRestore:
-		if workspaceMode != core.HCOClosureBridge {
-			if err := bee.switchFiveScopes(ctx, base, successor, db, vault); err != nil {
-				return err
-			}
-		}
-		a, err = core.NewSITHCOClosureApp(base, db.WithContext(ctx), vault, workspaceMode, nil)
-		if err != nil {
-			return startupFailure(core.HCOClosureStartupCode(err))
-		}
 	default:
 		a, err = core.NewApp(c, db.WithContext(ctx), vault, nil)
 	}
@@ -730,11 +701,11 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 		return startupFailure("LISTEN_FAILED")
 	}
 	defer listener.Close()
-	closeBAPETLS, err := serveBAPEShopsTLS(a, logs, bee, stop)
+	closeShopsTLS, err := serveShopsTLS(a, logs, bee, stop)
 	if err != nil {
-		return startupFailure("BAPE_SHOPS_TLS_STARTUP_FAILED")
+		return startupFailure("SHOPS_TLS_STARTUP_FAILED")
 	}
-	defer closeBAPETLS()
+	defer closeShopsTLS()
 	done := make(chan struct{})
 	shutdownDone := make(chan struct{})
 	defer func() { close(done); <-shutdownDone }()
@@ -768,32 +739,6 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 			fmt.Fprintln(os.Stdout, "PORTABLE_REVIEW_BRIDGE_READY")
 		case workspacePortableActive:
 			fmt.Fprintln(os.Stdout, "PORTABLE_REVIEW_ACTIVE_READY")
-		case core.FiveScopeBridge:
-			fmt.Fprintln(os.Stdout, "FIVE_SCOPE_BRIDGE_READY")
-		case core.FiveScopeActive:
-			fmt.Fprintln(os.Stdout, "FIVE_SCOPE_ACTIVE_READY")
-		case core.FiveScopeRestore:
-			fmt.Fprintln(os.Stdout, "FIVE_SCOPE_RESTORED_READY")
-		case core.ANFReviewBridge, core.ANFReviewActive:
-			fmt.Fprintln(os.Stdout, "ANF_REVIEW_WORKSPACE_READY", workspaceMode)
-		case core.FiveReleaseBridge:
-			fmt.Fprintln(os.Stdout, "FIVE_RELEASE_BRIDGE_READY")
-		case core.FiveReleaseActive:
-			fmt.Fprintln(os.Stdout, "FIVE_RELEASE_ACTIVE_READY")
-		case core.FiveReleaseRestore:
-			fmt.Fprintln(os.Stdout, "FIVE_RELEASE_RESTORED_READY")
-		case core.FiveReleaseCompatibleRestore:
-			fmt.Fprintln(os.Stdout, "FIVE_RELEASE_COMPATIBLE_RESTORED_READY")
-		case core.FiveReleasePreviousRestore:
-			fmt.Fprintln(os.Stdout, "FIVE_RELEASE_PREVIOUS_RESTORED_READY")
-		case core.HCOClosureBridge:
-			fmt.Fprintln(os.Stdout, "HCO_REVIEW_BRIDGE_READY")
-		case core.HCOClosureActive:
-			fmt.Fprintln(os.Stdout, "HCO_REVIEW_ACTIVE_READY")
-		case core.HCOClosureRestore:
-			fmt.Fprintln(os.Stdout, "HCO_REVIEW_RESTORED_READY")
-		case core.HCOClosureCompatibleRestore:
-			fmt.Fprintln(os.Stdout, "HCO_REVIEW_COMPATIBLE_RESTORED_READY")
 		}
 	}
 	err = s.Serve(listener)

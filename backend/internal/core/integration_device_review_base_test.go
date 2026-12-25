@@ -12,7 +12,7 @@ func TestEmployeeDeviceAndReviewScopesKeepIdentityBoundary(t *testing.T) {
 	proof := portableTestProof(t)
 	approved := d.approve(t, proof)
 	identity := d.redeem(t, "", proof)
-	review := newReleasedReviewFixture(t, anfToolkitBrand)
+	review := newReleasedReviewFixture(t, "11111111111111111111111111111111")
 	c := d.config
 	c.SharedWorkload = review.a.Config.SharedWorkload
 	c.PortableReviewSessions = true
@@ -55,7 +55,7 @@ func TestEmployeeDeviceAndReviewScopesKeepIdentityBoundary(t *testing.T) {
 	token, rid := identity["device_bearer"].(string), identity["resource_id"].(string)
 	deviceResponse(t, d.send(t, "GET", "/api/core/v1/automation/resources/"+rid, nil, false, token, "", ""), 200)
 	deviceResponse(t, d.send(t, "POST", "/api/core/v1/automation/resources/"+rid+"/heartbeats", map[string]any{"resource_generation": 1, "expected_revision": 1, "event_id": newID(), "runtime_version": "1.0.0", "observed_at": now().Format(time.RFC3339Nano)}, false, token, "", ""), 200)
-	for _, path := range []string{"/api/core/v1/me/review-collections?brand_id=" + anfToolkitBrand + "&application_id=" + anfHcoToolkitApp, "/api/core/v1/me/device-bindings/" + approved["binding_id"].(string)} {
+	for _, path := range []string{"/api/core/v1/me/review-collections?brand_id=" + "11111111111111111111111111111111" + "&application_id=" + "p4-paired-review", "/api/core/v1/me/device-bindings/" + approved["binding_id"].(string)} {
 		// Even an otherwise valid browser cookie cannot rescue a status-only bearer.
 		deviceResponse(t, d.send(t, "GET", path, nil, true, token, "", ""), 401)
 	}

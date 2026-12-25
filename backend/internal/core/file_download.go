@@ -40,13 +40,13 @@ func (a *App) authorizeFileDownload(tx *gorm.DB, r *http.Request, p Principal) (
 }
 
 // Service archives store both the workbook and the result ZIP as octet-stream.
-func anfOriginalWorkbook(row FileRecord) bool {
-	return row.ModuleID == "P4" && anfActivityScope(row.BrandID, row.ApplicationID) &&
+func primaryOriginalWorkbook(row FileRecord) bool {
+	return row.ModuleID == "P4" && primaryActivityScope(row.BrandID, row.ApplicationID) &&
 		row.TaskID != "" && row.MimeType == "application/octet-stream" && strings.EqualFold(filepath.Ext(row.OriginalName), ".xlsx")
 }
 
 func (a *App) archivedWorkbook(tx *gorm.DB, row FileRecord) (bool, error) {
-	if !anfOriginalWorkbook(row) || a.Config.SharedWorkload == nil {
+	if !primaryOriginalWorkbook(row) || a.Config.SharedWorkload == nil {
 		return false, nil
 	}
 	scope := workspaceScope{service: a.Config.SharedWorkload.ServiceID, module: row.ModuleID, brand: row.BrandID, app: row.ApplicationID}

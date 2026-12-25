@@ -54,7 +54,7 @@ func (a *App) createReviewSchedule(tx *gorm.DB, r *http.Request, p Principal) (a
 		return nil, err
 	}
 	brand, app, task := mapString(b.Envelope, "brand_id"), mapString(b.Envelope, "application_id"), mapString(b.Envelope, "task_id")
-	if basePlatformDelivery && !a.admittedReviewRequest(tx, b.Envelope, p.EmployeeID) || !basePlatformDelivery && (brand != bioreToolkitBrand || app != "p4-biore-review") {
+	if basePlatformDelivery && !a.admittedReviewRequest(tx, b.Envelope, p.EmployeeID) || !basePlatformDelivery && (brand != reviewProfiles["legacy"].BrandID || app != reviewProfiles["legacy"].ApplicationID) {
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	if mapString(b.Envelope, "task_type") == browserReviewType {
@@ -143,7 +143,7 @@ func (a *App) visibleSchedules(tx *gorm.DB, rows []reviewSchedule) ([]reviewSche
 		return rows, nil
 	}
 	first := rows[0]
-	if first.ApplicationID == ritualsPriceAuditApp || !a.registeredPilotScope(first.BrandID, first.ApplicationID) {
+	if first.ApplicationID == reviewProfiles["document"].ApplicationID || !a.registeredPilotScope(first.BrandID, first.ApplicationID) {
 		return nil, nil
 	}
 	s := workspaceScope{service: a.Config.SharedWorkload.ServiceID, module: "P4", app: first.ApplicationID, brand: first.BrandID}
@@ -232,13 +232,13 @@ func (a *App) listReviewSchedules(tx *gorm.DB, r *http.Request, p Principal) (an
 		return nil, fail("PERMISSION_DENIED", 403)
 	}
 	rows := []reviewSchedule{}
-	scopes := []ReviewPilotScope{{BrandID: bioreToolkitBrand, ApplicationID: "p4-biore-review"}}
+	scopes := []ReviewPilotScope{{BrandID: reviewProfiles["legacy"].BrandID, ApplicationID: reviewProfiles["legacy"].ApplicationID}}
 	if basePlatformDelivery && a.Config.validateReleasedReviews() == nil {
 		scopes = append(scopes, a.Config.ReleasedReviewScopes...)
 	}
 	if c := a.Config.SharedWorkload; c != nil {
 		for _, scope := range c.ReviewPilots {
-			if scope.ApplicationID != ritualsPriceAuditApp && a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
+			if scope.ApplicationID != reviewProfiles["document"].ApplicationID && a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
 				scopes = append(scopes, scope)
 			}
 		}
@@ -329,7 +329,7 @@ func (a *App) DispatchReviewSchedules(ctx context.Context) error {
 			}
 		}
 		for _, scope := range a.Config.SharedWorkload.ReviewPilots {
-			if scope.ApplicationID != ritualsPriceAuditApp && a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
+			if scope.ApplicationID != reviewProfiles["document"].ApplicationID && a.registeredPilotScope(scope.BrandID, scope.ApplicationID) {
 				allowed = allowed.Or("brand_id = ? AND application_id = ?", scope.BrandID, scope.ApplicationID)
 			}
 		}

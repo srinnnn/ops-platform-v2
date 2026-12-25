@@ -22,8 +22,8 @@ func seedReviewCollection(t *testing.T, application string) (*App, workspaceScop
 	}
 	s := workspaceScope{service: "fixture", module: "P4", app: application, brand: brand}
 	a.Config.SharedWorkload = &SharedWorkloadConfig{ServiceID: s.service, ReviewPilots: []ReviewPilotScope{{brand, application}}}
-	if application == "synthetic-rapido" {
-		a.Config.SharedWorkload.RapidoCollection = &ReviewPilotScope{brand, application}
+	if application == "synthetic-coupon" {
+		a.Config.SharedWorkload.CouponCollection = &ReviewPilotScope{brand, application}
 	}
 	a.taskWorkspaceGrants = map[taskWorkspaceScopeKey]taskWorkspaceGrant{{"P4", application, brand}: {verifier: textHash("fixture")}}
 	a.SharedTaskTrust = &persistedTaskTrust{db: a.DB, service: s.service}
@@ -34,12 +34,12 @@ func reviewFixture(id string, s workspaceScope) reviewCollectionPublic {
 	count := int64(4)
 	ms := int64(23)
 	at := now().Add(-time.Hour)
-	tool := "bape"
-	if s.app == "p4-columbia-review" {
-		tool = "columbia"
+	tool := "export"
+	if s.app == "p4-workbook-review" {
+		tool = "workbook"
 	}
-	if s.app == "synthetic-rapido" || s.app == "p4-rapido-review" {
-		tool = "rapido"
+	if s.app == "synthetic-coupon" || s.app == "p4-coupon-review" {
+		tool = "coupon"
 	}
 	return reviewCollectionPublic{Version: reviewCollectionVersion, Identity: reviewCollectionIdentity{id, "user", s.brand, s.app, "synthetic-shop", tool, "price"}, State: "COMPLETED", CreatedAt: &at, UpdatedAt: &at, StandardSHA256: textHash("standard"), CaptureSHA256: textHash("capture"), Collection: &reviewCollectionCapture{State: "COMPLETE", Complete: &yes, RecordCount: &count}, ReviewResult: &reviewCollectionResult{Producer: "FUNCTIONS", Complete: true, Outcome: "PASS", ResultSHA256: textHash("result"), StandardSHA256: textHash("standard"), CaptureSHA256: textHash("capture")}, Timing: reviewCollectionTiming{ExecutionMs: &ms}, ExecutionFinishedAt: &at}
 }
@@ -62,7 +62,7 @@ func reviewPath(s workspaceScope, suffix string) string {
 	return "/admin/review-collections" + suffix + "?brand_id=" + s.brand + "&application_id=" + s.app
 }
 func TestReviewCollectionThreeScopesPaginationAndSummary(t *testing.T) {
-	for _, application := range []string{"p4-bape-price-verification", "synthetic-rapido", "p4-rapido-review", "p4-columbia-review"} {
+	for _, application := range []string{"p4-export-price-verification", "synthetic-coupon", "p4-coupon-review", "p4-workbook-review"} {
 		t.Run(application, func(t *testing.T) {
 			a, s := seedReviewCollection(t, application)
 			addReviewFixture(t, a, s, "task-a", reviewFixture("task-a", s), true)
@@ -104,7 +104,7 @@ func TestReviewCollectionThreeScopesPaginationAndSummary(t *testing.T) {
 }
 func TestReviewCollectionRejectsFalseFacts(t *testing.T) {
 	a := testApp(t)
-	s := workspaceScope{service: "fixture", module: "P4", app: "p4-bape-price-verification", brand: "brand"}
+	s := workspaceScope{service: "fixture", module: "P4", app: "p4-export-price-verification", brand: "brand"}
 	row := serviceTaskWorkspace{TaskID: "task", EmployeeID: "user", Revision: 1}
 	expires := now()
 	bound := serviceTaskBinding{ServiceID: s.service, SharedTaskScope: SharedTaskScope{ModuleID: s.module, ApplicationID: s.app, BrandID: s.brand, TaskID: "task"}, EmployeeID: "user", ExpiresAt: &expires, Revision: 1}
@@ -119,7 +119,7 @@ func TestReviewCollectionRejectsFalseFacts(t *testing.T) {
 		"incomplete capture":            func(d *reviewCollectionPublic, b *serviceTaskBinding) { no := false; d.Collection.Complete = &no },
 		"missing capture":               func(d *reviewCollectionPublic, b *serviceTaskBinding) { d.Collection = nil },
 		"wrong application":             func(d *reviewCollectionPublic, b *serviceTaskBinding) { d.Identity.ApplicationID = "foreign" },
-		"wrong tool":                    func(d *reviewCollectionPublic, b *serviceTaskBinding) { d.Identity.Tool = "columbia" },
+		"wrong tool":                    func(d *reviewCollectionPublic, b *serviceTaskBinding) { d.Identity.Tool = "workbook" },
 		"capture state conflicts":       func(d *reviewCollectionPublic, b *serviceTaskBinding) { d.Collection.State = "FAILED" },
 		"wrong standard": func(d *reviewCollectionPublic, b *serviceTaskBinding) {
 			d.ReviewResult.StandardSHA256 = textHash("foreign")
@@ -153,7 +153,7 @@ func TestReviewCollectionRejectsFalseFacts(t *testing.T) {
 	}
 }
 func TestReviewCollectionAuthorizationAndDependencies(t *testing.T) {
-	a, s := seedReviewCollection(t, "p4-bape-price-verification")
+	a, s := seedReviewCollection(t, "p4-export-price-verification")
 	addReviewFixture(t, a, s, "valid", reviewFixture("valid", s), true)
 	mgRequest(t, a, "GET", reviewPath(s, "/summary"), "user", "", nil, 403)
 	mrUpdate(t, a, &Employee{}, "id = ?", "admin", map[string]any{"status": "INACTIVE"})
@@ -181,7 +181,7 @@ func TestReviewCollectionAuthorizationAndDependencies(t *testing.T) {
 }
 func TestReviewCollectionHistoricalNoCaptureAndUnknownTiming(t *testing.T) {
 	a := testApp(t)
-	s := workspaceScope{service: "fixture", module: "P4", app: "p4-columbia-review", brand: "brand"}
+	s := workspaceScope{service: "fixture", module: "P4", app: "p4-workbook-review", brand: "brand"}
 	d := reviewFixture("task", s)
 	d.Collection = &reviewCollectionCapture{State: "NOT_REQUIRED"}
 	d.Identity.Operation = "fixed-price"
@@ -203,7 +203,7 @@ func TestReviewCollectionHistoricalNoCaptureAndUnknownTiming(t *testing.T) {
 }
 
 func TestReviewCollectionArchiveAndExactTrace(t *testing.T) {
-	a, s := seedReviewCollection(t, "p4-bape-price-verification")
+	a, s := seedReviewCollection(t, "p4-export-price-verification")
 	if err := a.DB.AutoMigrate(&OperationReceipt{}); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestReviewCollectionArchiveAndExactTrace(t *testing.T) {
 	}
 }
 func TestReviewCollectionKeyBindingAndDateFilters(t *testing.T) {
-	a, s := seedReviewCollection(t, "p4-bape-price-verification")
+	a, s := seedReviewCollection(t, "p4-export-price-verification")
 	d := reviewFixture("task", s)
 	at := time.Date(2026, 12, 9, 0, 0, 0, 0, auditShanghai)
 	d.CreatedAt = &at
@@ -296,8 +296,8 @@ func TestReviewCollectionUnregisteredScopeIsNotConnected(t *testing.T) {
 	}
 }
 
-func TestReviewCollectionColumbiaRequiresExplicitRegisteredScope(t *testing.T) {
-	a, s := seedReviewCollection(t, "p4-columbia-review")
+func TestReviewCollectionWorkbookRequiresExplicitRegisteredScope(t *testing.T) {
+	a, s := seedReviewCollection(t, "p4-workbook-review")
 	addReviewFixture(t, a, s, "task", reviewFixture("task", s), true)
 	a.Config.SharedWorkload.ReviewPilots = nil
 	stats := mgRequest(t, a, "GET", reviewPath(s, "/summary"), "admin", "", nil, 200)
@@ -316,8 +316,8 @@ func TestReviewCollectionColumbiaRequiresExplicitRegisteredScope(t *testing.T) {
 	}
 }
 
-func TestReviewCollectionRapidoMerchantGlobalFactsDoNotCertifyShopOrChangeOutcome(t *testing.T) {
-	a, s := seedReviewCollection(t, "p4-rapido-review")
+func TestReviewCollectionCouponMerchantGlobalFactsDoNotCertifyShopOrChangeOutcome(t *testing.T) {
+	a, s := seedReviewCollection(t, "p4-coupon-review")
 	raw := reviewFixture("task", s)
 	raw.Identity.Operation = "coupon"
 	raw.Collection.IdentitySource = "COLLECTOR_OBSERVED"

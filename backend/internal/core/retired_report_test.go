@@ -190,7 +190,7 @@ func testRetiredReportAccess(t *testing.T, legacy string) {
 }
 
 func TestRetiredReportReceiptReadback(t *testing.T) {
-	for _, id := range []string{anfHcoDailyWorkspaceApp, bioreDailyApp} {
+	for _, id := range []string{pairedDailyWorkspaceApp, legacyDailyApp} {
 		for _, owner := range []string{"admin", "user"} {
 			for _, op := range []string{"file.upload", "execution.display-name.update", "task-notification.create"} {
 				t.Run(id+"/"+owner+"/"+op, func(t *testing.T) {
@@ -270,18 +270,18 @@ func TestRetiredReportAdminCanVerifyOnlyOwnPendingApplication(t *testing.T) {
 	identity := base.Identity.(*SyntheticIdentity)
 	identity.Principals["peer"] = Principal{Subject: "peer", Kind: "employee", EmployeeID: "peer"}
 	a := appWithReceipts(t, base)
-	const id = anfHcoDailyWorkspaceApp
+	const id = pairedDailyWorkspaceApp
 	receiptReadInsert(t, a.DB,
 		&Employee{ID: "peer", Name: "Peer", Status: "ACTIVE", Superadmin: true, Revision: 1},
 		&Application{ID: id, ModuleID: "P1", Active: true, Actions: []string{"view"}, Revision: 1},
-		&Application{ID: bioreDailyApp, ModuleID: "P1", Active: true, Actions: []string{"view"}, Revision: 1})
+		&Application{ID: legacyDailyApp, ModuleID: "P1", Active: true, Actions: []string{"view"}, Revision: 1})
 	const prefix = "/api/core/v1/"
 	const apps = prefix + "applications"
 	check := func(actor, path string, visible bool) {
 		t.Helper()
 		resp := receiptHTTP(a, "GET", path, actor, "", "", "")
 		requireReceiptHTTP(t, resp, 200, "")
-		if strings.Contains(resp.Body.String(), id) != visible || strings.Contains(resp.Body.String(), bioreDailyApp) {
+		if strings.Contains(resp.Body.String(), id) != visible || strings.Contains(resp.Body.String(), legacyDailyApp) {
 			t.Fatal("wrong catalog visibility", actor, path)
 		}
 		if visible {

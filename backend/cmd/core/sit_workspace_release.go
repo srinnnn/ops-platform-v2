@@ -1,14 +1,10 @@
 package main
 
 import (
-	"context"
-	"fmt"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/srinnnn/ops-core/internal/core"
-	"gorm.io/gorm"
 )
 
 const (
@@ -57,51 +53,12 @@ func (r beeReleaseStartup) validateWorkspaceRequest(hasFirstRelease bool) error 
 		if !hasFirstRelease && (r.renewal == "" || (r.workspaceActivation == "" && strings.Count(r.renewal, "|") == 1)) {
 			return nil
 		}
-	case core.FiveScopeBridge, core.HCOClosureBridge, core.FiveReleaseBridge, core.ANFReviewBridge:
-		if r.workspaceActivation == "" && r.renewal == "" && !hasFirstRelease {
-			return nil
-		}
-	case workspaceActive, workspacePilotActive, core.FiveScopeActive, core.FiveScopeRestore, core.HCOClosureActive, core.HCOClosureRestore, core.HCOClosureCompatibleRestore, core.FiveReleaseActive, core.FiveReleaseRestore, core.FiveReleaseCompatibleRestore, core.FiveReleasePreviousRestore, core.ANFReviewActive:
+	case workspaceActive, workspacePilotActive:
 		if r.renewal == "" && !hasFirstRelease {
 			return nil
 		}
 	}
 	return startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID")
-}
-
-func (r beeReleaseStartup) switchFiveScopes(ctx context.Context, base, next core.Config, db *gorm.DB, vault core.SecretStore) error {
-	if r.workspaceActivation == "" {
-		return nil
-	}
-	window, direction, tagged := strings.Cut(r.workspaceActivation, "|")
-	if !tagged || direction != r.workspaceMode {
-		return startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID")
-	}
-	switch direction {
-	case core.FiveScopeActive, core.FiveScopeRestore, core.HCOClosureActive, core.HCOClosureRestore, core.HCOClosureCompatibleRestore:
-	default:
-		return startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID")
-	}
-	until, err := firstReleaseWindow(next, window, time.Now())
-	if err != nil {
-		return startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID")
-	}
-	if until.IsZero() {
-		return nil
-	}
-	ctx, cancel := context.WithDeadline(ctx, until)
-	defer cancel()
-	var code string
-	if direction == core.HCOClosureActive || direction == core.HCOClosureRestore || direction == core.HCOClosureCompatibleRestore {
-		code, err = core.SwitchSITHCOClosure(base, db.WithContext(ctx), vault, direction)
-	} else {
-		code, err = core.SwitchSITFiveWorkspaceScopes(base, next, db.WithContext(ctx), vault, direction == core.FiveScopeRestore)
-	}
-	if err != nil {
-		return startupFailure(code)
-	}
-	fmt.Fprintln(os.Stdout, code)
-	return nil
 }
 
 // Existing registrations may restart with an empty, expired or stale marker.
@@ -110,20 +67,12 @@ func (r beeReleaseStartup) rejectRetiredToolkitActivation(next core.Config) erro
 	if r.workspaceActivation == "" {
 		return nil
 	}
-	window := r.workspaceActivation
 	switch r.workspaceMode {
 	case workspaceActive, workspacePilotActive, workspacePortableBridge, workspacePortableActive:
-	case core.FiveReleaseActive, core.FiveReleaseRestore, core.FiveReleaseCompatibleRestore, core.FiveReleasePreviousRestore, core.ANFReviewActive:
-		var direction string
-		var tagged bool
-		window, direction, tagged = strings.Cut(window, "|")
-		if !tagged || direction != r.workspaceMode {
-			return startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID")
-		}
 	default:
-		return nil
+		return startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID")
 	}
-	until, err := firstReleaseWindow(next, window, time.Now())
+	until, err := firstReleaseWindow(next, r.workspaceActivation, time.Now())
 	if err != nil {
 		return startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID")
 	}

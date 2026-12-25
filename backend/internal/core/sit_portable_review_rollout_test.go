@@ -23,9 +23,9 @@ func TestSITPortableReviewPinsDeployedPilotProfile(t *testing.T) {
 		t.Fatal("changed the existing pilot profile")
 	}
 	if len(old.PortableReviewClosureScopes) != 0 || len(next.PortableReviewClosureScopes) != 2 ||
-		next.PortableReviewClosureScopes[0].BrandID != "e4df136a99874a164cf5910e8f8921c9" ||
-		next.PortableReviewClosureScopes[1].BrandID != "b3fcfcc319ba669fae2a92780cc62601" {
-		t.Fatal("portable activation must be restricted to the ANF and BAPE pilot scopes")
+		next.PortableReviewClosureScopes[0].BrandID != "11111111111111111111111111111111" ||
+		next.PortableReviewClosureScopes[1].BrandID != "33333333333333333333333333333333" {
+		t.Fatal("portable activation must be restricted to the PRIMARY and EXPORT pilot scopes")
 	}
 	vault := sitWorkspaceTestVault()
 	for _, scope := range old.SharedWorkload.WorkspaceScopes {
@@ -62,7 +62,7 @@ func TestSITPortableReviewPinsDeployedPilotProfile(t *testing.T) {
 	if _, err := sitPortableReviewContracts(base, altered, vault, vault); err == nil {
 		t.Fatal("accepted activation with a different trusted scope list")
 	}
-	altered.PortableReviewClosureScopes = []ReviewPilotScope{{BrandID: "unregistered", ApplicationID: "p4-anf-hco-review"}}
+	altered.PortableReviewClosureScopes = []ReviewPilotScope{{BrandID: "unregistered", ApplicationID: "p4-paired-review"}}
 	if err := altered.Validate(); err == nil {
 		t.Fatal("trusted an unconfigured pilot scope")
 	}
@@ -83,7 +83,7 @@ func TestSITPortableReviewMigrationAndRegistrySwitch(t *testing.T) {
 	base.SharedWorkload = &SharedWorkloadConfig{
 		ServiceID: "fixture-service", SigningKeyRef: "portable-sign", VerifierRef: "portable-verifier",
 		WorkspaceVerifierRef: "portable-workspace",
-		ReviewPilots:         []ReviewPilotScope{{BrandID: "fixture-brand", ApplicationID: "p4-anf-hco-review"}},
+		ReviewPilots:         []ReviewPilotScope{{BrandID: "fixture-brand", ApplicationID: "p4-paired-review"}},
 	}
 	next := base
 	next.PortableReviewSessions = true

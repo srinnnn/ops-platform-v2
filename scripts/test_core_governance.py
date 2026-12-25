@@ -649,6 +649,20 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(all(p.startswith("frontend/tools/workstation-") and p.endswith(".mjs") for p in files))
         self.assertEqual(sum(p.endswith(".test.mjs") for p in files), 3)
 
+    def test_material_cleanup_keeps_shared_cases_and_removes_only_project_profile(self):
+        from check_delivery_source import tree
+        before, after = map(tree, checker.CLEANUP_BATCHES[4][:2])
+        base = "functions/p2-image/backend/"
+        removed, = before.keys() - after.keys()
+        self.assertEqual(Path(removed).parent.as_posix(), base + "brand_profiles")
+        self.assertEqual(Path(removed).suffix, ".json")
+        for name in ("test_brand_registry.py", "test_product_catalog.py", "test_workbench_auth.py",
+                     "tests/test_delivery_security.py", "tests/test_brand_auth.py"):
+            self.assertIn(base + name, after)
+        self.assertFalse(after.keys() - before.keys())
+        self.assertTrue(all(p.startswith(("frontend/modules/p2-image/", "functions/p2-image/"))
+                            for p in before.keys() & after.keys() if before[p] != after[p]))
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

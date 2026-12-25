@@ -239,3 +239,39 @@ func TestManagementApplicationCloseAndRoleChangesApply(t *testing.T) {
 	mgWrite(t, a, "PUT", "/brands/"+bid+"/applications/daily", map[string]any{"module_id": "P1", "enabled": false, "expected_revision": 1, "reason": "close"}, 200)
 	mgRequest(t, a, "GET", "/me/permissions?brand_id="+bid+"&module_id=P1&application_id=daily", "user", "", nil, 403)
 }
+
+func TestManagementCatalogFollowsCurrentGrants(t *testing.T) {
+	a := testApp(t)
+	brand := mgSeed(t, a)
+	list := func() []any {
+		t.Helper()
+		page := mgRequest(t, a, "GET", "/applications?brand_id="+brand, "user", "", nil, 200)
+		return page["items"].([]any)
+	}
+	mgRequest(t, a, "GET", "/applications", "user", "", nil, 403)
+	if len(list()) != 0 {
+		t.Fatal("membership alone must not expose applications")
+	}
+	grant := mgAllow(t, a, brand, 1, nil, []string{"view"})
+	items := list()
+	if len(items) != 1 {
+		t.Fatalf("expected only the granted application, got %d", len(items))
+	}
+	var app Application
+	if err := a.DB.Take(&app, "id = ?", "daily").Error; err != nil {
+		t.Fatal(err)
+	}
+	want, _ := json.Marshal(app)
+	var expected any
+	if err := json.Unmarshal(want, &expected); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(mustJSON(items[0]), mustJSON(expected)) {
+		t.Fatal("catalog item must contain only the application fields")
+	}
+	mgWrite(t, a, "POST", "/employees/user/grants/"+grant["grant_id"].(string)+"/revoke",
+		map[string]any{"brand_id": brand, "expected_revision": 1, "reason": "withdraw"}, 200)
+	if len(list()) != 0 {
+		t.Fatal("application remained visible after revocation")
+	}
+}

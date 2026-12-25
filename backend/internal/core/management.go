@@ -471,11 +471,7 @@ func (a *App) registerManagement() {
 				return nil, e
 			}
 		}
-		type applicationEntry struct {
-			Application
-			PromotionPlatform bool `json:"promotion_platform,omitempty"`
-		}
-		rows := []applicationEntry{}
+		rows := []Application{}
 		all := []Application{}
 		if e := tx.Order("id").Find(&all).Error; e != nil {
 			return nil, e
@@ -500,16 +496,13 @@ func (a *App) registerManagement() {
 				}
 			}
 			if bid == "" {
-				rows = append(rows, applicationEntry{Application: app})
+				rows = append(rows, app)
 				continue
 			}
 			for _, action := range app.Actions {
 				err := authorize(tx, p, bid, app.ModuleID, app.ID, action)
 				if err == nil {
-					enrolled := bid == rapidoSITBrand && app.Active &&
-						((app.ModuleID == "P3" && app.ID == rapidoPromotionApp) || (app.ModuleID == "P4" && app.ID == rapidoSITApplication)) &&
-						a.registeredPilotScope(bid, rapidoSITApplication)
-					rows = append(rows, applicationEntry{Application: app, PromotionPlatform: enrolled})
+					rows = append(rows, app)
 					break
 				}
 				if !isAuthorizationDenial(err) {

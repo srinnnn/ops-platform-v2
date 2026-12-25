@@ -40,7 +40,7 @@ P2_TESTS = (
 def run(cwd, args, *, search_path=()):
     # Keep the host runtime, never a project's inherited credentials or configuration.
     host = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
-            "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+            "TEMP", "TMP", "TMPDIR", "HOME", "USERNAME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
             "APPDATA", "LOCALAPPDATA", "LANG", "LC_ALL", "LC_CTYPE", "TZ"}
     environment = {key: value for key, value in os.environ.items() if key.upper() in host}
     if search_path:

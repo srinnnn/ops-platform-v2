@@ -743,14 +743,11 @@ govulncheck -mode binary dist/maintenance/ops-maintenance
 
 ## 工具集授权与下载
 
-Portal 通过同源 Core 读取已登记的工具目录。目录及下载均校验员工会话、当前品牌及相应应用的 `view` 权限。公共镜像不随附专项安装包。
+旧工具目录和下载已停用。保留两个目录地址及其三个下载地址，仅作身份与访问范围核验并拒绝访问。没有会话返回 401，无权访问或已停用返回 403，对员工隐藏的范围可返回 404，基础版按原限制返回 503。不会返回目录或 ZIP，也不会产生安装包下载成功记录。
 
-| 请求 | 结果 |
-| --- | --- |
-| `GET /api/core/v1/brand-toolkits/{brand_id}` | `200` 返回 `brand_id` 和 `items`。组件字段包括 `id`、`name`、`available`、`version`、`size`、`sha256` 和 `path`。尚未发布时 `available=false`，版本、大小、哈希和路径为 `null`。 |
-| `GET /api/core/v1/brand-toolkits/{brand_id}/{component}/content` | `200` 返回 `application/zip` 附件，含 `Content-Length`、`X-File-SHA256` 及 `Cache-Control: private, no-store`。未发布组件返回 `404 COMPONENT_NOT_PUBLISHED`。下载前核对文件大小和 SHA-256，并记录 `file.download` 审计。 |
+旧品牌目录为 `GET /api/core/v1/brand-toolkits/{brand_id}`，旧下载后缀为 `/{component}/content`。
 
-缺少会话返回 401，权限不足返回 403。对员工隐藏的品牌也可返回 404。安装目录异常、清单无效或 ZIP 校验失败返回 503。下载路径使用同源 Core 前缀，Portal 的组件 ID 和目录字段沿用 P4 工具集。现有 Core 文件下载接口继续处理业务归档。
+业务归档仍走 Core 文件接口。公共插件下载独立于旧工具接口，具体响应见[公共接口清单](openapi.json)。
 
 ## 任务工作区持久化
 
@@ -791,9 +788,7 @@ Core 高可用配置将该列表纳入契约摘要。部署方按实际注册值
 
 ## 应用工具下载
 
-员工通过 `GET /api/core/v1/application-toolkits/{brand_id}/{application_id}` 读取本范围的组件目录。下载时使用目录返回的完整路径。下载授权与任务执行授权分别校验。
-
-Portal 使用与品牌工具集相同的组件字段。清单中已有记录且对应 ZIP 为普通文件、大小匹配时，`available` 为 `true`。未就绪时返回 `available=false`，版本、大小、哈希和路径为 `null`。`path` 为同一清单路由加 `/{component}/content`，目录和下载都校验员工会话及相应品牌、P4 应用当前的 `view` 权限。下载前核对文件大小与 SHA-256 并记入审计。找不到组件或 ZIP 时返回 `404 COMPONENT_NOT_PUBLISHED`，清单的品牌、应用或组件不匹配时返回 `503 TOOLKIT_CATALOG_INVALID`，文件大小或 SHA-256 不匹配时返回 `503 FILE_INTEGRITY_ERROR`。
+应用目录 `GET /api/core/v1/application-toolkits/{brand_id}/{application_id}` 和其下 `/{component}/content`、`/{component}/content/{sha256}` 两条下载路径均已停用。沿用[旧工具接口的拒绝规则](#工具集授权与下载)。不会查找安装清单或打开安装包，任务执行授权仍单独校验。
 
 ## P4 按任务授权本机执行（候选）
 

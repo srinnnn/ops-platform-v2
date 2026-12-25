@@ -217,7 +217,6 @@ PROJECT_FILES = {
     "scripts/test_governance_receipts.py",
     "scripts/public_tree.py", "scripts/test_public_tree.py",
     "scripts/local_acceptance.py", "scripts/test_local_acceptance.py",
-    "scripts/acceptance_ci.py", "scripts/test_acceptance_ci.py",
     ".github/workflows/migration.yml", "docs/DEVELOPMENT.md",
     ".srin/tasks/local-acceptance/REQUIREMENTS.md",
     ".srin/tasks/local-acceptance/ACCEPTANCE.yaml",
@@ -398,7 +397,7 @@ def check_scope(branch, paths, *, cleanup=False):
                 or path.startswith("backend/cmd/openapi/") or path == "backend/docs/openapi.json"):
             raise ValueError(f"{path} 涉及公共 SDK，请先说明现有接口缺口并提交负责人逐项审批，普通检查不签发批准")
         if (branch == CLEANUP_BRANCH and path not in PROJECT_FILES
-                and not (cleanup and path in PROFILE_CHECKS)
+                and not (cleanup and path in MODULE_CHECKS)
                 and not path.startswith(".srin/tasks/core-governance/")):
             raise ValueError(f"{path} 超出本次中台治理范围，请退回对应项目")
         if branch.startswith("brand/"):
@@ -697,6 +696,94 @@ def _check_profile_batch(before, after):
         raise ValueError("复查入口的原文件清单与固定版本不一致")
 
 
+# Freeze the first combined change. Later batches may only reduce the remaining
+# inventory. The submitted ledger never decides which paths are in scope.
+MODULE_BASE = "c12357f26c3d43b2e4ee5d71b54137bbc8dff650"
+MODULE_SOURCE = "5f460f94e096e00b84c1feec233f0de7b6f36af6"
+MODULE_INVENTORY = "21051409f2516a7ecd0643867f036118501ef756fcfac7d14db16dd5ac7ec249"
+MODULE_LOG = "governance/public-cleanup.json"
+MODULE_CHECKS = PROFILE_CHECKS | {MODULE_LOG}
+MODULE_UPDATES = {MODULE_LOG, "governance/public-platform-candidate.json"}
+
+
+def _module_record(start, source, history, before, after, allowed):
+    removed = before.keys() - after.keys()
+    edited = {p for p in before.keys() & after.keys() if before[p] != after[p]}
+    paths = edited | removed
+    if (not paths or after.keys() - before.keys() or paths - allowed
+            or removed - history.keys() or any(before[p][0] != after[p][0] for p in edited)):
+        raise ValueError("模块范围、文件模式或移出原件不符，禁止新增和改名")
+    groups = {}
+    for path in sorted(paths):
+        name = path.split("/", 1)[0] if "/" in path and not path.startswith(".") else "project"
+        groups.setdefault(name, set()).add(path)
+    modules = {}
+    for name, files in groups.items():
+        modules[name] = {
+            "edited": len(files & edited), "removed": len(files & removed),
+            "history": _originals_digest(history, files & history.keys()),
+            "before": _originals_digest(before, files),
+            "removed_files": _originals_digest(before, files & removed),
+            "after": _originals_digest(after, files & edited),
+        }
+    objects = {tree[p][1] for tree in (history, before, after) for p in paths & tree.keys()}
+    return {"start": start, "source": source, "modules": modules}, objects
+
+
+def _module_bytes(records):
+    ledger = {"schema": 1, "base": MODULE_BASE, "batches": records}
+    return (json.dumps(ledger, ensure_ascii=False, indent=2) + "\n").encode()
+
+
+def _module_hits(source):
+    from public_tree import PublicScope, inspect_tree, reference_terms
+
+    return set(inspect_tree(ROOT, source, PublicScope(reference_terms(ROOT))))
+
+
+def _module_scope(initial):
+    hits = _module_hits(MODULE_SOURCE)
+    if hits - initial.keys() or _originals_digest(initial, hits) != MODULE_INVENTORY:
+        raise ValueError("原始待处理清单不一致")
+    return {p for p in hits if not SDK.search(p) and p not in MODULE_CHECKS
+            and p not in {".gitleaks.toml", "backend/docs/openapi.json"}
+            and not p.startswith((".github/", "backend/cmd/openapi/"))}
+
+
+def _check_modules(chain, history, initial, current, intervals, objects):
+    # Reconstruct each pair from Git independently of the ledger.
+    from check_delivery_source import source_git, tree
+
+    # Each pair is one joint source commit followed by its registration commit.
+    if len(chain) < 2 or len(chain) % 2 or chain[0] != MODULE_SOURCE:
+        raise ValueError("模块清理必须从固定原件开始，按整批提交源码和登记")
+    start, before = MODULE_BASE, initial
+    records = []
+    first_result = tree(MODULE_SOURCE)
+    remaining = _module_scope(first_result) if len(chain) > 2 else set()
+    for source, registered in zip(chain[::2], chain[1::2]):
+        result = tree(source) if records else first_result
+        # For the first transition both endpoints are fixed constants.
+        allowed = remaining if records else initial.keys()
+        record, blobs = _module_record(start, source, history, before, result, allowed)
+        objects.update(blobs)
+        if records and registered != chain[-1]:
+            # Only intermediate sources can become inputs to another batch.
+            remaining.intersection_update(_module_hits(source))
+        checkpoint = current if registered == chain[-1] else tree(registered)
+        intervals.append((result, checkpoint, MODULE_UPDATES if records else MODULE_CHECKS))
+        records.append(record)
+        if (checkpoint.get(MODULE_LOG, (None,))[0] != "100644"
+                or source_git("cat-file", "blob", checkpoint[MODULE_LOG][1]) != _module_bytes(records)):
+            raise ValueError("模块清单与实际变更不符，禁止改写历史、漏件或更换结果")
+        start, before = registered, checkpoint
+    path = ROOT / MODULE_LOG
+    if (path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1
+            or path.read_bytes() != _module_bytes(records)):
+        raise ValueError("本地模块清单与已提交的原件不符")
+    return records[-1]["source"]
+
+
 def _check_extraction(root, branch, base):
     """Validate a frozen cross-project diff. No mutable allowlist of business paths."""
     if base != REFERENCE or branch != CLEANUP_BRANCH or root != ROOT:
@@ -704,6 +791,15 @@ def _check_extraction(root, branch, base):
     if _git(root, "branch", "--show-current").strip() != CLEANUP_BRANCH:
         raise ValueError("实际工作分支与本次清理分支不一致")
     from check_delivery_source import check_source_blobs, tree, validate_public_candidate
+
+    # One first-parent walk replaces repeated merge-base calls for each pair.
+    lineage = _git(root, "rev-list", "--first-parent", "--parents", "HEAD").splitlines()
+    order = {line.split()[0]: i for i, line in enumerate(lineage)}
+    if MODULE_BASE not in order or any(len(line.split()) != 2 for line in lineage[:order[MODULE_BASE]]):
+        raise ValueError("模块清理历史缺失或含合并提交")
+
+    def precedes(earlier, later):
+        return earlier in order and later in order and order[earlier] <= order[later]
 
     for earlier, later in ((REFERENCE, COVERAGE["commit"]), (COVERAGE["commit"], EXTRACTION),
                            (EXTRACTION, SCOPE_BASE), (SCOPE_BASE, PROFILE_BASE),
@@ -725,21 +821,20 @@ def _check_extraction(root, branch, base):
                            (REFERENCE_BASE, REFERENCE_SOURCE), (REFERENCE_SOURCE, LEDGER_BASE),
                            (LEDGER_BASE, LEDGER_SOURCE), (LEDGER_SOURCE, REUSE_BASE),
                            (REUSE_BASE, REUSE_SOURCE)):
-        if _git(root, "merge-base", earlier, later).strip() != earlier:
+        if not precedes(earlier, later):
             raise ValueError("清理版本与原件历史不一致")
     before, fixed = tree(COVERAGE["commit"]), tree(EXTRACTION)
-    check_source_blobs({oid for _, oid in before.values()})
+    objects = {oid for _, oid in before.values()}
     # The SDK was already extracted before this cleanup. Its approved tree is immutable.
     if _git(root, "diff", "--no-renames", "--name-only", COVERAGE["commit"], "HEAD", "--", "sdk"):
         raise ValueError("清理不得更改公共 SDK")
-    # Only the exact contract split below can change the generator or tracked output.
-    # The next batch only restores the existing test selector, with both blobs pinned below.
+    # Generator changes are limited to the original split, selector and six retired routes.
     selected = "backend/cmd/openapi/review_source_protocol_test.go"
     if _git(root, "diff", "--no-renames", "--name-only", ROSTER_BASE, ROSTER_SOURCE,
             "--", "backend/docs/openapi.json", "backend/cmd/openapi").splitlines() != [selected]:
         raise ValueError("仅允许修正基础选测的单个测试名")
     for start, end in ((COVERAGE["commit"], CONTRACT_BASE), (CONTRACT_SOURCE, ROSTER_BASE),
-                       (ROSTER_SOURCE, "HEAD")):
+                       (ROSTER_SOURCE, MODULE_BASE), (MODULE_SOURCE, "HEAD")):
         if _git(root, "diff", "--no-renames", "--name-only", start, end,
                 "--", "backend/docs/openapi.json", "backend/cmd/openapi"):
             raise ValueError("接口说明或生成器在核准范围外发生变化")
@@ -768,39 +863,42 @@ def _check_extraction(root, branch, base):
     for batch in CLEANUP_BATCHES:
         start, end = batch[:2]
         for earlier, later in ((cursor, start), (start, end)):
-            if _git(root, "merge-base", earlier, later).strip() != earlier:
+            if not precedes(earlier, later):
                 raise ValueError("新增清理批次与原件历史不一致")
         prior, result = tree(start), tree(end)
-        check_source_blobs(_check_fixed_batch(history, prior, result, batch))
+        objects.update(_check_fixed_batch(history, prior, result, batch))
         intervals.append((prior_result, prior, PROFILE_CHECKS))
         cursor, prior_result = end, result
-    if _git(root, "merge-base", cursor, "HEAD").strip() != cursor:
+    if not precedes(cursor, MODULE_BASE):
         raise ValueError("当前工作区未包含核准的清理版本")
     current = tree("HEAD")
-    intervals.append((prior_result, current, PROFILE_CHECKS))
+    module_initial = tree(MODULE_BASE)
+    intervals.append((prior_result, module_initial, PROFILE_CHECKS))
+    chain = [line.split()[0] for line in reversed(lineage[:order[MODULE_BASE]])]
+    cursor = _check_modules(chain, history, module_initial, current, intervals, objects)
     _check_profile_batch(scoped, source)
-    check_source_blobs({scoped[p][1] for p in scoped if scoped[p] != source[p]})
+    objects.update({scoped[p][1] for p in scoped if scoped[p] != source[p]})
     removed = _check_plugin_batch(history, archived, public)
-    check_source_blobs({archived[p][1] for p in removed})
+    objects.update({archived[p][1] for p in removed})
     retired = _check_desktop_batch(history, desktop, candidate)
-    check_source_blobs({history[p][1] for p in retired} |
+    objects.update({history[p][1] for p in retired} |
                        {v[1] for p, v in desktop.items() if v != candidate.get(p)})
     separated = _check_tool_split(history, combined, public_tools)
-    check_source_blobs({source[p][1] for source in (history, combined) for p in separated})
-    check_source_blobs(_check_service_split(history, before, services, coordinator))
-    check_source_blobs(_check_daily_split(history, before, daily, shared))
-    check_source_blobs(_check_summary_fix(overview, corrected))
-    check_source_blobs(_check_report_retirement(history, reports, retired_reports))
-    check_source_blobs(_check_readback_fix(initial, readback))
-    check_source_blobs(_check_assembly_split(history, assembly, packaged))
-    check_source_blobs(_check_template_split(history, legacy, split))
-    check_source_blobs(_check_preview_split(history, before, previews, common))
-    check_source_blobs(_check_preview_adapter(history, proxy, adapted))
-    check_source_blobs(_check_contract_split(history, documented, published))
-    check_source_blobs(_check_roster_split(history, bundled, detached))
-    check_source_blobs(_check_reference_split(history, prior_docs, references))
-    check_source_blobs(_check_ledger_split(history, prior_records, archived_receipts))
-    check_source_blobs(_check_receipt_reuse(checked, protected))
+    objects.update({source[p][1] for source in (history, combined) for p in separated})
+    objects.update(_check_service_split(history, before, services, coordinator))
+    objects.update(_check_daily_split(history, before, daily, shared))
+    objects.update(_check_summary_fix(overview, corrected))
+    objects.update(_check_report_retirement(history, reports, retired_reports))
+    objects.update(_check_readback_fix(initial, readback))
+    objects.update(_check_assembly_split(history, assembly, packaged))
+    objects.update(_check_template_split(history, legacy, split))
+    objects.update(_check_preview_split(history, before, previews, common))
+    objects.update(_check_preview_adapter(history, proxy, adapted))
+    objects.update(_check_contract_split(history, documented, published))
+    objects.update(_check_roster_split(history, bundled, detached))
+    objects.update(_check_reference_split(history, prior_docs, references))
+    objects.update(_check_ledger_split(history, prior_records, archived_receipts))
+    objects.update(_check_receipt_reuse(checked, protected))
     for start, end, allowed in ((fixed, previous, CHECK_FILES), (previous, scoped, SCOPE_FILES),
                                 (source, archived, PROFILE_CHECKS), (public, desktop, PROFILE_CHECKS),
                                 (candidate, combined, PROFILE_CHECKS), (public_tools, services, PROFILE_CHECKS),
@@ -819,9 +917,11 @@ def _check_extraction(root, branch, base):
         changed = {p for p in start.keys() | end.keys() if start.get(p) != end.get(p)}
         if changed - allowed:
             raise ValueError(f"清理后出现范围外改动 {sorted(changed - allowed)[0]}")
+    check_source_blobs(objects)
     validate_public_candidate(current)
     if _read(root / "governance/public-platform-candidate.json")["source_commit"] != cursor:
         raise ValueError("清理范围必须与登记的公共版本一致")
+    return cursor
 
 
 def check_delta(root, base):
@@ -836,18 +936,19 @@ def check_delta(root, base):
     branch = os.environ.get("GITHUB_HEAD_REF") or _git(root, "branch", "--show-current").strip()
     cleanup = requested == REFERENCE and branch == CLEANUP_BRANCH
     if cleanup:
-        _check_extraction(root, branch, base)
-        base = CLEANUP_BATCHES[-1][1]
+        base = _check_extraction(root, branch, base)
     new = _names(root, "ls-files", "--others", "--exclude-standard")
     diff = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv")
     # Also examine the index: an unstaged reversal must not hide a staged violation.
     for staged in [(), ("--cached",)]:
+        if cleanup and _names(root, *diff, *staged, "HEAD", "--name-only"):
+            raise ValueError("整批登记后出现未提交的变动，请按同版核对")
         names = _names(root, *diff, *staged, base, "--name-only")
         if not staged:
             names |= new
         check_scope(branch, names, cleanup=cleanup)
-        if cleanup and names - PROFILE_CHECKS:
-            raise ValueError(f"本轮只允许核准的检查文件，另有 {sorted(names - PROFILE_CHECKS)[0]}")
+        if cleanup and (new or names - MODULE_CHECKS):
+            raise ValueError(f"本轮只允许核准的检查文件，另有 {sorted(new | (names - MODULE_CHECKS))[0]}")
         for name in sorted(names):
             core = name.startswith(CORE_PREFIX) and name.endswith(".go") and not name.endswith("_test.go")
             owners = _owners(name)

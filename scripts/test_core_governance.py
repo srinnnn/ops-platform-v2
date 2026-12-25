@@ -584,6 +584,103 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checker._check_receipt_reuse(before, {**after, "receipt.json": after["README.md"]})
 
+    def test_joint_batch_binds_each_module_and_both_originals(self):
+        from check_delivery_source import tree
+        history, before, after = map(tree, (checker.REFERENCE, checker.MODULE_BASE, checker.MODULE_SOURCE))
+        record, objects = checker._module_record(
+            checker.MODULE_BASE, checker.MODULE_SOURCE, history, before, after, before.keys())
+        actual = checker._read(ROOT / checker.MODULE_LOG)["batches"][0]
+        self.assertEqual(checker._module_bytes([record]), checker._module_bytes([actual]))
+        paths = {p for p in before if before[p] != after.get(p)}
+        self.assertEqual((len(paths), len(paths & history.keys()), len(paths - after.keys())), (109, 104, 18))
+        self.assertEqual(objects, {t[p][1] for t in (history, before, after) for p in paths & t.keys()})
+        for path in paths:
+            with self.subTest(path=path):
+                restored = {**after, path: before[path]}
+                changed, _ = checker._module_record(
+                    checker.MODULE_BASE, checker.MODULE_SOURCE, history, before, restored, before.keys())
+                self.assertNotEqual(changed, record)
+
+    def test_module_updates_cannot_expand_the_initial_scope(self):
+        from check_delivery_source import tree
+        allowed = checker._module_scope(tree(checker.MODULE_SOURCE))
+        self.assertTrue(allowed)
+        self.assertFalse(allowed & checker.MODULE_CHECKS)
+        self.assertFalse(allowed & {"backend/docs/openapi.json", ".gitleaks.toml"})
+        self.assertFalse(any(p.startswith(("sdk/", "backend/cmd/openapi/")) for p in allowed))
+        path = sorted(allowed)[0]
+        old, new = ("100644", "1" * 40), ("100644", "2" * 40)
+        before = {path: old, "sdk/core.go": old}
+        for history, after in (
+                (before, before), (before, {**before, "extra": old}),
+                (before, {**before, path: ("100755", old[1])}),
+                (before, {**before, "sdk/core.go": new}),
+                ({}, {"sdk/core.go": old})):
+            with self.assertRaises(ValueError):
+                checker._module_record("start", "source", history, before, after, allowed)
+        record, _ = checker._module_record("start", "source", before, before, {**before, path: new}, allowed)
+        self.assertEqual(sum(row["edited"] for row in record["modules"].values()), 1)
+        self.assertEqual(checker.MODULE_UPDATES, {checker.MODULE_LOG, "governance/public-platform-candidate.json"})
+
+    def test_cleaned_file_cannot_be_reopened_by_later_records(self):
+        # Real ledger reconstruction over three small in-memory module trees.
+        first, second, third = checker.MODULE_SOURCE, "second", "third"
+        earlier, path = "backend/old.go", "backend/job.go"
+        a, b = ("100644", "1" * 40), ("100644", "2" * 40)
+        before = {earlier: a, path: a}
+        one = {earlier: b, path: a}
+        two = {**one, path: b}
+        log = checker.MODULE_LOG
+        saved = {**one, log: a}
+        last = {**two, log: b}
+        trees = {first: one, "r1": saved, second: last | {log: a}, "r2": last, third: {**last, path: a}}
+        r1, _ = checker._module_record(checker.MODULE_BASE, first, before, before, one, before.keys())
+        r2, _ = checker._module_record("r1", second, before, saved, trees[second], {path})
+        blobs = [checker._module_bytes([r1]), checker._module_bytes([r1, r2])]
+        with patch.object(checker, "_module_scope", return_value={path}), \
+                patch.object(checker, "_module_hits", return_value=set()), \
+                patch("check_delivery_source.tree", side_effect=trees.__getitem__), \
+                patch("check_delivery_source.source_git", side_effect=blobs), \
+                self.assertRaisesRegex(ValueError, "模块范围"):
+            checker._check_modules([first, "r1", second, "r2", third, "r3"], before, before, {}, [], set())
+
+    def test_module_ledger_rejects_missing_versions_and_rewritten_results(self):
+        from check_delivery_source import tree
+        before = tree(checker.MODULE_BASE)
+        current = {checker.MODULE_LOG: ("100644", "0" * 40)}
+        source = checker.MODULE_SOURCE
+        for chain in ([], [source], [checker.MODULE_BASE, source]):
+            with self.assertRaises(ValueError):
+                checker._check_modules(chain, before, before, current, [], set())
+        original = checker._read(ROOT / checker.MODULE_LOG)["batches"][0]
+        original["modules"]["tests"]["edited"] = True
+        history = tree(checker.REFERENCE)
+        result = tree(source)
+        for data in (checker._module_bytes([original]), checker._module_bytes([])):
+            with patch("check_delivery_source.tree", return_value=result), \
+                    patch("check_delivery_source.source_git", return_value=data), self.assertRaises(ValueError):
+                checker._check_modules([source, "registered"], history, before, current, [], set())
+
+    def test_prototype_keeps_all_public_entries_with_original_hashes(self):
+        import runpy
+        from check_delivery_source import source_git
+        path = "frontend/docs/prototype-baseline.json"
+        original = json.loads(source_git("show", checker.MODULE_BASE + ":" + path))
+        public = checker._read(ROOT / path)
+        self.assertEqual(len(original["files"]), 104)
+        self.assertEqual(len(public["files"]), 87)
+        paths = {row["path"] for row in public["files"]}
+        self.assertEqual(len(paths), 87)
+        self.assertEqual(public, {**original, "files": [r for r in original["files"] if r["path"] in paths]})
+        retired = {row["path"] for row in original["files"]} - paths
+        self.assertEqual(len(retired), 17)
+        self.assertTrue(all(p.startswith("src/assets/") for p in retired))
+        prototype = runpy.run_path(str(ROOT / "frontend/tools/check-prototype.py"))
+        self.assertTrue(prototype["MOTION_FILES"] <= paths)
+        for p in paths:
+            target = prototype["RENAMED_TARGETS"].get(p, p)
+            self.assertTrue((ROOT / "frontend/frontend" / target).is_file(), target)
+
     def test_complete_extraction_checks_the_actual_checkout(self):
         branch = checker._git(ROOT, "branch", "--show-current").strip()
         if branch == checker.CLEANUP_BRANCH:

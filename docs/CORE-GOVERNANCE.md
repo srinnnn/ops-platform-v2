@@ -4,6 +4,12 @@
 
 中台由 [main](https://github.com/srinnnn/ops-platform-v2/tree/main) 维护。已授权的 [codex/core-governance](https://github.com/srinnnn/ops-platform-v2/tree/codex/core-governance) 承接中台治理、[公共能力提取](../.srin/tasks/platform-plugin-sdk/REQUIREMENTS.md)和[本地验收](../.srin/tasks/local-acceptance/REQUIREMENTS.md)。初始对照为 [73066316](https://github.com/srinnnn/ops-platform-v2/commit/7306631645d973796cc2326f08043a47438cc8da)。交接时再核实远端、工作树、[项目记忆](../.srin/MEMORY.md)和同名任务。
 
+## 怎样减少重复验证
+
+按业务模块并行开发，各自只改分配的文件，先跑受影响的用例。合并模块后固定一次源码，接着提交[模块清单](../governance/public-cleanup.json)和[公共版本](../governance/public-platform-candidate.json)。后续同范围清理只追加清单和更新版本。检查程序从 Git 重算每一批的变更、移出范围及前后原件，核对已登记版本，清单本身不能扩大可改范围。涉及公共 SDK 仍须先说明接口缺口并取得负责人逐项批准。
+
+整批在同一提交上统一跑完整预检、中台、插件和各项目冒烟，保留逐项证据并独立复审。修复后先复验受影响的路径，最终版本重新核验。定向检查和旧版回执不能充当本版验收，缺件、失败、跳过和未审项继续阻断合并。
+
 ## 先确定谁可以改
 
 | 请求 | 开发位置与核对办法 |
@@ -33,7 +39,7 @@
 
 [回执与联测修正](https://github.com/srinnnn/ops-platform-v2/compare/2461c58c1584514a47519e754ca34f3e53df6b6f...c50f34db4c04dff211cfc3f02f5f14b39664dea1)另核对 8 个文件。资源停用后禁止读回文件和任务，不得按个人撤权解除写入限制。管理员只能为核验自己的待确认操作读回相应应用登记。联测以两条已取消的合成执行逐项核对筛选结果。
 
-[试点组装材料](https://github.com/srinnnn/ops-platform-v2/compare/e417ef87fb49d2a332a533bf7c227dbdccb044c5...1104d17fa9d2a2c119b6870760d77a5b691b8220)移出两个组装脚本、五组清单及摘要文件、两份增量配方，同时更正两份镜像说明。按主线和拆分前版本逐项核对，并保留历史升级调用的两个发布脚本。核实这些文件不能证明缺少分片的旧安装包可以重建。
+[试点组装材料](https://github.com/srinnnn/ops-platform-v2/compare/e417ef87fb49d2a332a533bf7c227dbdccb044c5...1104d17fa9d2a2c119b6870760d77a5b691b8220)移出两个组装脚本、五组清单及摘要文件、两份增量配方，同时更正两份镜像说明。按主线和拆分前版本逐项核对，当时保留的两个发布脚本已随旧安装工具移出，仍可从[原版本](https://github.com/srinnnn/ops-platform-v2/tree/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/backend/delivery/core-release)取回。核实这些文件不能证明缺少分片的旧安装包可以重建。
 
 [模板联测和历史材料](https://github.com/srinnnn/ops-platform-v2/compare/60beb188f4c80c54ec33a9f03acc9ace79bdfd01...8ba479be3178d8932bedb462a4cfc1d10b2ae0be)将 27 份旧任务材料和 13 份复审原件固定在原提交，三份说明改指原件。保留各项原验收状态。公共模板用两家店铺和两名员工联测创建、归档、仅查询恢复和私有记录隔离。项目预设仍须在对应项目单独核验。
 

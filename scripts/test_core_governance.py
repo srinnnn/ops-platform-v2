@@ -609,6 +609,20 @@ class CatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 checker._check_fixed_batch(history, before, {**after, "added": before["README.md"]}, batch)
 
+    def test_test_cleanup_preserves_runtime_and_shared_checks(self):
+        from check_delivery_source import tree
+        before, after = map(tree, checker.CLEANUP_BATCHES[1][:2])
+        removed = before.keys() - after.keys()
+        modified = {p for p in before.keys() & after.keys() if before[p] != after[p]}
+        self.assertEqual((len(removed), len(modified)), (9, 9))
+        self.assertTrue(all(p.startswith("backend/internal/core/") and p.endswith("_test.go") for p in removed))
+        for p in modified:
+            self.assertTrue(p.endswith("_test.go") or Path(p).name.startswith("test_"), p)
+        for name in ("service_archive", "task_binding", "review_recovery_base",
+                     "task_workspace_files", "review_freeze_writes_base"):
+            p = f"backend/internal/core/{name}_test.go"
+            self.assertEqual(before[p], after[p])
+
     def test_project_scope(self):
         check_scope("codex/core-governance", {CATALOG, "docs/SDK-INVENTORY.md"})
         check_scope(BRANCH, {f"brands/{FIRST}/report.py", f"brands/{SECOND}/report.py"})

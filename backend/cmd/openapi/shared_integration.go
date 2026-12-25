@@ -28,12 +28,20 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 		workbenchTaskEntryOperation(op, responses, params)
 	case "/api/core/v1/admin/runtime-status":
 		runtimeStatusOperation(op, responses, params)
-	case "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/report-rules":
-		op["description"] = "P1 daily report server workspace bearer and current task owner execute permission required."
-		responses["200"] = map[string]any{"description": "Task-pinned immutable UTF-8 rule bundle, version and SHA-256 manifest digest", "content": map[string]any{"application/json": map[string]any{"schema": ruleBundleSchema()}}}
-		responses["404"] = map[string]any{"description": "Task workspace not found"}
-		responses["409"] = map[string]any{"description": "No rules published for this task"}
-		responses["503"] = map[string]any{"description": "Rule store unavailable or integrity check failed"}
+	case "/api/core/v1/application-toolkits/{brand_id}/{application_id}",
+		"/api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content",
+		"/api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content/{sha256}",
+		"/api/core/v1/brand-toolkits/{brand_id}",
+		"/api/core/v1/brand-toolkits/{brand_id}/{component}/content",
+		"/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/report-rules":
+		op["deprecated"] = true
+		op["description"] = "Retired endpoint. Access checks remain in effect. No file, catalogue or task rules are returned."
+		delete(responses, "200")
+		delete(responses, "409")
+		delete(responses, "422")
+		responses["403"] = map[string]any{"description": "This operation has been retired or access is denied"}
+		responses["404"] = map[string]any{"description": "The requested scope is unavailable"}
+		responses["503"] = map[string]any{"description": "The base platform does not serve this operation"}
 	case "/api/core/v1/me/feedback/applications":
 		op["parameters"] = append(params, map[string]any{"name": "brand_id", "in": "query", "required": true, "schema": map[string]any{"type": "string"}})
 		field := map[string]any{"type": "string"}
@@ -84,44 +92,6 @@ func sharedIntegrationOperation(op map[string]any, method, path string, params [
 	case "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks",
 		"/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}":
 		workspaceOperation(op, responses, method, path, params)
-	case "/api/core/v1/brand-toolkits/{brand_id}", "/api/core/v1/application-toolkits/{brand_id}/{application_id}":
-		op["description"] = "Employee session and current P4 view permission for the enrolled scope. Read the Core NAS toolkit catalogue for the brand."
-		description := "Toolkit catalogue. Unpublished components have null version, size, sha256 and path."
-		properties := map[string]any{
-			"brand_id": map[string]any{"type": "string"},
-			"items":    map[string]any{"type": "array", "items": schema(types["brandToolkitItem"], 0)},
-		}
-		required := []string{"brand_id", "items"}
-		if path == "/api/core/v1/application-toolkits/{brand_id}/{application_id}" {
-			op["description"] = "Employee session and current P4 view permission. Read the enrolled toolkit catalogue scoped to the brand and application."
-			properties["application_id"] = map[string]any{"type": "string"}
-			required = append(required, "application_id")
-		}
-		responses["200"] = map[string]any{
-			"description": description,
-			"content": map[string]any{"application/json": map[string]any{"schema": map[string]any{
-				"type": "object", "required": required, "properties": properties,
-			}}},
-		}
-		responses["404"] = map[string]any{"description": "Brand is unavailable to the employee"}
-		delete(responses, "409")
-		delete(responses, "422")
-	case "/api/core/v1/brand-toolkits/{brand_id}/{component}/content", "/api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content":
-		op["description"] = "Employee session and current P4 view permission for the enrolled scope. Verify and stream the published Core NAS installation package."
-		if path == "/api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content" {
-			op["description"] = "Employee session and current P4 view permission. Verify and stream the published installation package for the brand and application."
-		}
-		responses["200"] = map[string]any{
-			"description": "Verified ZIP attachment",
-			"content":     map[string]any{"application/zip": map[string]any{"schema": map[string]string{"type": "string", "format": "binary"}}},
-			"headers": map[string]any{
-				"Content-Length": map[string]any{"schema": map[string]any{"type": "integer", "minimum": 1}},
-				"X-File-SHA256":  map[string]any{"schema": map[string]any{"type": "string", "pattern": "^[0-9a-f]{64}$"}},
-			},
-		}
-		responses["404"] = map[string]any{"description": "Brand is unavailable to the employee or component is unpublished"}
-		delete(responses, "409")
-		delete(responses, "422")
 	case "/api/core/v1/automation/review-recovery/{execution_id}":
 		op["description"] = "Employee or administrator checks the original assignment. Only unclaimed work may be cancelled. Unlock requires administrator access, an expired lease, matching ownership and a verified stop before export."
 		if method == "get" {
@@ -639,14 +609,6 @@ func keepProperties(object map[string]any, names ...string) {
 func commonReviewStart(object map[string]any) map[string]any {
 	keepProperties(object, "application_id", "binding_id", "brand_id", "due_at", "execution_id", "resource_generation", "scheduled_reviews", "task_id")
 	return object
-}
-
-func ruleBundleSchema() map[string]any {
-	text := map[string]any{"type": "string"}
-	return map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-		"application_id": text, "brand_id": text, "files": map[string]any{"type": "object", "additionalProperties": text},
-		"sha256": text, "task_id": text, "version": text,
-	}}
 }
 
 func expiredOfferResponse() map[string]any {

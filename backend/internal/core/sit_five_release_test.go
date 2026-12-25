@@ -43,7 +43,7 @@ func testFiveSourceRelease(t *testing.T, base Config, db *gorm.DB, vault SecretS
 	}
 	verify := func(a *App) {
 		t.Helper()
-		if !a.legacyBAPEToolkit || a.Config.PortableReviewSessions || a.Config.SharedWorkload.RapidoCollection == nil {
+		if a.Config.PortableReviewSessions || a.Config.SharedWorkload.RapidoCollection == nil {
 			t.Fatal("five release changed employee policy")
 		}
 		path := fmt.Sprintf("/service-task-workspaces/P4/%s/%s/tasks/bape-legacy-%d", bapeToolkitApp, bapeToolkitBrand, index)

@@ -25,7 +25,7 @@
 
 P1 的[公共服务](../functions/p1_platform/)提供网关授权、任务归属、文件与字典读取、表格重算及指标校验。具体日报和预览由应用独立提供。未接入的指标来源不计为零，未绑定的远程存储配置会被拒绝。公共后端已撤掉旧日报转发、合并报表和专属回调。历史登记仍参与版本核验，不能授权运行。系统联测中 P1 只核对公共权限及任务范围。
 
-**品牌按需组合调用 P1–P4 的能力，应用提供具体操作。** 品牌不固定归属某个业务域。同一种业务可以服务多个品牌。AF/HCO 作为一个品牌项目，AF（代码 `ANF`）与 HCO 保留独立的店铺范围、授权、历史任务和回执。员工只看到已获授权的范围。品牌启用不自动授予员工权限。
+**品牌按需组合调用 P1–P4 的能力，应用提供具体操作。** 品牌不固定归属某个业务域。同一种业务可以服务多个品牌。联合项目按一个品牌管理，两家店铺保留独立的店铺范围、授权、历史任务和回执。员工只看到已获授权的范围。品牌启用不自动授予员工权限。
 
 | 业务域 | 负责的业务 | 典型输入与产出 |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ P1 的[公共服务](../functions/p1_platform/)提供网关授权、任务归属
 <a id="runtime"></a>
 ## 3. 一次业务操作如何运行
 
-员工从 Portal 操作，客户端只有浏览器插件。需要本人登录态时，插件按授权采集、下载和上传。所有业务运算均在中台执行。下图表示逻辑职责，实际路由和启用条件以模块契约为准。
+员工从 Portal 操作，客户端只有浏览器插件。下图表示逻辑职责。公共插件仅负责设备登记、连接、心跳和版本。需要本人登录态时，由获准的项目插件按权限采集、上传和下载，业务运算均在中台执行。实际路由和启用条件以模块契约为准。
 
 ```mermaid
 flowchart TD
@@ -75,9 +75,7 @@ flowchart TD
 | Core | 统一管理员工、品牌、权限、任务生命周期、排期与派发、文件授权、操作回执和审计。通用状态与品牌业务结论分开保存和核对 | [Core 契约](../backend/docs/API_CONTRACT.md) · [数据库](../backend/docs/DATABASE.md) |
 | Functions 与业务模块 | 各域持有自己的业务模型、校验、计算与结果语义。按契约使用公共能力，不能直接修改 Core 权限表 | [业务契约](../functions/docs/API_CONTRACT.md) · [数据边界](DATABASE.md) |
 | 浏览器公共插件 | 本人确认设备登记，管理中台连接、心跳与版本。业务接单、采集和回传按各专项另验，登录态留在浏览器内 | [插件清单](../frontend/public-extension/extension/manifest.json) · [接入说明](../sdk/README.md) |
-| RAPIDO 历史方案（暂缓） | P3 按场确认常规促销标准，插件从本人商家页面只读采集，P4 引用对应版本核对。优惠券立即任务另需本人逐单指定浏览器和人工复核 | [工作台](RAPIDO_PROMOTION_REVIEW_PLAN.md) · [接口](../functions/docs/API_CONTRACT.md#rapido-platform) |
-| BAPE 店 22 价格核验（专项） | 本人确认后，浏览器插件采集全部商品和规格，P4 核对清单与原表、计算差异并归档。登录信息保留在浏览器内，历史任务仍从原任务查看，不修改价格 | [插件说明](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/frontend/anf-extension/README.md) · [核价契约](../functions/docs/API_CONTRACT.md) |
-| AF/HCO 活动复查插件（专项） | 复用现有中台和先锋页面，不新增执行页。插件经中台页面领取任务、上报进度与证据，先锋登录信息留在浏览器。P4 按原表预览重算差异和活动交集，沿用原准备任务保存记录 | [插件说明](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/frontend/anf-extension/README.md) · [查询范围](https://github.com/srinnnn/ops-platform-v2/blob/7306631645d973796cc2326f08043a47438cc8da/frontend/anf-extension/PIONEER_API.md) |
+| 项目接入 | 在独立分支维护规则、原始输入和结果，复用授权、原单恢复及归档。公共版本不携带专属页面、工作区绑定或业务处理器 | [历史实现及适用范围](https://github.com/srinnnn/ops-platform-v2/blob/1675bc5c2379bda4606941863f1b46562d7fa1b1/docs/PLATFORM.md#L78-L80) |
 
 追踪一项工作时，先确定员工、品牌、应用与操作，再关联任务、各次执行、输入和结果文件、回执与审计。数据库结构按[迁移规则](../governance/zh-CN/migration.md)逐步升级。仓库只保留脱敏说明和证据引用。
 
@@ -109,7 +107,7 @@ flowchart TD
 | P2 素材处理 | 明确批次任务与单个文件的关系，记录处理结果及文件授权 | 核对批次结论、可下载产物及下载审计。文件数不能替代任务数 |
 | P3 预览与配置 | 区分只读查看、保存和获准执行，按契约记录动作、配置版本与回执 | 预览不能增加发布成功数。写入以读回的版本为准 |
 | P4 复查 | 关联采集执行、业务核验与结果归档。插件与中台沿用同一业务任务标识 | 分开核对执行状态、复核结论和文件。发现差异与执行失败分开表达 |
-| AF/HCO 插件复查 | P4 按本人、品牌、应用及店铺读回原任务，关联活动和原表预览 | 复查工作台和执行记录展示同一任务，不能重复计数。执行完成只表示已保存核对结果，优惠叠加和标签独立有效期仍待确认。管理统计范围见[接入清单](ADMIN-COVERAGE.md#anf-extension) |
+| 项目插件复查 | 按本人、品牌、应用和店铺取回原任务及输入依据 | 工作台和执行记录中的同一任务只计一次。核对完成不能代替待确认的业务结论。见[接入清单](ADMIN-COVERAGE.md#project-extension) |
 | 浏览器插件与后台服务 | 分别记录插件采集、传输和中台计算的状态及耗时。运行日志脱敏 | 从任务追溯执行与回执。插件在线、请求成功均不能替代业务完成 |
 
 ### 接线与验证顺序
@@ -144,7 +142,7 @@ flowchart TD
 
 1. **先确定员工要得到什么。** 查找已有入口和相近应用，确定品牌、业务域、输入和最终产出。
 2. **核实已发布 SDK 能否满足。** 能满足的由品牌项目独立完成。先验证接口组合、配置及授权范围。确有公共能力缺口才转为中台项目，说明现有接口为何不足。任何公共 SDK 开发均须由钱陈[逐项事前批准](SDK-GOVERNANCE-PLAN.md#approval)，批准前仅调查和规划。
-3. **确定验收范围。** 固定本次候选和依赖版本，验收当前功能并回归原流程，覆盖中台、全部已接入品牌和公共插件。AF/HCO 的两个店铺范围分别核验。本机验收、GitHub 合并、公司 SIT 真实业务与生产发布分别记录。
+3. **确定验收范围。** 固定本次候选和依赖版本，验收当前功能并回归原流程，覆盖中台、全部已接入品牌和公共插件。联合项目的两个店铺范围分别核验。本机验收、GitHub 合并、公司 SIT 真实业务与生产发布分别记录。
 4. **把结论留在仓库。** 在[原有任务卡](templates/MODULE_DELIVERY.md)记录选择和证据。长期方向、组件职责、运行链路或部署边界变化时，同一 PR 更新本页和受影响契约。临时计划、单项故障和当天进度留在任务记录、Issue 或 PR。
 
 本页汇总[基础边界](../governance/zh-CN/foundation-boundary.md)和[规则索引](../RULES-INDEX.md)中的决定。遇到差异，核对已批准 ADR、版本化契约和实际实现，记录偏差。方向性描述不授予发布或数据操作权限。
@@ -154,13 +152,11 @@ flowchart TD
 
 One employee workspace serves authorized brands and applications. Superadmins manage access and trace operations. Deliver one complete workflow first, then reuse proven capabilities for the next brand. Keep infrastructure proportional to measured needs.
 
-For BAPE shop 22, new price checks use the registered browser to collect all products and variants after explicit approval. P4 verifies the inventory and compares prices without changing them. Existing tasks retain their original execution path.
+The public extension currently covers device registration, connection, heartbeat and version checks. Verify project-specific collection, transfer and recovery against the authorized project revision and the original task.
 
-For RAPIDO promotions, the candidate uses the employee’s browser for read-only collection. P4 compares each activity with its confirmed P3 version. Immediate coupon tasks require a designated browser, per-task approval and human review.
+Brands combine P1 data, P2 assets, P3 configuration and P4 review through approved contracts. Brand projects own their specific rules, templates and workflows. Treat the joint project as one brand. Preserve the original identifiers, permissions, tasks and receipts for its two shop scopes. Verify both separately.
 
-Brands combine P1 data, P2 assets, P3 configuration and P4 review through approved contracts. Brand projects own their specific rules, templates and workflows. AF/HCO is one brand project with two independent shop scopes. Preserve the original ANF (AF) and HCO identifiers, permissions, tasks and receipts. Verify both scopes separately.
-
-Portal presents the workspace. Core manages identity, authorization, tasks, file access, receipts and audit. The browser extension is the only employee-side client. It collects and transfers raw inputs within the approved scope and keeps the login session in the browser. The platform independently parses files, maps fields, calculates prices, compares rules and produces results. Retain [legacy Windows client records](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/employee-agent/README.md) for historical reference.
+Portal presents the workspace. Core manages identity, authorization, tasks, file access, receipts and audit. The browser extension is the only employee-side client. Authorized project extensions collect and transfer raw inputs within scope and keep the login session in the browser. The platform independently parses files, maps fields, calculates prices, compares rules and produces results. Retain [legacy Windows client records](https://github.com/srinnnn/ops-platform-v2/blob/fc15c10c379ba019dc12e81c402e7c974643fed0/employee-agent/README.md) for historical reference.
 
 Start with [platform governance](CORE-GOVERNANCE.md) and the [capability catalog](../governance/core-catalog.json). Check the [existing interfaces](SDK-INVENTORY.md) and verify published versions before relying on an SDK. Each active branch keeps its own Agent and project records. If existing SDKs suffice, the brand handles the work. Otherwise document the gap and obtain Qian Chen’s explicit approval for each public SDK change before development. See the [governance plan](SDK-GOVERNANCE-PLAN.md#roadmap) for sequencing.
 

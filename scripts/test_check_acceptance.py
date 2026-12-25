@@ -1,5 +1,6 @@
 """Exercise the installed acceptance CLI against synthetic data in disposable Git repos."""
-import base64
+import struct
+import zlib
 import copy
 import hashlib
 import json
@@ -14,11 +15,14 @@ import unittest
 
 CHECKER = Path(__file__).resolve().with_name("check_acceptance.py")
 # Synthetic 8 x 8 grayscale PNG.
-PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAAAAADhZOFXAAAAUElEQVR4nGNgYGRiZmFlY2fg4OTi5uHl"
-    "42cQEBQSFhEVE2eQkJSSlpGVk2dQUFRSVlFVU2fQ0NTS1tHV02cwMDQyNjE1M2ewsLSytrG1swcAu/gH"
-    "4WRyo/YAAAAASUVORK5CYII="
-)
+def _png_chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+PNG = (b"\x89PNG\r\n\x1a\n"
+       + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 0, 0, 0, 0))
+       + _png_chunk(b"IDAT", zlib.compress(b"".join(b"\0" + bytes(range(i, i+8)) for i in range(0, 64, 8))))
+       + _png_chunk(b"IEND", b""))
 
 
 def save(path, value):
@@ -115,6 +119,11 @@ class AcceptanceCLI(unittest.TestCase):
         path, _ = self.bundle("release")
         self.cli("release", "--evidence", str(path), "--receipt", "receipt.json")
         return path
+
+    def test_evidence_is_explicit_for_receipt_checks(self):
+        for action in ("ci", "diagnose", "release"):
+            with self.subTest(action=action):
+                self.cli(action, blocked="--evidence")
 
     def test_full_cycle_and_wrong_environment(self):
         plan = self.cli("plan")

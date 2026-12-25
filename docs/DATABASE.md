@@ -4,15 +4,15 @@ Core 的迁移账本、鉴权、回执、幂等、审计、文件元数据和 HA
 
 Core retains its Go module for migration history, authorization, receipts, idempotency, audits, file metadata and HA registration. ADR-020 governs MySQL and PostgreSQL compatibility. Isolated SQLite supports development regression tests. [Core database documentation](../backend/docs/DATABASE.md) records migration ordering and recovery constraints.
 
-P1 数据、P2 素材、P3 配置、P4 复查各由对应业务域负责。共享能力按 ADR-023 通过 Core 的已批准接口访问。P4 通过引用或快照消费 P3 结果，P3 现有预览按请求处理。此仓库迁移没有执行任何生产 DDL 或数据搬迁。
+P1 数据、P2 素材、P3 配置、P4 复查各由对应业务域负责。共享能力按 ADR-023 通过 Core 的已批准接口访问。若 P4 需消费 P3 结果，应由相应项目提供经授权的引用或快照，P3 现有预览按请求处理。此仓库迁移没有执行任何生产 DDL 或数据搬迁。
 
-P1 owns reporting data, P2 assets, P3 configuration, and P4 reviews. Access shared capabilities through the approved Core interfaces under ADR-023. P4 consumes P3 results through references or snapshots. The current P3 preview is request-scoped. No production DDL or data migration was executed for this source migration.
+P1 owns reporting data, P2 assets, P3 configuration, and P4 reviews. Access shared capabilities through the approved Core interfaces under ADR-023. Projects using P3 results in P4 must supply authorized references or snapshots. The current P3 preview is request-scoped. No production DDL or data migration was executed for this source migration.
 
-## RAPIDO 复查数据 / RAPIDO review data
+## 项目工作区 / Project workspaces
 
-中台候选沿用 [Core 任务工作区](../backend/docs/DATABASE.md#rapido-platform)，按本人和场次保存确认版本及复查报告。原本机 SQLite 标准和模拟历史各自独立，不导入中台。优惠券沿用原任务的修订和文件归档。无新增迁移。
+按本人、应用和获准数据范围核对工作区、版本、任务修订和文件归档。历史本机 SQLite 与模拟记录独立保存，不导入中台。原数据归属及迁移范围见[历史原件 / Historical source](https://github.com/srinnnn/ops-platform-v2/blob/1675bc5c2379bda4606941863f1b46562d7fa1b1/docs/DATABASE.md)。
 
-The candidate uses existing Core workspaces for employee-specific promotion versions and reports. Local SQLite and simulation records remain separate. Coupons retain their task revisions and file archives. No schema migration is added.
+Check workspace access, revisions and archives against the employee, application and authorized scope. Local simulations and SQLite records remain separate from platform data. See the linked revision for the historical migration boundary.
 
 ## 平台字典元数据存储
 

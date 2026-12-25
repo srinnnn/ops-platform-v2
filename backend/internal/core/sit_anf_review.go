@@ -80,6 +80,5 @@ func (r anfReviewRollout) start(db *gorm.DB, vault SecretStore, identity Identit
 	}
 	a.anfOnlyActivity = true
 	a.rapidoRecovery = &rapidoRecoveryGate{active: r.target, compatible: r.previous}
-	a.anfToolkits = &anfToolkitRelease{predecessors: [3]HAContract{r.previous, r.target}, directory: ANFEmployeeToolkitDirectory}
 	return a, nil
 }

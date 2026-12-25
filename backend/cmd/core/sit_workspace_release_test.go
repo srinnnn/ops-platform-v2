@@ -108,17 +108,39 @@ func TestWorkspaceActivationMarkerBeforeDatabaseAccess(t *testing.T) {
 		{prefix + time.Now().Add(2*time.Hour).UTC().Format(time.RFC3339), "WORKSPACE_ROLLOUT_REQUEST_INVALID"},
 		{prefix + time.Now().Add(time.Minute).UTC().Format(time.RFC3339), "WORKSPACE_ROLLOUT_REQUEST_INVALID"},
 	} {
-		for _, mode := range []string{workspaceActive, workspacePilotActive, workspacePortableActive} {
+		for _, mode := range []string{workspaceActive, workspacePilotActive, workspacePortableBridge, workspacePortableActive} {
 			r := beeReleaseStartup{workspaceMode: mode, workspaceActivation: tc.marker}
-			err := r.activateWorkspace(context.Background(), core.Config{}, core.Config{}, nil, nil)
+			err := r.rejectRetiredToolkitActivation(core.Config{})
 			if tc.code == "" && err != nil || tc.code != "" && stderrCode(err) != tc.code {
 				t.Errorf("unexpected activation result for %s: %v", mode, err)
 			}
 		}
-		r := beeReleaseStartup{workspaceMode: workspacePortableBridge, workspaceActivation: tc.marker}
-		err := r.stagePortableToolkits(context.Background(), core.Config{}, core.Config{}, nil, nil, nil)
-		if tc.code == "" && err != nil || tc.code != "" && stderrCode(err) != tc.code {
-			t.Errorf("unexpected toolkit staging marker result: %v", err)
+	}
+}
+
+func TestRetiredToolkitActivationRefusesLiveMarkerBeforeRegistration(t *testing.T) {
+	old := sourceCommit
+	sourceCommit = strings.Repeat("a", 40)
+	t.Cleanup(func() { sourceCommit = old })
+	cfg := core.Config{Mode: "test", DatabaseDriver: "postgres", HA: &core.HAConfig{
+		ClusterID: "rsc-1zu-ops-core-sit", DeploymentEnvironment: "sit",
+		SourceVersion: sourceCommit, ExpectedDatabaseFingerprint: strings.Repeat("b", 64),
+	}, SecretProvider: &core.SecretProviderConfig{Type: "bee-env"}}
+	window := sourceCommit + "@" + cfg.HA.ExpectedDatabaseFingerprint + "@" + time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
+	for _, mode := range []string{workspaceActive, workspacePilotActive, workspacePortableBridge, workspacePortableActive} {
+		r := beeReleaseStartup{workspaceMode: mode, workspaceActivation: window}
+		if err := r.rejectRetiredToolkitActivation(cfg); err != startupFailure("BUSINESS_FUNCTION_NOT_RELEASED") {
+			t.Fatalf("%s allowed toolkit activation: %v", mode, err)
+		}
+	}
+	for _, mode := range []string{core.FiveReleaseActive, core.FiveReleaseRestore, core.FiveReleaseCompatibleRestore, core.FiveReleasePreviousRestore, core.ANFReviewActive} {
+		r := beeReleaseStartup{workspaceMode: mode, workspaceActivation: window + "|" + mode}
+		if err := r.rejectRetiredToolkitActivation(cfg); err != startupFailure("BUSINESS_FUNCTION_NOT_RELEASED") {
+			t.Fatalf("%s allowed unverified registration: %v", mode, err)
+		}
+		r.workspaceActivation = window + "|" + core.FiveScopeActive
+		if err := r.rejectRetiredToolkitActivation(cfg); err != startupFailure("WORKSPACE_ROLLOUT_REQUEST_INVALID") {
+			t.Fatalf("%s accepted an unrelated activation marker: %v", mode, err)
 		}
 	}
 }

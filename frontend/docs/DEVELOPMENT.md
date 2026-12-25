@@ -90,15 +90,15 @@ python -B -X utf8 -m unittest discover -s tools -p test_check_prototype.py -v
 
 用已授权的测试请求逐项核对 Core 及 P1 至 P4 的既有 API。私有接口仍须验证会话、品牌与操作权限，接口可用性和设备接单另行验证。Portal 镜像构建时通过 `tools/bee-build-image.sh` 在隔离网络中核对页面与服务接口的实际返回。
 
-### 碧柔任务入口本机联验
+### 工作区入口本机联验
 
-仅在回环隔离环境使用 `npm run build -- --mode local-biore`。当前配对 Core 默认仍返回 NOT_RELEASED；仅隔离HTTP夹具可在真实鉴权通过后，为固定合成品牌/应用适配入口响应，该适配必须在证据中明确记录，不代表默认构建或历史业务已开放。使用合成 OIDC、品牌授权、独立数据库和本机 P4 服务。默认 Portal 构建须确认不包含碧柔入口分包，默认 Core 与基础镜像均拒绝专项入口。
+核对默认构建不包含专用入口分包，未登记的任务入口须保持关闭。隔离夹具的适配必须在证据中注明，不能用于证明正式环境已开通。[旧版本专项联验记录](https://github.com/srinnnn/ops-platform-v2/blob/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/frontend/docs/DEVELOPMENT.md#L93-L101)只对应旧构建。
 
 ### A17 本机任务提醒联调
 
 配对 Core 需要0022通知能力、0023请求语义迁移及带 execution_id 的通知回执引用。本轮只改任务参数传递和原操作恢复，不改确认版Demo布局或样式。准备页沿用创建弹窗的执行时间，避免后续修改时间与已选提醒冲突。
 
-运行类型检查、taskNotifications/operations.notification、TaskLaunch.local、TaskNotificationFields、BioreReview 定向回归后，分别构建默认基础版和 local-biore；默认构建不能包含专项入口分包。浏览器联验使用隔离PostgreSQL、合成身份和假发送器，必须点击创建任务并查回通知及ACK回执。此证据不等于真实UAC、真实群通知或上海SIT验收。
+检查类型、通知字段、权限拒绝和原操作恢复，并核对默认构建产物。浏览器联验应在已批准的隔离环境使用合成身份和假发送器，实际创建任务并读回通知及 ACK 回执。隔离结果不能证明真实身份、真实消息送达或 SIT 验收通过。
 
 通用任务名称通过配对Core0024独立名称表及员工元数据接口接线；业务敏感操作服务端审批仍未接入。选择敏感操作时禁止创建，并明确说明审批未接入，不能静默忽略或冒称已完成审批。不能据本次提醒接线宣称A17整版已完成。
 

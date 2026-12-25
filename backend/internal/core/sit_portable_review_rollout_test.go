@@ -73,9 +73,6 @@ func TestSITPortableReviewPinsDeployedPilotProfile(t *testing.T) {
 	if code, err := ActivateSITPortableReview(base, next, seed.DB, vault, nil); code != "WORKSPACE_ROLLOUT_TARGET_MISMATCH" || err == nil {
 		t.Fatalf("non-PostgreSQL activation accepted: %s %v", code, err)
 	}
-	if code, err := StageSITPortableReviewToolkits(base, next, seed.DB, vault, vault, nil); code != "WORKSPACE_ROLLOUT_TARGET_MISMATCH" || err == nil {
-		t.Fatalf("non-PostgreSQL toolkit staging accepted: %s %v", code, err)
-	}
 }
 
 func TestSITPortableReviewMigrationAndRegistrySwitch(t *testing.T) {
@@ -141,18 +138,6 @@ func TestSITPortableReviewMigrationAndRegistrySwitch(t *testing.T) {
 	if err := MigrateTaskWorkspaces(seed.DB); err != nil {
 		t.Fatal(err)
 	}
-	stageCalls := 0
-	stagePublisher := func() error { stageCalls++; return nil }
-	for range 2 {
-		code, err := stageSITPortableReviewToolkits(seed.DB, rollout, stagePublisher)
-		if err != nil || code != "PORTABLE_REVIEW_TOOLKITS_STAGED" {
-			t.Fatalf("toolkit staging did not complete: %s %v", code, err)
-		}
-		checkRegistration(prior, false)
-	}
-	if code, err := stageSITPortableReviewToolkits(seed.DB, rollout, func() error { return errors.New("fixture failure") }); code != "WORKSPACE_ROLLOUT_TOOLKIT_FAILED" || err == nil {
-		t.Fatalf("toolkit staging hid publication failure: %s %v", code, err)
-	}
 	checkRegistration(prior, false)
 	settings := &haBridge{predecessor: &prior, successor: successor, requiredSuccessorSchema: reviewSessionSchema}
 	bridge, err := newApp(base, seed.DB, vault, seed.Identity, settings)
@@ -204,9 +189,6 @@ func TestSITPortableReviewMigrationAndRegistrySwitch(t *testing.T) {
 		t.Fatalf("activation failed: %s %v", code, err)
 	}
 	checkRegistration(successor, true)
-	if code, err := stageSITPortableReviewToolkits(seed.DB, rollout, stagePublisher); code != "WORKSPACE_ROLLOUT_CONTRACT_MISMATCH" || err == nil || stageCalls != 2 {
-		t.Fatalf("staging ran after authorization activation: %s %v (%d writes)", code, err, stageCalls)
-	}
 	ready(bridge)
 	restartBridge, err := newApp(base, seed.DB, vault, seed.Identity, settings)
 	if err != nil {

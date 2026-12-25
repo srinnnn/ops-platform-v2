@@ -16,7 +16,13 @@ const employee = {employee_id:'preview',name:'本地演示 · 管理员',is_supe
 const app = {application_id:'daily',module_id:'P1',name:'日报',actions:['view'],active:true,revision:1};
 const page = (items, next_cursor = null) => ({items,next_cursor});
 const norm = value => (value ?? '').trim().replace(/\s+/gu, ' ').toLowerCase();
-const sharedAlias = alias => ['af&hco','爱茉莉&coach'].includes(norm(alias));
+const aliasOwners = new Map();
+for (const brand of brands) {
+  for (const key of new Set(brand.aliases.map(norm))) {
+    aliasOwners.set(key, (aliasOwners.get(key) ?? 0) + 1);
+  }
+}
+const sharedAlias = alias => aliasOwners.get(norm(alias)) > 1;
 
 function matchingBrands(query) {
   const q = norm(query);

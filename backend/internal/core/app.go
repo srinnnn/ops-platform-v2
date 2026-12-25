@@ -387,7 +387,6 @@ func newApp(c Config, db *gorm.DB, v SecretStore, identity IdentityProvider, bri
 	a.runtimeObservation = newRuntimeObservation(c)
 	a.DB = db.Session(&gorm.Session{Logger: runtimeObservationLogger{a.runtimeObservation}})
 	db = a.DB
-	a.legacyBAPEToolkit = useLegacyBAPEToolkit(c, os.Getenv("OPS_CORE_SIT_BAPE_COLLECTOR_SHA256"))
 	if c.FieldDictionary.postgresStore() {
 		var version SchemaMigration
 		if err := db.First(&version, "version = ?", FieldDictionarySchemaVersion).Error; err != nil {

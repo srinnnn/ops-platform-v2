@@ -18,7 +18,7 @@ related_adrs: "ADR-019 APPROVED；真实数据库/身份/运行契约独立"
 
 - Repository=srinnnn/ops-core；Branch=feature/ops-core-backend-go-v1。
 - 开始时本地与远端均为956e7bebdecc38e90a3a4179a4eb4d87919602c4，工作区干净，无其他未提交修改；main实读为9e4392a5207a8333515fa953310f7e1d6d7448fd，已由既有merge纳入历史。本轮不修改或合并main。
-- 文档中心 DOCUMENT_INDEX blob仍为e4af8b0aca043d2ea827c11a0aa4a2c47370593a；全文实读，当前DEVELOPMENT/GRANTED，RELEASE NOT_GRANTED。ADR-019保持Go公共核心、Python工具业务、Portal仅前端。
+- 文档中心 DOCUMENT_INDEX blob仍为 `e4af8b0aca043d2ea827c11a0aa4a2c47370593a` ；全文实读，当前DEVELOPMENT/GRANTED，RELEASE NOT_GRANTED。ADR-019保持Go公共核心、Python工具业务、Portal仅前端。
 - software-delivery-control 1.6.3完整读取，固定MANIFEST身份及原包校验器通过；它只证明Skill包，不替代产品测试。
 - 用户本次明确允许Go工具链、现有测试、静态检查、干净构建、临时OpenAPI对比、loopback和合成数据、必要修复。公司数据库/UAC/NAS/数仓/真实Worker/浏览器/B2、部署及正式候选始终未授权。
 

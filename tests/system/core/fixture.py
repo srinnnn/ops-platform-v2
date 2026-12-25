@@ -13,14 +13,13 @@ import secrets
 import sqlite3
 
 EMPLOYEE = "system-fixture-employee"
-BIORE = "f394db42f21dc0b14546113c6bad3224"
 
 # P1 checks Core permissions and task isolation with a synthetic read-only application.
 SCOPES = {
     "P1": ("p1-local-fixture-brand", "p1-local-fixture-app", ("view",)),
     "P2": ("p2-local-fixture-brand", "p2-local-fixture-app", ("view", "workbench.post")),
     "P3": ("p3-local-fixture-brand", "p3-local-fixture-app", ("view",)),
-    "P4": (BIORE, "p4-biore-review", ("view", "execute", "file.upload", "file.download")),
+    "P4": ("p4-local-fixture-brand", "p4-local-fixture-app", ("view", "execute", "file.upload", "file.download")),
 }
 
 
@@ -58,6 +57,8 @@ def prepare(args, root):
     root.mkdir(mode=0o700)
     (root / "storage").mkdir(mode=0o700)
     workload, p4 = (secrets.token_urlsafe(32) for _ in range(2))
+    if workload == p4:
+        raise ValueError("fixture requires independent synthetic workload credentials")
     refs = {
         "fixture-ha-sign": "OPS_CORE_SIGNING_KEY_V1",
         "fixture-ha-encrypt": "OPS_CORE_ENCRYPTION_KEY_V1",
@@ -108,9 +109,7 @@ def prepare(args, root):
         env_file(functions_file.resolve(), {
             "OPS_INTEGRATION_PUBLIC_ORIGIN": args.public_origin,
             "OPS_INTEGRATION_CORE_ORIGIN": "http://127.0.0.1:8000",
-            "OPS_INTEGRATION_BIORE_BRAND_ID": BIORE,
-            "OPS_P4_BIORE_WORKSPACE_SECRET": p4,
-            "OPS_BUSINESS_CORE_WORKLOAD_SECRET": workload,
+            "OPS_INTEGRATION_P4_BRAND_ID": SCOPES["P4"][0],
             "P2_CORE_BRAND_CODE": "FIXTURE",
             "P2_CORE_BRAND_ID": SCOPES["P2"][0],
             "P2_CORE_APPLICATION_ID": SCOPES["P2"][1],

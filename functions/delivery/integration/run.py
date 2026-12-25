@@ -20,7 +20,7 @@ APP = Path("/app")
 CA_BUNDLE = Path("/run/ops-integration/ca.pem")
 CORE_ORIGIN = "http://127.0.0.1:8000"
 PUBLIC_ORIGIN = "https://localhost:18443"
-BIORE_BRAND = "f394db42f21dc0b14546113c6bad3224"
+P4_FIXTURE = "p4-local-fixture-brand"
 P2_SCOPE = {
     "P2_CORE_BRAND_CODE": "FIXTURE",
     "P2_CORE_BRAND_ID": "p2-local-fixture-brand",
@@ -28,46 +28,45 @@ P2_SCOPE = {
     "P2_CORE_READ_ACTION": "view",
     "P2_CORE_POST_ACTION": "workbench.post",
 }
-WORKLOADS = (
-    "OPS_BUSINESS_CORE_WORKLOAD_SECRET",
-    "OPS_P4_BIORE_WORKSPACE_SECRET",
-)
 
 
 def health() -> None:
     client = build_opener(ProxyHandler({}))
     scopes = (
-        ("http://127.0.0.1:8080/api/health", "service", "p4"),
+        ("http://127.0.0.1:8080/openapi.json", "paths", {
+            "/api/p4/v1/tasks", "/api/p4/v1/tasks/{tid}", "/api/p4/v1/tasks/{tid}/dispatch",
+        }),
         ("http://127.0.0.1:8080/api/p3/v1/health", "authorization_configured", True),
         ("http://127.0.0.1:8766/healthz", "ok", True),
     )
     for url, key, expected in scopes:
         try:
             with client.open(url, timeout=0.5) as response:
-                if response.status != 200 or json.load(response).get(key) != expected:
+                result = json.load(response).get(key)
+                if key == "paths" and isinstance(result, dict):
+                    result = set(result)
+                if response.status != 200 or result != expected:
                     raise SystemExit("Functions application is not ready")
         except (URLError, TimeoutError, ValueError) as exc:
             raise SystemExit("Functions application is not ready") from exc
 
 
-def validate_configuration() -> dict[str, str]:
+def validate_configuration() -> None:
+    if any(os.environ.get(k) for k in ("OPS_P4_CONTAINER_PROFILE", "OPS_FIRST_PILOTS_CONFIG_JSON")):
+        raise SystemExit("Business profiles are not supported by the local fixture")
     expected = {
         "OPS_INTEGRATION_CORE_ORIGIN": CORE_ORIGIN,
         "OPS_INTEGRATION_PUBLIC_ORIGIN": PUBLIC_ORIGIN,
-        "OPS_INTEGRATION_BIORE_BRAND_ID": BIORE_BRAND,
+        "OPS_INTEGRATION_P4_BRAND_ID": P4_FIXTURE,
         **P2_SCOPE,
     }
     for name, value in expected.items():
         if os.environ.get(name) != value:
             raise SystemExit(f"Unsupported Functions integration setting {name}")
-    workloads = {name: os.environ.get(name, "") for name in WORKLOADS}
-    if (len(set(workloads.values())) != len(WORKLOADS) or not all(workloads.values())):
-        raise SystemExit("Distinct synthetic workload credentials are required")
     try:
         ssl.create_default_context(cafile=str(CA_BUNDLE))
     except (OSError, ValueError) as exc:
         raise SystemExit("Functions integration CA is unavailable") from exc
-    return workloads
 
 
 def base_environment() -> dict[str, str]:
@@ -80,15 +79,16 @@ def base_environment() -> dict[str, str]:
     }
 
 
-def shared_command(work: Path, workloads: dict[str, str]):
+def shared_command(work: Path):
     profile = work / "functions.json"
     profile.write_text(json.dumps({
-        "mode": "biore_web",
-        "public_origin": PUBLIC_ORIGIN,
-        "biore_archive_core_origin": PUBLIC_ORIGIN,
+        "mode": "local_synthetic",
+        "core_url": CORE_ORIGIN,
+        "root": str(work / "p4-data"),
+        "identities": {},
     }), encoding="utf-8")
     env = {
-        **base_environment(), **workloads,
+        **base_environment(),
         "OPS_FUNCTIONS_P3_PREVIEW": "1",
         "OPS_P3_CORE_ORIGIN": CORE_ORIGIN,
         "OPS_P3_PUBLIC_ORIGIN": PUBLIC_ORIGIN,
@@ -127,7 +127,7 @@ def stop_process(child: subprocess.Popen) -> None:
 
 
 def serve() -> None:
-    workloads = validate_configuration()
+    validate_configuration()
     stopping = False
 
     def request_stop(*_):
@@ -138,7 +138,7 @@ def serve() -> None:
     signal.signal(signal.SIGINT, request_stop)
     with ExitStack() as cleanup:
         work = Path(cleanup.enter_context(TemporaryDirectory(prefix="ops-functions-integration-")))
-        shared_args, shared_env = shared_command(work, workloads)
+        shared_args, shared_env = shared_command(work)
         p2_args, p2_env = p2_command(work)
         children = {}
         for name, command, env in (("shared", shared_args, shared_env), ("p2", p2_args, p2_env)):

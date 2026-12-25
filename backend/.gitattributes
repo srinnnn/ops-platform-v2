@@ -4,13 +4,3 @@
 internal/core/envelope.schema.json -text
 docs/execution-envelope.schema.json -text
 Jenkinsfile -text
-# Preserve release asset hashes across Git checkouts.
-delivery/core-release/biore/0.5.24/catalog.json text eol=lf
-delivery/core-release/biore/0.5.24/*.zip.part-* binary
-delivery/core-release/bape/24/catalog.json text eol=lf
-delivery/core-release/bape/24/SHA256SUMS text eol=lf
-delivery/core-release/bape/24/*.zip.part-* binary
-delivery/core-release/portable-pilot/*.delta binary
-delivery/core-release/anf-collector/*.delta binary
-delivery/core-release/anf-employee/*.delta binary
-delivery/core-release/pilot/collector/*.delta binary

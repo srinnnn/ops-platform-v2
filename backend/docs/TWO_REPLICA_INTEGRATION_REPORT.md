@@ -22,7 +22,7 @@ related_adrs: "ADR-019、ADR-020（APPROVED）"
 
 ## 初始 M5 记录（历史）
 
-TASK=OPS_CORE_COMPLETE_DELIVERY_V1/M5；BRANCH=feature/ops-core-two-replica-runtime-v1；BASE=c7b66613a6e4f736c87604bcbadbf480c7bff0c7，中央main36c12d5067af2f6288642bb99a25ab9dc4f5daf9。DEVELOPMENT/GRANTED，生产/RELEASE/RC不授权。用户最新授权M2–M8独立分支并行，UAC/真实DB/NAS测试暂缓，双节点明确选择“先测本机两独立进程（SQLite 合成）”。M1 PR8仍Draft，不将未合并日志代码混入本分支。
+TASK=OPS_CORE_COMPLETE_DELIVERY_V1/M5；BRANCH=feature/ops-core-two-replica-runtime-v1；BASE= `c7b66613a6e4f736c87604bcbadbf480c7bff0c7` ，中央main `36c12d5067af2f6288642bb99a25ab9dc4f5daf9` 。DEVELOPMENT/GRANTED，生产/RELEASE/RC不授权。用户最新授权M2–M8独立分支并行，UAC/真实DB/NAS测试暂缓，双节点明确选择“先测本机两独立进程（SQLite 合成）”。M1 PR8仍Draft，不将未合并日志代码混入本分支。
 
 本批重新读取固定Skill1.6.3、refs23/24/25与适用模板，MANIFEST固定f70b17c209046cd9adce02cc3fccccc59bdd7eec83ff5c8aa1f9505a4bef6b59、关键哈希/原validator及独立完整包测试通过（每批当前receipt，162项159PASS/3主机symlinkSKIP）；不引用旧包测试替代。本批是组件验证，前端/公司负载均衡/真实数据库不在当前执行范围。
 

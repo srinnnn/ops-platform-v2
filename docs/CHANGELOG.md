@@ -24,49 +24,19 @@ The candidate makes GitHub runs manual. Before merging the existing branch throu
 
 The working branch adds a Core inventory and checks for change scope and receipt consistency. No runtime or deployment change.
 
-## 2026-12-22 · RAPIDO 常规促销与优惠券（中台源码候选）
+## 历史记录 / Historical entries
 
-配置工作台可按活动编号确认满减或满件折标准。复查工作台可通过员工插件只读取数，核对设置、商品范围和品牌，重开时保留原版本和差异。排除清单等证据不足时仍待核对。优惠券立即任务可逐单指定本人浏览器，保留人工复核和归档。原本机流程保留。未部署，未修改商家后台。
+以下旧版功能、分发与自动化说明只适用于记录当时的版本。[专项变更记录](https://github.com/srinnnn/ops-platform-v2/blob/1675bc5c2379bda4606941863f1b46562d7fa1b1/docs/CHANGELOG.md)保留原日期、版本与验收状态。[原规划与对应测试](https://github.com/srinnnn/ops-platform-v2/tree/1675bc5c2379bda4606941863f1b46562d7fa1b1/docs)按当时的文件树追溯。原有权限、原单保护与待验证项在项目分支逐项复核。
 
-## 2026-12-22 · BAPE 店铺 22 核价（源码候选）
-
-在原创建任务入口上传目标价表，核对编码与价格列后确认。浏览器插件从已登录的智慧商城采集全部商品及规格，中台按原规则核价，不修改商品价格。导出期间清单变化或原件明确被拒时，中台核实停止和签收后显示失败原因。回执待确认时请保留原单，切勿重复导出。尚未发布或实店验收。
-
-## 2026-12-22 · RAPIDO 常规促销多场复查（本机候选）
-
-在原工作台按编号选择获准的满减或满件折活动。每场独立确认标准，复查时自动读取本场最新设置和商品，列出差异及采集时间。仅有品牌汇总或未核实排除清单时，保留待核提示。原单场快照、独立报告、手工预览和本地模拟继续可用。商家后台只读，未上线。
-
-## 2026-12-21 · RAPIDO 常规促销标准文件与自动比对（本机候选）
-
-仅限登记的 RAPIDO 与 BEANPOLE 共用活动。配置工作台可预览 Excel，操作人员确认后在本机保留版本。复查工作台自动对照启动时的实店快照，列出档期、优惠、设置和货号差异。尚未收到独立定稿，待填项留空。商家排除清单尚未单独核验，整场待核对。本机确认不代表平台审批，不修改商家后台，未上线。
-
-## 2026-12-21 · RAPIDO 常规促销实店只读复查（本地候选）
-
-在复查工作台查看一场 RAPIDO 与 BEANPOLE 共用的满件折活动。两品牌已选商品一起核对，报告列出采集时间、档期、阶梯、商品数量与十项常规设置。缺少同场正式确认版本，整场待核对。满减尚未实店核验。未修改商家参数，未接入管理统计或上线。
-
-## 2026-12-21 · RAPIDO 常规促销版本与复查（本地模拟）
-
-在配置工作台预览满减或满件折后，可确认本场标准，模拟校验、配置并读回。复查工作台按所选版本重新读取模拟商城，列出差异并保留历次结果。版本和历史随本地服务结束清除。原有调价与促销时段、上架前、上架后、优惠券四类复查保留。未接入管理统计，未变更正式授权，未上线。
-
-## 2026-12-21 · RAPIDO 常规促销（本地候选）
-
-在配置工作台选择 RAPIDO 后，可填写档期、粘贴满减或满件折阶梯，按全部商品或指定货号预览本场标准。草稿仅供核对，不保存、不修改商城活动。正式确认和后续复查见[开发规划](RAPIDO_PROMOTION_REVIEW_PLAN.md)。原有四类复查保留，线上授权不变。
+The pinned revision retains project plans, test links and the original acceptance status. Verify permissions and recovery for each authorized project separately.
 
 ## 2026-12-20 · 数据字典标准演示（门户候选）
 
 管理中心的「数据字典」默认展示收录总览。字段每出现一次计一条，同一平台内编号相同的字段只计一个。平台字段库保留历史版本、字段来源、原文说明和待核实范围。品牌字段设置提供两个示例，可修改或复制单个字段，刷新后恢复。真实品牌数据、权限和服务端接口不变。部署与实测另行记录。
 
-## 2026-12-17 · AF 和 HCO 活动复查（本地候选）
-
-员工数字工作站 0.2.0 在已有先锋工作台后台读取商品和同期活动。建单后可关闭弹窗，如果关闭整页，需保留另一个已登录的新版中台工作台。支持取消、恢复原任务及从执行记录查看差异。展示标签的独立有效期和优惠能否叠加仍需确认。
-
 ## 2026-12-16 · 复查启动和停止确认（待现场验收）
 
-工作台按原任务显示排队、等待登录或授权失效。AF 等待促销列表稳定后再读取，HCO 复用已核对的首屏并核实末页。BAPE 接单前检查本机配置，等待本人登录。确认未导出且采集已停止后，系统保留失败原因并释放占用。管理中心可分别核实店铺和员工机状态。
-
-## 2026-12-16 · AF 复查异常中断核验
-
-新增 Windows 停机核验工具和签名校验模块。核验只针对获准恢复的单次执行，绑定本机完整启动记录、任务、末次心跳和服务端核验时间。未核实停止或清理时继续保留店铺占用。此条记录源码变更，现场结果以部署和执行记录为准。
+历史工作台按原任务显示排队、等待登录或授权失效。确认未导出且采集已停止后，保留失败原因并释放占用。管理中心可分别核实店铺和设备状态。具体启动条件见[原记录](https://github.com/srinnnn/ops-platform-v2/blob/1675bc5c2379bda4606941863f1b46562d7fa1b1/docs/CHANGELOG.md#L65)。
 
 ## 2026-12-15 · 飞书关联与通知本地候选
 
@@ -77,10 +47,6 @@ The working branch adds a Core inventory and checks for change scope and receipt
 增加[独立维护程序](../backend/docs/API_CONTRACT.md#maintenance)和 Portal 维护提示。维护期间拒绝业务请求，恢复时重新检查身份和工作范围。GitHub 自动检查维护程序的依赖、编译结果和已知漏洞。本次交付不切换环境，也不变更迁移或版本登记。
 
 A standalone Go responder rejects business requests during maintenance. Portal checks session and scope before restoring the workspace. This change does not deploy the service or run migrations.
-
-## 2026-12-15 · Rituals 新品核价（源码候选，未发布）
-
-员工在工作站选择品牌 PDF、核对页码及商品标准。统一员工端只采集两个渠道的必要字段，中台核价后提供款号和规格差异、原文、历史及明细导出。已有五品牌配置仍可单独运行。本次未改数据库、公司配置、安装包版本或下载清单。
 
 ## 2026-12-15 · 计划维护与恢复 / Planned maintenance and recovery
 
@@ -100,28 +66,6 @@ Client source and reported installer are 0.3.1. Portal still pins 0.3.0. Documen
 
 The overview now guides onboarding and architecture updates. Documentation only.
 
-## AF/HCO 一次确认执行（本地开发，尚未发布）
-
-员工可自行开启登录后后台运行。确认创建时选择本人已绑定且在线的电脑，立即任务进入队列后由指定电脑接收，定时任务到点后接收。看到登记成功后可关闭网页。电脑需保持联网，员工机和登录授权需有效。停用、退出或更换设备后不会自动改派给其他电脑。
-
-## AF/HCO 员工机与飞书提醒（待 SIT 验收）
-
-打开员工机后可查看运行状态和版本。执行中关闭窗口会最小化，结束后可退出。授权页会自动显示复查进度。
-
-勾选飞书提醒后默认选中本人，也可搜索并添加有权限的同事。所选员工会收到任务提醒和最终结论，任务本人可登录工作站查看结果文件。
-
-## AF/HCO 读取原表（待 SIT 验收）
-
-原表已解析但尚未归档时，再次点击“读取原表”可继续原草稿。归档期间可以先选工作表、价格标记和筛选列。
-
-## AF/HCO 原表下载（已在 SIT 验证）
-
-员工和管理员下载大原表时，系统分段接收并核对整份文件。文件不完整时会提示重新下载，无需重新执行复查。
-
-## AF/HCO 员工端领取复查任务（已在 SIT 验证领取）
-
-修复员工程序在等待批准时被拒绝的问题。重复领取时核对首次签发的数据来源，避免把合成验收结果当作真实采集结果。
-
 ## 腾讯有数渠道导出字段补充（待SIT验收）
 
 平台字典补充渠道报表的425条后台模型字段配置，二级渠道明细表24列与业务导出逐列同序核对，可按名称和模型编号检索并查看来源。导出列与模型记录分开展示，保留历史版本；新增报表口径原文，对同名公式冲突保留原文并提示，不自动套用。BBI订单出入库明细的导出来源仍待核实。
@@ -129,19 +73,6 @@ The overview now guides onboarding and architecture updates. Documentation only.
 ## 2026-12-11 · 修复原表预览保存后的错误提示（SIT本人合成链已验收）
 
 预览结果在保存前统一为实际传输的数据格式，避免原表范围已保存却显示服务不可用。保留同一准备任务、原件和摘要、严格回读校验、冻结准入及容量限制。SIT同一合成任务的新预览保存、冻结、排期、本人飞书接收与正式接口取消均已核实；不代表本人已读、真实采集性能、客户端或完整页面10秒响应已验收。
-
-## 2026-12-11 · AF/HCO准备流程联合适配（待联合验收）
-
-复查准备沿同一任务保存原件、筛选和确认，确认冻结后才允许派发或排期；准备草稿不进入正式复查列表。保留已有任务兼容、本人提醒、其他品牌入口和管理中心平台数据字典。联合版本尚待完整构建、SIT页面与业务验收，未证明真实复查耗时达标。
-
-## P4 三品牌接力候选（未发布）
-
-- BAPE拆分员工采集与Functions原算法核验，拒绝三品牌客户端自报业务结果；Rapido及Columbia接入原计算器、原确认与任务恢复。
-- 管理中心P4详情接入品牌范围任务、分页、全量统计和实测耗时；缺失或不可信数据保持未知。
-- 员工任务补齐逐项差异和判断依据、优惠券有效期核查；上架前后可记录“已处理／特殊要求”并取消，保留原核对结论。哥伦比亚采集可停止并从原任务继续；优惠券人工复核报告随修订保存，初次及历史文件保留。
-- 上架前可按原三列表和规则在中台生成加工表，预览、下载或用于同任务复核，原人工加工表路径保留。
-- Rapido及Columbia在采集停止、专用浏览器确实关闭并取得中台确认后才结束任务；断线时保留原任务和确认记录，状态不明不重复采集。原客户端启动入口继续支持，启动前保留原数据保护检查。
-- 尚未完成设备桥接、正式镜像及客户端、真实店铺和SIT联合验收；此候选不代表上线。
 
 ## 2026-12-11 · 飞书提醒关联登录员工（待 SIT 验收）
 
@@ -159,7 +90,7 @@ README补齐八步可执行开发流程：规则与现场恢复、任务卡、�
 
 按负责人要求删除三份已由现行API、架构和数据库说明覆盖的早期计划文档，修复Core README引用并增加docs目录入口。接口契约、Schema、迁移、安全策略、验收和历史证据保留，Git历史不重写。原构建文件映射保持原字节，文档维护仅以精确路径、原对象及变更后对象单独登记；不重新构建或部署原已验版本。
 
-负责人同时要求弃用无用支线。README增加开发历史与分支用途，记录全部可见远端和本地命名分支；完成分支退役，过期三目标方案退出开发入口并关闭旧PR #4，原生源码参照和AF/HCO在研现场保留。不删除分支、提交、工作树或未提交内容。
+负责人同时要求弃用无用支线。README增加开发历史与分支用途，记录全部可见远端和本地命名分支；完成分支退役，过期三目标方案退出开发入口并关闭旧PR #4，原生源码参照和在研专项现场保留。不删除分支、提交、工作树或未提交内容。
 
 ## 2026-12-08 · 完整Demo与项目README入口
 
@@ -199,22 +130,17 @@ Import the verified Portal/Core application sources by Git blob and file mode, r
 
 员工可在工作站提交使用问题与改进建议，查看自己的处理进展。员工可选择具体品牌和应用，也可提交工作站通用反馈。管理员可在管理中心查看反馈对象、回复并标记处理状态。
 
-
 ## 节点 6 后续 · 执行耗时与品牌数据字典
 
 员工可在任务详情查看已记录的耗时；管理员可在效率分析查看有效样本。数据工作台和管理中心可按品牌权限查询数仓字段及口径。公司测试环境交付、数据库迁移及回退继续单独验收。
 
 ## 工作站整体验收
 
-员工总览按品牌展示已授权的日报、素材自动任务和复查。碧柔复查支持以当前员工和原任务绑定预约执行。管理驾驶舱保留统计来源与覆盖范围提示。本机入口分别为员工工作站和管理员综合驾驶舱。
+员工总览按品牌展示已授权的日报、素材自动任务和复查。原试点复查支持以当前员工和原任务绑定预约执行。管理驾驶舱保留统计来源与覆盖范围提示。本机入口分别为员工工作站和管理员综合驾驶舱。
 
 ## 数字工作站节点 3 · 本机候选
 
-员工可以按授权进入日报、货号素材查询、价格和排序预览、碧柔复查。个人记录可打开原日报、查看已归档报数、续办未完成归档的报数任务。公司服务接入及正式业务样本尚待联调。
-
-## 2026-12-02 · 数字工作站碧柔复查
-
-节点 1 已验收。员工可在碧柔品牌下创建复查、核对机制表、跟踪执行并查看归档结果。执行记录和重新登录可返回同一任务。节点 2 已提供本机合成验收入口。综合驾驶舱、业务运行和品牌运营读取 Core 今日任务统计。本机合成复查在这三个入口共用同一份任务记录。
+员工可以按授权进入日报、货号素材查询、价格和排序预览、试点复查。个人记录可打开原日报、查看已归档报数、续办未完成归档的报数任务。公司服务接入及正式业务样本尚待联调。
 
 ## 2026-12-01 · GitHub 同版本构建 / GitHub builds at one revision
 
@@ -264,9 +190,9 @@ Windows 独立验证中，Portal 284 项测试通过。Core 默认套件 346 项
 
 On Windows, 284 Portal tests passed. The default Core suite passed 346 and skipped eight. Three site-profile assertions passed separately with controlled input. The native Core binary migrated isolated SQLite, returned 200 on health and 401 on anonymous employee endpoints. Authorization regression verified 26 brands and zero visible to an unassigned employee. Synthetic Functions regression passed 12 P1, 23 P2, 10 P3 and 53 P4 tests, plus one P3 shared-listener compatibility test. The earlier three-image smoke used P4-only Functions. The current externally supplied offline build inputs and four-domain runtime await image verification.
 
-P2 同源 CSRF 七项前端测试通过。新增独立 ANF/HCO P1 日报候选及四项合成测试。
+P2 同源 CSRF 七项前端测试通过。同期独立日报候选及四项合成测试见[历史原件](https://github.com/srinnnn/ops-platform-v2/blob/1675bc5c2379bda4606941863f1b46562d7fa1b1/docs/CHANGELOG.md#L267)。
 
-Seven P2 same-origin CSRF client tests passed. Added the independent ANF/HCO P1 daily-report candidate and its four synthetic tests.
+Seven P2 same-origin CSRF client tests passed. The accompanying reporting candidate and four synthetic tests are recorded in the original revision.
 
 接入可选的 P3 只读预览共享监听器和 Portal 本地代理，默认关闭。原 WSGI 与 ASGI 复用同一授权和预览处理。P2 与真实本地 Core 经隔离 HTTPS 代理的 29 项检查通过，使用合成员工和会话。
 

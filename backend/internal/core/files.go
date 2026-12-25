@@ -216,11 +216,11 @@ type fileDownload struct {
 }
 
 func (a *App) registerFiles() {
-	a.Auth("GET /api/core/v1/brand-toolkits/{brand_id}", a.listBioreToolkit)
-	a.Mux.HandleFunc("GET /api/core/v1/brand-toolkits/{brand_id}/{component}/content", a.downloadBioreToolkit)
-	a.Auth("GET /api/core/v1/application-toolkits/{brand_id}/{application_id}", a.listApplicationToolkit)
-	a.Mux.HandleFunc("GET /api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content", a.downloadApplicationToolkit)
-	a.Mux.HandleFunc("GET /api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content/{sha256}", a.downloadApplicationToolkit)
+	a.Auth("GET /api/core/v1/brand-toolkits/{brand_id}", a.denyRetiredToolkit)
+	a.Auth("GET /api/core/v1/brand-toolkits/{brand_id}/{component}/content", a.denyRetiredToolkit)
+	a.Auth("GET /api/core/v1/application-toolkits/{brand_id}/{application_id}", a.denyRetiredToolkit)
+	a.Auth("GET /api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content", a.denyRetiredToolkit)
+	a.Auth("GET /api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content/{sha256}", a.denyRetiredToolkit)
 	a.Mux.HandleFunc("POST /api/core/v1/files", a.uploadFile)
 	a.Auth("POST /api/core/v1/files/metadata", func(tx *gorm.DB, r *http.Request, p Principal) (any, error) {
 		var b fileRegistration

@@ -1,21 +1,15 @@
 package core
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"io"
 	"os"
 	"time"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 const antaImageDirectory = "anta-workbench-images-v1"
-const antaImageLifetime = 48 * time.Hour
 
 // Key binds the employee and the caller's stable image ID. At expiry only Key and Name survive.
 type antaImage struct {
@@ -25,10 +19,6 @@ type antaImage struct {
 	ExpiresAt *time.Time `gorm:"index:ix_anta_image_expiry"`
 }
 
-// Preserve the issued ID as part of the owner-scoped key after expiry.
-func antaImageKey(brand, employee, id string) string {
-	return id + digest([]string{"anta.workbench.image.v1", brand, antaImageApp, employee, id})
-}
 func validAntaKey(key string) bool {
 	return len(key) == 96 && validUploadKey(key[:32]) && validSHA256(key[32:])
 }
@@ -109,7 +99,8 @@ func validateInstalledAntaImages(db *gorm.DB) error {
 	return nil
 }
 
-func readAntaImageBinding(db *gorm.DB, brandID string) error {
+// CheckAntaImageBinding validates the existing scope without installing or changing it.
+func CheckAntaImageBinding(db *gorm.DB, brandID string) error {
 	var binding antaImageBinding
 	if err := db.Take(&binding, "purpose = ?", antaImageDirectory).Error; err != nil || !validUploadKey(binding.BrandID) {
 		return errors.New("ANTA_IMAGE_SCOPE_MISSING")
@@ -120,69 +111,17 @@ func readAntaImageBinding(db *gorm.DB, brandID string) error {
 	return nil
 }
 
-func MigrateAntaImages(db *gorm.DB, brandID string) error {
-	if !validUploadKey(brandID) {
-		return errors.New("ANTA_IMAGE_SCOPE_INVALID")
-	}
-	return withMigrationLock(db, func(tx *gorm.DB) error {
-		if err := checkHASchema(tx); err != nil {
-			return err
-		}
-		return tx.Transaction(func(tx *gorm.DB) error {
-			// #45 rejects unknown entries in its shared schema ledger. The
-			// dedicated table is versioned independently so rollback can open the existing database.
-			if !tx.Migrator().HasTable(&antaImageBinding{}) {
-				if tx.Migrator().HasTable(&antaImage{}) {
-					return errors.New("ANTA_IMAGE_SCOPE_MISSING")
-				}
-				var count int64
-				err := tx.Model(&BrandApplication{}).
-					Joins("JOIN brands ON brands.id = brand_applications.brand_id").
-					Joins("JOIN applications ON applications.id = brand_applications.application_id").
-					Where("brands.id = ? AND brands.status = ? AND applications.id = ? AND applications.module_id = ? AND applications.active = ? AND brand_applications.active = ?", brandID, "ACTIVE", antaImageApp, "P2", true, true).
-					Count(&count).Error
-				if err != nil {
-					return err
-				}
-				if count != 1 {
-					return errors.New("ANTA_IMAGE_SCOPE_UNREGISTERED")
-				}
-				if err := tx.Migrator().CreateTable(&antaImageBinding{}); err != nil {
-					return err
-				}
-				if err := tx.Create(&antaImageBinding{Purpose: antaImageDirectory, BrandID: brandID}).Error; err != nil {
-					return err
-				}
-			}
-			if err := readAntaImageBinding(tx, brandID); err != nil {
-				return err
-			}
-			if !tx.Migrator().HasTable(&antaImage{}) {
-				if err := tx.Migrator().CreateTable(&antaImage{}); err != nil {
-					return err
-				}
-			}
-			return validateAntaImageSchema(tx)
-		})
-	})
-}
-
 type antaImageStore struct {
 	app   *App
 	clock func() time.Time
 }
 
-func (s *antaImageStore) root(create bool) (*os.Root, error) {
+func (s *antaImageStore) root() (*os.Root, error) {
 	parent, err := openSharedNAS(s.app.Config)
 	if err != nil {
 		return nil, err
 	}
 	defer parent.Close()
-	if create {
-		if err := parent.Mkdir(antaImageDirectory, 0700); err != nil && !errors.Is(err, os.ErrExist) {
-			return nil, err
-		}
-	}
 	before, err := parent.Lstat(antaImageDirectory)
 	if err != nil {
 		return nil, err
@@ -202,34 +141,6 @@ func (s *antaImageStore) root(create bool) (*os.Root, error) {
 	return dir, nil
 }
 
-func antaReadFile(root *os.Root, row antaImage, limit int64) ([]byte, error) {
-	if !validAntaKey(row.Key) || row.SHA256 == nil {
-		return nil, fail("FILE_INTEGRITY_ERROR", 503)
-	}
-	info, err := root.Lstat(row.Key)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > limit {
-		return nil, fail("FILE_INTEGRITY_ERROR", 503)
-	}
-	file, err := root.Open(row.Key)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	opened, err := file.Stat()
-	if err != nil || !os.SameFile(info, opened) {
-		return nil, fail("FILE_INTEGRITY_ERROR", 503)
-	}
-	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
-	sum := sha256.Sum256(raw)
-	if err != nil || int64(len(raw)) != info.Size() || hex.EncodeToString(sum[:]) != *row.SHA256 {
-		return nil, fail("FILE_INTEGRITY_ERROR", 503)
-	}
-	return raw, nil
-}
-
 func removeAntaFile(root *os.Root, key string) error {
 	info, err := root.Lstat(key)
 	if errors.Is(err, os.ErrNotExist) {
@@ -242,80 +153,6 @@ func removeAntaFile(root *os.Root, key string) error {
 		return fail("UNSAFE_STORAGE_PATH", 503)
 	}
 	return root.Remove(key)
-}
-
-// The caller holds the database row lock. A killed upload leaves at most a
-// deterministic partial file attached to the committed reservation.
-func (s *antaImageStore) writeFile(row antaImage, raw []byte) error {
-	dir, err := s.root(true)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	if _, err = antaReadFile(dir, row, s.app.Config.MaxFileBytes); err == nil {
-		return nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	part := row.Key + ".part"
-	if err := removeAntaFile(dir, part); err != nil {
-		return err
-	}
-	file, err := dir.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(file, bytes.NewReader(raw))
-	if err == nil {
-		err = file.Sync()
-	}
-	closeErr := file.Close()
-	if err = errors.Join(err, closeErr); err != nil {
-		return err
-	}
-	return dir.Rename(part, row.Key)
-}
-
-func (s *antaImageStore) put(ctx context.Context, row antaImage, raw []byte, check func(*gorm.DB) error) (antaImage, bool, error) {
-	db := s.app.DB.WithContext(ctx)
-	// Reserve durably before touching NAS so every partially written byte
-	// belongs to a recoverable database row even after an interrupted commit.
-	created := false
-	err := coreTransaction(db, func(tx *gorm.DB) error {
-		if err := check(tx); err != nil {
-			return err
-		}
-		q := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
-		created = q.RowsAffected == 1
-		return q.Error
-	})
-	if err != nil {
-		return antaImage{}, false, err
-	}
-	var saved antaImage
-	err = coreTransaction(db, func(tx *gorm.DB) error {
-		if err := lock(tx).Take(&saved, "key = ?", row.Key).Error; err != nil {
-			return err
-		}
-		if err := check(tx); err != nil {
-			return err
-		}
-		if !s.live(saved) {
-			return fail("IMAGE_EXPIRED", 410)
-		}
-		if saved.Name != row.Name || saved.SHA256 == nil || *saved.SHA256 != *row.SHA256 {
-			return fail("IMAGE_ID_CONFLICT", 409)
-		}
-		if err := s.writeFile(saved, raw); err != nil {
-			return err
-		}
-		if !s.live(saved) {
-			return fail("IMAGE_EXPIRED", 410)
-		}
-		return nil
-	})
-	return saved, created, err
 }
 
 func (s *antaImageStore) live(row antaImage) bool {
@@ -351,7 +188,7 @@ func (s *antaImageStore) sweep(ctx context.Context) error {
 				if !validAntaKey(row.Key) {
 					return fail("FILE_INTEGRITY_ERROR", 503)
 				}
-				dir, err := s.root(false)
+				dir, err := s.root()
 				if err == nil {
 					defer dir.Close()
 					for _, name := range []string{row.Key, row.Key + ".part"} {

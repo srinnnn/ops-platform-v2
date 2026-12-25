@@ -121,15 +121,11 @@ type Config struct {
 	HistoricalReviewAccess *HistoricalReviewAccessConfig `json:"historical_review_access,omitempty"`
 }
 type App struct {
-	runtimeObservation *runtimeObservation
-	rapidoRecovery     *rapidoRecoveryGate
-	hcoAdmission       *hcoAdmission
-	antaImages         *antaImageStore
-	// The BAPE employee collector is pinned to the release image.
-	bapeCollectorDir       string
-	anfToolkits            *anfToolkitRelease
+	runtimeObservation     *runtimeObservation
+	rapidoRecovery         *rapidoRecoveryGate
+	hcoAdmission           *hcoAdmission
+	antaImages             *antaImageStore
 	anfOnlyActivity        bool
-	legacyBAPEToolkit      bool
 	SharedTaskTrust        SharedTaskTrust
 	fieldDictionary        *fieldDictionary
 	taskWorkspaceGrants    map[taskWorkspaceScopeKey]taskWorkspaceGrant

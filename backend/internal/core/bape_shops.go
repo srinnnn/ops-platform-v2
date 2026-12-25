@@ -170,11 +170,6 @@ func (a *App) registerBAPEBusinessOperations(private *http.ServeMux, client *htt
 func (a *App) registerBAPEShops(client *http.Client, origin string) http.Handler {
 	a.registerBAPEShopList(client, origin)
 	m := http.NewServeMux()
-	if a.antaImages != nil && a.Config.AntaImageBrandID != "" {
-		for _, route := range antaImageRoutes {
-			m.Handle(route, a)
-		}
-	}
 	a.registerSITBusinessCallbacks(m)
 	m.Handle("GET "+BAPEShopsPath, a)
 	a.registerBAPEBusinessOperations(m, client, origin)
@@ -213,7 +208,7 @@ func (a *App) registerBAPEShops(client *http.Client, origin string) http.Handler
 		q, err := url.ParseQuery(r.URL.RawQuery)
 		exact := url.Values{"brand_id": {bapeToolkitBrand}, "module_id": {"P4"}, "application_id": {bapeToolkitApp}}
 		price := url.Values{"brand_id": {bapeToolkitBrand}, "module_id": {"P3"}, "application_id": {bapePriceApp}}
-		if r.Method != http.MethodGet || err != nil || (q.Encode() != exact.Encode() && q.Encode() != price.Encode() && !a.antaPermissions(q) && !a.businessCallbackPermissions(q)) {
+		if r.Method != http.MethodGet || err != nil || (q.Encode() != exact.Encode() && q.Encode() != price.Encode() && !a.businessCallbackPermissions(q)) {
 			a.error(w, fail("PERMISSION_DENIED", 403))
 			return
 		}

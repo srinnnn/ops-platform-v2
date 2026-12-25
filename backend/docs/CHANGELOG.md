@@ -12,17 +12,11 @@ related_adrs: "见文档中心 ADR_INDEX.md"
 
 # 变更记录
 
-## 2026-12-22 · RAPIDO 版本与任务（中台源码候选，未部署）
-
-按员工和场次保存常规促销标准、读取任务及报告。重复确认读回原版，取数期间换版拒收旧结果。优惠券立即任务逐单核验本人浏览器和最新复核归档，保留 BAPE 独立授权。无新增权限或迁移。
+本页保留公共后端变更。[原专项候选](https://github.com/srinnnn/ops-platform-v2/blob/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/backend/docs/CHANGELOG.md#L15-L25)、[试点范围及安装包](https://github.com/srinnnn/ops-platform-v2/blob/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/backend/docs/CHANGELOG.md#L129-L191)与[原服务接入记录](https://github.com/srinnnn/ops-platform-v2/blob/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/backend/docs/CHANGELOG.md#L894-L944)可按历史版本核对。旧版本的测试结果只适用于对应版本。
 
 ## 2026-12-15 · 飞书通知本地候选
 
-按可信工号关联员工，支持核对、撤销、五品牌按权限通知、发送历史和安全重试。仅合成验证，未发布。
-
-## 2026-12-15 · Rituals 新品核价（源码候选，未发布）
-
-按品牌与应用登记立即核价。飞书同事检索、多人提醒和结果订阅沿用原五品牌范围，不随采集品牌登记扩展。员工与管理端共用归档和停止证明校验。绑定过期后仅允许仍有权限的本人读取已核实历史回执，不续期或重启任务。沿用已有任务、文件和回执表。
+按可信工号关联员工，支持核对、撤销、按应用范围核权通知、发送历史和安全重试。仅合成验证，未发布。
 
 ## 员工身份显示与登录
 
@@ -126,55 +120,15 @@ Core 管理端反馈列表支持可选 `status`，在读取分页前筛选，避
 
 登录和回调增加脱敏诊断，成功会话写入可按员工 ID 查询的受限审计。隔离 Go 全量测试和 vet 通过；Windows loopback 实际服务返回 401，响应请求 ID 在文件日志命中 cookie_missing。真实 UAC、共享数据库和 SIT 发布未执行。
 
-## 2026-11-25 · P4_TOOLKIT_BEFORE_SIGNER_V1
-
-ANF 和 BAPE 的兼容镜像可在固定源码和有效期内先上架新版安装包。上架保持旧 HA 登记和 0012 迁移账本。后续启用只核对已上架安装包的清单和文件摘要，清单仍旧或文件异常时回滚启用事务。品牌授权、文件访问 API 和数据库结构沿用原契约。Go 全量测试、vet 和模块校验通过。Linux 临时目录验证了上架前拒绝、两个品牌的上架和重放、损坏文件拒绝及原 ZIP 保留。上海 SIT 保持上次发布版本。
-
-## 2026-11-25 · ANF/BAPE 工具包随上海 SIT 发布
-
-Core 镜像构建复用固定原版安装包及校验过的增量，重建已通过本地验收的 ANF 工具和共用 Windows 执行端。启用步骤使用现有原子发布器将两品牌清单写入 Core NAS，再提交 0012 和新登记。旧清单变更或工具包发布失败会中止数据库启用。镜像构建的临时目录用同一发布器检查升级及重复发布。
-
-## 2026-11-25 · 上海 SIT 的 ANF/BAPE 短期授权范围
-
-短期授权、兑换与收尾接入精确品牌应用配置和既有 P4 受信工作负载。上海 SIT 启用配置只为 ANF、BAPE 选择这条路径。HA 登记包含所选范围。隔离回归核对了生产授权缺配置时的拒绝、具备受信工作负载时的授权兑换，以及旧登记和范围摘要校验。本变更沿用 0012。
-
 ## 2026-11-25 · P4_PORTABLE_REVIEW_CLOSURE_V1
 
 Core 增加按任务授权的 P4 收尾证明登记。已归档结果、同一任务及资源围栏均匹配时，接受对应完成事件并释放店铺锁。覆核覆盖双 Core 实例、同店后继任务、结果冲突、错品牌与跨任务归档、过期、断线、注销、事务失败和事件重放。正式启用仍受可信停止校验门禁，上海 SIT 和员工实际业务未验证。
 
-## 2026-11-25 · ADR023_FIRST_PILOTS_V1 Core 镜像上下文修复
-
-Bee #36 在打包阶段无法读取新的试点安装包目录与组装脚本。调整 Docker 构建上下文，纳入脚本、三品牌清单和 ZIP 分片。使用 Docker 同源的 Moby 匹配器复现原排除问题，并验证 69 项构建输入与无关文件过滤。Bee 新镜像构建待执行。
-
-## 2026-11-24 · ADR023_FIRST_PILOTS_V1 试点工具包发布
-
-Core 将 ANF、HCO 和 BAPE 的两个安装组件分别组装和发布到授权目录。共用的 Windows 执行程序在镜像构建时组装一次。BAPE 改用通过实装启动检查的脱敏 V24 `24-sit1`，正式站点契约通过员工环境单独提供。此版本替换下方用于早期复核的 V24 包。
-
-全量 Go 测试、`go vet` 和依赖校验通过。实际候选包在 Linux UID/GID 700 下完成组装、临时 NAS 首次发布、重复发布和文件摘要读回。SIT 发布及员工业务试跑待执行。
-
-## 2026-11-24 · ADR023_FIRST_PILOTS_V1 P4 试点工具集读取
-
-Core 应用工具集支持 ANF 和 HCO 分品牌读取活动复查工具和 P4 本机执行程序。BAPE 清单可以增加 P4 本机执行程序，已有单件清单继续可用。
-
-隔离双实例验证了安装包下载、跨品牌拒绝、清单范围、文件大小和 SHA-256 校验，以及原碧柔和 BAPE 清单兼容。全量 Go 测试、`go vet` 和 `go mod verify` 通过。
-
-## 2026-11-24 · ADR023_SIT_PILOT_RELEASE_V1 BAPE 分发包
-
-Core 镜像准备了移除历史店铺验价契约与证据的 BAPE V24 Lite 运行包。逐项核对保留的 3,877 个 ZIP 条目，内容与获准输入相符。Dockerfile 的组装和临时 NAS 发布重放通过 UID/GID 700 校验。上海 SIT 工具包分发及员工机实际验价待联调。
-
-## 2026-11-24 · ADR023_FIRST_PILOTS_V1 试点滚动续登记
-
-上海 SIT 可从已启用碧柔 P4 工作区的版本分两轮滚动开通 ANF、HCO、BAPE 和碧柔 P1 工作区。过渡副本维持原有服务。启用副本使用受控的限时请求发布 BAPE 工具包，并原子续登记源码和授权摘要，复用已有 0010/0011 账本。
-
-### P4 可携带授权兼容发布
+## 2026-11-24 · P4 可携带授权兼容发布
 
 新增上海 SIT 可携带授权的兼容启动与限时启用模式。兼容模式保留现有试点服务，启用事务同时登记 0012 和新源码。隔离事务、模式及重启测试通过。实际 Bee 发布仍待核验。[滚动切换步骤](SIT_PORTABLE_REVIEW_ROLLOUT.md)
 
 本地回归覆盖旧契约复算、拒绝错误登记和重复凭据、表结构缺失、工具包发布失败、过渡副本连续就绪、重复启用及错误启动参数。全量 Go 测试、`go vet` 和 `go mod verify` 已通过。上海 SIT 发布和业务验证另行登记。
-
-## 2026-11-24 · ADR023_FIRST_PILOTS_V1 工具分发
-
-Core 复用 NAS 目录、文件摘要、当前员工权限和下载审计，为 BAPE 提供品牌应用级目录和下载。隔离双实例验证目录、字节校验及跨品牌拒绝。批准的 V24 ZIP 已在临时目录演练首次发布和重复发布。
 
 ## 2026-11-24 · OPS_CORE_BEE_WORKSPACE_ROLLOUT_V1 工具包诊断
 
@@ -184,9 +138,9 @@ Jenkins #33 在基础镜像内复现 BusyBox `mv` 不识别 `-T`。使用清单�
 
 本地全量 Go 测试、`go vet`、依赖校验及非 root Linux 工具包发布、重放和冲突演练通过。
 
-## 2026-11-24 · BIORE_UPLOAD_TASK_V2
+## 2026-11-24 · 原表读取与任务鉴权
 
-为碧柔任务新增按归档操作 ID 读取原表内容的 Core 接口。读取复用工作负载短期凭据，并校验当前任务绑定、员工操作权限、原表回执及真实文件摘要。P4 可在预览、员工机领料时读取同一份 Core 原表。接口复用现有文件模型和存储，更新 OpenAPI 和 API 契约。
+为已登记任务新增按归档操作 ID 读取原表内容的 Core 接口。读取复用工作负载短期凭据，并校验当前任务绑定、员工操作权限、原表回执及真实文件摘要。P4 可在预览、员工机领料时读取同一份 Core 原表。接口复用现有文件模型和存储，更新 OpenAPI 和 API 契约。
 
 隔离测试覆盖已绑定任务在派发前的跨实例读回，以及错任务、结果包、过期、撤权和文件损坏。Go 全量测试、`go vet`、`go mod verify` 和 Windows 构建通过。真实上海 SIT 的文件联调待发布验证。
 
@@ -428,7 +382,7 @@ HTTP 数据库调用继承请求 Context，覆盖通用认证、管理读取与 
 
 从功能分支0f98537d8e748108fc6a23444c1b0315266f5ad0出发，以保留双方父提交的merge同步最新main9e4392a5207a8333515fa953310f7e1d6d7448fd，解决README/架构/开发三处文档冲突，保留全部Go实现与历史。继承ADR-019 APPROVED语言分层：Core Go、P1-P4 Python、Portal仅前端。安全同步提交为0dcde68（完整身份以Git记录为准）。
 
-清理AGENTS中已被2026-11-09中心DEVELOPMENT授权取代的旧当前状态、治理任务限定和“尚未开发”指令；按中心main f8f9f9270d47e39f37822a31e59cf52a28a68cba / DOCUMENT_INDEX blob e4af8b0aca043d2ea827c11a0aa4a2c47370593a登记DEVELOPMENT/GRANTED、RELEASE NOT_GRANTED及独立外部门禁。新增本轮禁止任何测试/构建/连接/启动和推送后停止的具体约束。
+清理AGENTS中已被2026-11-09中心DEVELOPMENT授权取代的旧当前状态、治理任务限定和“尚未开发”指令；按中心main  `f8f9f9270d47e39f37822a31e59cf52a28a68cba`  / DOCUMENT_INDEX blob  `e4af8b0aca043d2ea827c11a0aa4a2c47370593a` 登记DEVELOPMENT/GRANTED、RELEASE NOT_GRANTED及独立外部门禁。新增本轮禁止任何测试/构建/连接/启动和推送后停止的具体约束。
 
 统一MySQL/PostgreSQL配置字段，移除开发者绝对文件路径与未经批准的公司UAC域名/回调假设；本地存储改为相对进程工作目录的./var/core/files，新增/var/忽略。秘密只保留占位的OS凭据引用；补充源码注释说明路径基准、单方言边界及显式迁移入口，不改变运行行为、模型、HTTP契约或冻结Envelope。
 
@@ -496,7 +450,7 @@ Skill原validator81文件PASS，完整162项测试159通过3因主机symlink限�
 
 ## 2026-11-10 · OPS_CORE_CURSOR_CONTRACT_ALIGNMENT_V1
 
-中央管理读取契约V1.1已正式合并36c12d5067af2f6288642bb99a25ab9dc4f5daf9，blob0fcca2ccb08626c64c82650f4c383549d3deb843为APPROVED。实读Index/Owner/Consumer，确认一人三职对唯一cursor_consumptions运营写例外批准；仅Core原PR7分支继续，原HEAD4b55c87与base62a07aa核对，PR仍Draft未合并。本轮不同于ADR020架构方向自动授权，明确由V1.1第十三节授权GET运营写。
+中央管理读取契约V1.1已正式合并 `36c12d5067af2f6288642bb99a25ab9dc4f5daf9` ，blob0fcca2ccb08626c64c82650f4c383549d3deb843为APPROVED。实读Index/Owner/Consumer，确认一人三职对唯一cursor_consumptions运营写例外批准；仅Core原PR7分支继续，原HEAD4b55c87与base62a07aa核对，PR仍Draft未合并。本轮不同于ADR020架构方向自动授权，明确由V1.1第十三节授权GET运营写。
 
 原地更新API/架构/数据库当前管理读取说明，删除旧“无任何数据库写入”、内存nonce/mutex/10000上限/跨实例失效当前描述，六项业务只读/唯一运营写边界明确；区分确定未提交可恢复重试、已提交后SELECT503保留消费、commit未知UNKNOWN先核实不猜测/重放。README/开发说明及旧PR6目标卡入口同步标注当前V1.1和历史证据范围。没有更改业务字段/路径/权限、数据库适配、Session、幂等、revision、HA配置、模型/迁移/依赖或冻结Envelope。
 
@@ -552,7 +506,7 @@ R2先以新断言复现任意宿主绝对归档被接受，同时记录Windows�
 
 复用Brand/Name/ID、requireAdmin、品牌成员、epoch、CAS、幂等/事务与审计；扩展可空正式名、多别名、核实状态与搜索、单品牌详情。旧name/status保持，新增display_name/brand_status兼容映射，写冲突拒绝。名称/别名通过唯一归一化哈希保留+owner回读保护，并按排序获取保留避免不同顺序锁冲突；组合别名只精确关联两个指定独立品牌，不生成组合品牌，不模糊合并。新增四类品牌审计及前后摘要/revision/request_id；GET不写修改审计，事务审计失败回滚业务及保留词。
 
-0003_brand_master为显式品牌schema增量，旧数据先冲突/合法性预检，PENDING回填，不改ID/revision/epoch/关联；无候选导入、真实数据清理或自动权限。候选JSON及Schema准确26条，妮维雅排除，official_name均null、VERIFIED仅负责人确认，不虚构官方核验。用户针对两条ledger限制另行明确授权ha.go最小schema兼容例外；严格完整三版本+新增品牌结构，缺失/未知仍拒绝，不改Session/Cursor/双副本机制。现有双进程测试仅将brand.create断言同步为要求的BRAND_CREATED，不降低并发/回读断言。
+0003_brand_master为显式品牌schema增量，旧数据先冲突/合法性预检，PENDING回填，不改ID/revision/epoch/关联；无候选导入、真实数据清理或自动权限。候选JSON及Schema准确26条，official_name均null、VERIFIED仅负责人确认，不虚构官方核验。用户针对两条ledger限制另行明确授权ha.go最小schema兼容例外；严格完整三版本+新增品牌结构，缺失/未知仍拒绝，不改Session/Cursor/双副本机制。现有双进程测试仅将brand.create断言同步为要求的BRAND_CREATED，不降低并发/回读断言。
 
 开发过程失败保留：迁移尚未集成时首轮品牌POST因缺claims表503；集成后修复。停用epoch后的新测试误期望403，改为原隐藏策略404，权限代码未改。全量首轮双进程审计断言使用旧brand.create失败，按品牌新审计契约更新后复验。相关日志位于外部artifact目录。
 
@@ -566,7 +520,7 @@ R2先以新断言复现任意宿主绝对归档被接受，同时记录Windows�
 
 R1先复现客户端合法X-Request-ID进入审计、Header与错误Envelope ID不一致；HTTP入口一次生成服务端ID，以私有context和请求级ResponseWriter传递，error/respond及品牌审计取同值，忽略输入Header及内部附带Header覆盖。app.go只增加初始化一行；旧Envelope字段/业务码/事务、权限和幂等不改。新增创建/修改（含同请求两条审计）、伪造/独立ID、错误/早期HA错误、普通健康/默认路由与直接错误helper测试。
 
-R2只追加华润零售→华润、Columbia→哥伦比亚，Schema要求两别名，26个品牌/其他字段/组合关系不变。新增缺别名校验失败及四种名称同ID无重复搜索测试，无自动候选导入/ID/授权。R3先复现6种坏Schema旧校验误通过，再检查key_hash实际单列主键：SQLite读取PK ordinal，MySQL读ColumnTypes及PRIMARY索引，PG读锁定驱动的约束元数据；缺失/错误/复合/未知均拒绝，不修Schema。中途负例暴露SQLite锁定DDL解析器漏带空白的复合PK后续成员，改用真实PRAGMA信息后通过，失败日志保留。未改HA版本链、Session/Cursor/双副本机制、数据库适配器或依赖；ha.go字节保持。MySQL/PG metadata合成用例不代表真实引擎通过。
+R2仅追加两项经确认的别名，Schema要求两别名，26个品牌/其他字段/组合关系不变。新增缺别名校验失败及四种名称同ID无重复搜索测试，无自动候选导入/ID/授权。R3先复现6种坏Schema旧校验误通过，再检查key_hash实际单列主键：SQLite读取PK ordinal，MySQL读ColumnTypes及PRIMARY索引，PG读锁定驱动的约束元数据；缺失/错误/复合/未知均拒绝，不修Schema。中途负例暴露SQLite锁定DDL解析器漏带空白的复合PK后续成员，改用真实PRAGMA信息后通过，失败日志保留。未改HA版本链、Session/Cursor/双副本机制、数据库适配器或依赖；ha.go字节保持。MySQL/PG metadata合成用例不代表真实引擎通过。
 
 本轮原始前后失败/成功日志和最终固定SHA干净归档验证、命令/退出码、Windows/Linux CGO0产物哈希、OpenAPI/冻结Envelope/未授权文件字节核对保存在D:/AI_DEV/artifacts/ops-core/brand-management-v1-pr9-r1-r3。工作树全量回归与最终固定源码结果分别记录，不用旧测试替代。Linux仅交叉编译，未在目标系统运行。README及中央DOCS_NO_CHANGE：无新增入口/安装用法/全局架构决策；更新受影响API/架构/数据库/开发/唯一目标卡和本CHANGELOG。真实MySQL/PostgreSQL均NOT_RUN，无其他应用/并行任务写入、公司接入/RC/部署/LIVE。仅原分支逐文件提交、推送/远端读回、更新原DraftPR9后停止，等待ChatGPT第二轮独立审核。
 
@@ -602,7 +556,7 @@ M2复核修复：初始client.Do错误统一TLS FAIL，合成TLS已成功但响�
 
 ## 2026-11-10 · PR10_SECOND_REVIEW_ALIGNMENT_V1
 
-针对独立审核issuecomment-6766732532，原PR10分支从a24bdf827acc463d39a295602af5202288df5eed以保留历史merge同步实时main e1584230675b8deddb37cadd936214cd09033a75。保留当前main的品牌/日志/request_id修复及PR10已审核的离线代码。原c617同步记录仅为历史，不代表当前main。直接修正UAC报告A2/A3/调用链/使用段、DEVELOPMENT M2段、README/ARCHITECTURE当前描述；公开CLI/Check始终离线，execute/ref不授权真实通信，私有TLS/Discovery runner仅供合成测试。未来开放需另行实现可信目标准入并授权，不通过补填ref启用。
+针对独立审核issuecomment-6766732532，原PR10分支从 `a24bdf827acc463d39a295602af5202288df5eed` 以保留历史merge同步实时main  `e1584230675b8deddb37cadd936214cd09033a75` 。保留当前main的品牌/日志/request_id修复及PR10已审核的离线代码。原c617同步记录仅为历史，不代表当前main。直接修正UAC报告A2/A3/调用链/使用段、DEVELOPMENT M2段、README/ARCHITECTURE当前描述；公开CLI/Check始终离线，execute/ref不授权真实通信，私有TLS/Discovery runner仅供合成测试。未来开放需另行实现可信目标准入并授权，不通过补填ref启用。
 
 无新增源码/测试/依赖/模型/迁移/API/Envelope修改（同步main引入其既有代码除外）。本轮固定SHA重新执行全量Go测试/vet/modverify、Windows服务/UAC/OpenAPI构建及临时生成/冻结字节核验，实际结果由本轮外部交付证据绑定，不复用旧269计数。真实UAC/数据库/NAS/ELK等NOT_RUN；普通代理推送更新原Draft PR10，等待第二轮固定SHA独立审核，不合并、RC、部署或LIVE。API_CONTRACT/DATABASE无契约或模型变化，DOCS_NO_CHANGE。
 
@@ -891,39 +845,36 @@ Core 启动时将 PostgreSQL 驱动返回的连接错误映射为固定诊断码
 
 Go 1.27.3 离线验证通过 go mod verify、go vet ./... 和 go test -count=1 ./...（含子测试 1041 个通过、12 个跳过）。OpenAPI 在临时目录重生成后哈希一致。隔离 SQLite 与回环 HTTP 使用四个合成品牌 ID 读取本轮字典，783 条映射和各品牌报表筛选结果均与交付 JSON 一致。测试服务已停止。真实 P1、生产品牌绑定与 UAC 联调待验证。
 
-## 2026-11-24 BIORE_WEB_REVIEW_V1
+## 2026-11-24 · 服务任务绑定
 
-Core 新增 BEE 工作负载校验器、0010 可选迁移、业务登记与员工会话确认、续期和撤销、本人碧柔设备查询、已绑定执行派发、幂等回执和设备租约校验。HA 登记覆盖工作负载版本，两个副本均核对当前配置与绑定。文件服务沿用现有协议。更新 README、架构、数据库、开发说明、接口契约和 OpenAPI。
+Core 新增 BEE 工作负载校验器、0010 可选迁移、业务登记与员工会话确认、续期和撤销、本人设备查询、已绑定执行派发、幂等回执和设备租约校验。HA 登记覆盖工作负载版本，两个副本均核对当前配置与绑定。文件服务沿用现有协议。更新 README、架构、数据库、开发说明、接口契约和 OpenAPI。
 
 Go 1.27.3 离线运行 go test -count=1 ./...、go vet ./... 和 go mod verify。隔离 SQLite 和临时文件目录覆盖普通员工 Cookie/CSRF、重复绑定、错误主体、权限、续期和撤销、旧版本凭据、双实例协议、跨品牌设备拒绝、派发回执、过期租约，以及员工跨实例下载两个不同文件并核对大小和 SHA-256。真实设备身份和注册、可信关闭依据、上海 SIT 跨副本 NAS 读写、Bee 构建及上线留待授权环境验收。
 
 已登记上海 SIT 可显式启用两个 Core 副本。配置校验要求本次工作负载校验器和共享 NAS，BEE 公网源与后续源码续登记同时复核该配置。隔离测试覆盖试点双副本准入和缺失 NAS 的拒绝。
 
-## 2026-11-24 BIORE_CORE_PERSISTENCE_V1 品牌工具集
+## 2026-11-24 · 工具集权限与任务持久化
 
-Core 提供碧柔安装包目录和下载，复用现有共享 NAS、员工品牌与应用权限及下载审计。Portal 读取的组件字段沿用已有形状。新增 API 文档和 OpenAPI，数据库沿用既有审计表。
+Core 提供已登记的安装包目录和下载，复用现有共享 NAS、员工品牌与应用权限及下载审计。Portal 读取的组件字段沿用已有形状。新增 API 文档和 OpenAPI，数据库沿用既有审计表。
 
 Go 1.26.2 隔离验证通过 `go test -count=1 ./...` 和 `go vet ./...`。专项测试覆盖普通员工访问、跨品牌拒绝、未发布组件、双实例下载、大小与 SHA-256、损坏包、重复目录项、停用和审计。上海 SIT 的 NAS 发布和真实员工下载待核对。
 
-同一任务新增功能层工作区存储接口与可选 0011 迁移，先接入碧柔。工作区专用凭据与共享归档凭据分离，数据库唯一键保证请求幂等，快照修订保证并发替换，列表按员工范围分页。任务意图和工作区交叉检查归属，撤销绑定后拒绝写入。
+同一任务新增功能层工作区存储接口与可选 0011 迁移。工作区专用凭据与共享归档凭据分离，数据库唯一键保证请求幂等，快照修订保证并发替换，列表按员工范围分页。任务意图和工作区交叉检查归属，撤销绑定后拒绝写入。
 
 隔离 SQLite 测试通过两个 Core 应用实例交错创建、读回和更新，覆盖重复请求、不同请求指纹、分页时插入新任务、并发修订冲突、权限、错误凭据和绑定撤销。真实 PostgreSQL、MySQL 和上海 SIT 数据迁移留待授权环境验证。
 
 ### OPS_CORE_BEE_WORKSPACE_ROLLOUT_V1
 
 - 上海 SIT 的 Core 可使用同一镜像进行过渡发布和工作区启用。迁移锁约束一个容器执行 0010/0011 与 HA 登记事务，过渡副本同时识别切换前后的确切登记。
-- 镜像纳入碧柔 0.5.24 两份工具包，构建时重组并校验，启用时向 Core NAS 原子发布清单。普通启动不承担迁移或包发布。
 - 本地 Go 全量测试、vet、模块校验通过。隔离回归检验同源过渡、数据库事务回滚与幂等；非 root Linux 核对包重组、损坏拒绝和 NAS 发布重放。目标环境发布另行记录。
 
 ## 2026-11-24 · 首批 P4 员工执行范围
 
-按配置启用 ANF/HCO 活动复查和 BAPE 核价的员工资源、任务绑定、派发及原表读回。碧柔现有执行接口兼容性和两个新应用范围通过 Core 定向回归与 Go 全量测试。
-
-落实 ADR-023 时，在现有 0011 工作区表上增加 ANF、HCO、BAPE 和碧柔 P1 的独立范围凭据。Go 定向回归使用隔离 SQLite 和两个 Core 实例验证任务重放、跨范围拒绝、原有碧柔凭据兼容、日报绑定和 HA 凭据轮换摘要。真实存量导入和上海 SIT 尚未执行。
+工作区沿用 0011 表，按应用和品牌配置独立范围凭据。旧版隔离回归覆盖任务重放、跨范围拒绝、原凭据兼容、日报绑定和 HA 凭据轮换摘要。
 
 ## 2026-11-25 · P4_PORTABLE_TASK_SESSION_V1
 
-Core 增加按员工会话批准 ANF/HCO 和 BAPE 排队任务的短期接单身份。随机证明兑换、任务权限、精确领取限制及会话有效期检查复用现有任务绑定与租约。加入默认关闭的管理员配置和 0012 显式迁移。真实员工试点和 Bee 滚动切换待验证。
+Core 增加按员工会话批准 已授权排队任务的短期接单身份。随机证明兑换、任务权限、精确领取限制及会话有效期检查复用现有任务绑定与租约。加入默认关闭的管理员配置和 0012 显式迁移。真实员工试点和 Bee 滚动切换待验证。
 
 P4 启用准备为短期接单资源补充当前执行状态和租约回执。回执重放保留原标识并读回当前状态。正式模式缺少可信停止校验时不会签发新接单凭据，已有收尾校验和账户锁规则继续适用。
 
@@ -939,12 +890,7 @@ The existing tag and root build entry are preserved. After pushing, the pipeline
 
 保留七位发布标签。已有标签或无法确认缺失时停止，推送后核对 Registry 回执、按标签与摘要回读、随构建归档回滚引用和源码信息。真实 Registry 不可变策略仍待核。 / Keep the existing short tag. Stop on an existing tag or an uncertain missing response. Bind the push receipt, tag and digest pulls, and build-specific rollback and source artifacts. Registry immutability remains unverified.
 
-## 碧柔日报规则读取
-
-增加碧柔 P1 的工作区规则读取与 PostgreSQL 迁移，支持重跑读取原版本。隔离库的合成用例覆盖建任务固定版本、无发布版本、切换版本、并发首次读取、越范围请求、权限撤销及文件摘要异常，并由 Functions 的三个规则读取器通过真实 HTTP 验证。
-
 
 - 新增 A15 飞书发送组件候选，包含应用令牌、个人和群消息、回执分类及隔离测试。后台接线、真实发信和 A15 完整验收待完成。公共 API、数据库、页面和部署未变化。
-
 
 - A15 候选新增通用任务提醒保存、读取、取消、0022 独立迁移、受控飞书身份映射和后台定时发送。通知写入纳入原操作回执，普通员工仍无管理操作权限，服务和设备身份禁止重放员工通知回执。后台重启、跨副本认领及 UNKNOWN 路径纳入定向验证。本机真实发送与公司构建、SIT 上线各自留证。

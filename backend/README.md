@@ -12,9 +12,7 @@ related_adrs: "ADR-019、ADR-020 APPROVED；其他 ADR 及真实环境门禁见�
 
 # ops-core
 
-[RAPIDO 中台候选](docs/API_CONTRACT.md#rapido-platform)复用现有工作区保存本人按场确认的标准与复查报告。优惠券按原设备、任务和最新复核归档核实停止。未部署，无新增授权或数据库迁移。
-
-飞书通知本地候选。按可信工号关联员工，支持核对、撤销、五品牌按权限通知、发送历史和安全重试。详见[接口契约](docs/API_CONTRACT.md)。
+飞书通知本地候选。按可信工号关联员工，支持核对、撤销、按应用范围核权通知、发送历史和安全重试。详见[接口契约](docs/API_CONTRACT.md)。
 
 当前开发先读[文档入口](docs/README.md)及[基础平台边界](../governance/zh-CN/foundation-boundary.md)。已验版本以[固定基线](../governance/foundation-baseline.json)为准；下文历次候选、试点和授权状态保留其当时语义，不自动开放历史Functions。
 
@@ -63,7 +61,7 @@ Core 提供 UAC/OIDC 适配、员工、品牌、四级权限、应用目录、�
 
 服务启动不迁移。显式 `migrate` 支持空专属库初始化和已知历史版本升级；当前版本为 `0008_audit_dashboard`，完整账本为 0001 至 0008。未知非空库、未知版本和部分迁移会拒绝继续；HA 迁移后须按批准流程续登记再启动新副本。细节见 [DATABASE](docs/DATABASE.md)。
 
-`storage_root=./var/core/files` 相对于进程工作目录解析。应固定专属工作目录或配置获准的绝对路径；`/var/` 已从 Git 排除。本地文件适配器不是 NAS，生产模式禁止启用。UAC 的实际 Issuer、Client、回调、凭据及可信域账号映射按批准的目标配置提供；通用示例只表达格式；按用户授权新增的 config/bee-sit.json 保存已确认 SIT 非秘密参数，域名由运行变量提供，不代表真实 UAC 已验收。
+`storage_root=./var/core/files` 相对于进程工作目录解析。应固定专属工作目录或配置获准的绝对路径；`/var/` 已从 Git 排除。本地文件适配器不是 NAS，生产模式禁止启用。UAC 的实际 Issuer、Client、回调、凭据及可信域账号映射按批准的目标配置提供；通用示例只表达格式；公司交付目录中的 `config/bee-sit.json` 保存已确认 SIT 非秘密参数，域名由运行变量提供，不代表真实 UAC 已验收。
 
 ## 工程入口
 
@@ -106,7 +104,7 @@ Core 提供 UAC/OIDC 适配、员工、品牌、四级权限、应用目录、�
 
 ## 镜像内置 SIT 配置
 
-[config/bee-sit.json](config/bee-sit.json) 是 SIT 专用非秘密配置。构建脚本将实际源码 SHA 写入副本，Dockerfile 将副本放到 `/etc/ops-core/config.json` 并校验 SHA256，无需单独挂载配置文件。密码与密钥仍由 BEE 秘密变量注入。
+SIT 专用的非秘密配置 `config/bee-sit.json` 只由获准的公司交付目录提供。GitHub 不保存该文件，缺少文件时[基础构建脚本](scripts/build-base-bee.sh)会停止。构建脚本将实际源码 SHA 写入副本，Dockerfile 将副本放到 `/etc/ops-core/config.json` 并校验 SHA256，无需单独挂载配置文件。密码与密钥仍由 BEE 秘密变量注入。
 
 域名尚未分配。取得 Portal HTTPS 域名后，填 BEE 普通变量 `OPS_CORE_PUBLIC_ORIGIN=https://实际域名`（无末尾斜杠），程序确定同源 `/api/core/v1/auth/callback` 和退出地址 `/`；这两个准确地址仍须由 UAC 登记。缺域名时启动前明确拒绝，不回退 localhost。以后更新域名须重新发布并按原流程登记/续登记 HA，无需重编译。
 
@@ -119,10 +117,6 @@ BEE 容器探针可使用 `GET /customize_health`（端口 8000）检查 Core �
 已建表的上海 SIT 可在首位管理员尚未登记时，按小写工号预登记首管。员工第一次通过 UAC 登录时绑定其已验证身份。[首管预登记流程](docs/DEVELOPMENT.md#上海-sit-首位管理员)
 
 上海 SIT 已登记管理员后的代码更新可使用镜像内的限时版本续登记。日志挂载就绪后才开始切换版本。[SIT 日志挂载与版本更新](docs/DEVELOPMENT.md#上海-sit-日志挂载与版本更新)
-
-已启用碧柔 P4 工作区的上海 SIT 可通过同一镜像两轮 Bee 滚动发布开通 ADR-023 首批工作区并发布 BAPE 工具包。[试点滚动发布流程](docs/DEVELOPMENT.md#bee-滚动启用-adr-023-首批试点)
-
-上海 SIT 在兼容发布阶段把 ANF/BAPE 工具包上架到 Core NAS。员工安装并完成本机签名配置后，再启用按任务授权。[可携带授权滚动切换](docs/SIT_PORTABLE_REVIEW_ROLLOUT.md)
 
 Core 进程在探针执行前退出时，在 BEE 的 Pod 日志中查看上一轮容器的 stderr。PostgreSQL 建连失败时可按错误码区分域名解析、端口拒绝和服务端认证等原因。启动阶段错误码及排查顺序见[启动失败诊断](docs/DEVELOPMENT.md#启动失败诊断)。
 
@@ -140,15 +134,13 @@ PostgreSQL 字典支持显式导入、发布、历史查询和回退。Core 提�
 
 上海 SIT 的文件适配器复用 `/service/data/ops-core/files` 上的共享 NFS。发布和验收步骤见 [上海 SIT 文件存储](docs/DEVELOPMENT.md#上海-sit-文件存储)。
 
-碧柔网页复查任务支持共享容器登记归属及员工会话授权。配置见 [开发指南](docs/DEVELOPMENT.md#biore_web_review_v1-配置与-sit-验收交接)，服务和 Portal 调用说明见 [API 契约](docs/API_CONTRACT.md#biore_web_review_v1-员工任务绑定增量候选)。
-
-Portal 品牌工具集可通过 Core 读取和下载碧柔安装包。发布侧将目录清单及 ZIP 放在 Core 共享 NAS 的 `brand-toolkits/biore/` 下。[工具集准备与核对](docs/DEVELOPMENT.md#碧柔品牌工具集)
+经批准启用的工作负载先登记任务归属，再由员工确认。Core 核对员工、应用范围、任务绑定和当前权限。参见[共享工作负载配置](docs/DEVELOPMENT.md#共享工作负载配置与验收)及[员工任务绑定](docs/API_CONTRACT.md#员工任务绑定)。
 
 公共中台镜像不组装或分发试点安装包。旧版的清单、组装脚本和配方可按[历史版本](docs/DEVELOPMENT.md#旧版试点安装包)找回。
 
-Core 提供工作负载使用的任务工作区持久化接口。首个接入范围为碧柔 P4，其他首批试点通过独立范围授权接入。业务应用继续负责状态推进，Core 保存状态快照和并发修订。[配置与迁移](docs/DEVELOPMENT.md#任务工作区配置和迁移)
+Core 提供工作负载使用的任务工作区持久化接口。各范围独立授权，业务应用负责推进任务状态，Core 保存快照和并发修订。详见[配置与迁移](docs/DEVELOPMENT.md#任务工作区配置和迁移)。
 
-上海 SIT 可通过 Bee 一次性启用工作区与品牌工具包。发布前先让同镜像的过渡副本就绪，然后以受控参数启用迁移和归档访问。详见 [Bee 滚动启用上海 SIT 工作区](docs/DEVELOPMENT.md#bee-滚动启用上海-sit-工作区)。
+工作区与短期授权的[历史切换记录](docs/SIT_PORTABLE_REVIEW_ROLLOUT.md)仅用于核查旧部署。
 
 P4 跨电脑接单候选的本地验证与配置见 [开发说明](docs/DEVELOPMENT.md#p4-跨电脑接单候选验证)。
 

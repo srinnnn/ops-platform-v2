@@ -2,8 +2,6 @@ package core
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -100,7 +98,8 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 		active.portableReviewScope(anfToolkitBrand, hcoClosureApplication) || active.portableReviewScope(bapeToolkitBrand, bapeToolkitApp) {
 		t.Fatal("wrong closure scope")
 	}
-	if !next.BioreReportRuleScopeEnabled() || len(active.taskWorkspaceGrants) != len(bridge.taskWorkspaceGrants) {
+	if _, ok := active.taskWorkspaceGrants[taskWorkspaceScopeKey{"P1", bioreDailyApp, bioreToolkitBrand}]; !ok ||
+		next.DatabaseDriver != "postgres" || len(active.taskWorkspaceGrants) != len(bridge.taskWorkspaceGrants) {
 		t.Fatal("lost existing functions")
 	}
 	checkBAPE(active)
@@ -233,33 +232,14 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 			t.Fatal(err)
 		}
 	}
-	if err := MigrateAntaImages(db, anta); err != nil {
-		t.Fatal(err)
-	}
+	seedRetiredImages(t, db, anta)
 	if _, err := SwitchSITHCOClosure(base, db, vault, HCOClosureActive); err != nil {
 		t.Fatal(err)
 	}
-	rules, err := BioreRuleMaintenanceProfile(base, HCOClosureActive, sitWorkspaceDBFingerprint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rules.ManageBioreReportRules(db, vault, nil); err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	for _, file := range bioreRuleNames {
-		if err := os.WriteFile(filepath.Join(dir, file), []byte("synthetic: true\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	sha, err := rules.ManageBioreReportRules(db, vault, &BioreRuleChange{Directory: dir, Version: "V1", Reason: "synthetic"})
-	if err != nil || !validSHA256(sha) {
-		t.Fatal("synthetic rule publication", err)
-	}
 	for _, row := range []any{&Brand{ID: bioreToolkitBrand, Name: "fixture", Status: "ACTIVE", Epoch: 1, Revision: 1},
-		&Application{ID: bioreDailyApp, Name: "biore", ModuleID: "P1", Actions: []string{"execute"}, Active: true, Revision: 1},
+		&Application{ID: bioreDailyApp, Name: "fixture", ModuleID: "P1", Actions: []string{"execute"}, Active: true, Revision: 1},
 		&BrandApplication{BrandID: bioreToolkitBrand, ApplicationID: bioreDailyApp, Active: true, Revision: 1},
-		&antaImage{Key: antaImageKey(anta, "admin", "11111111111111111111111111111119"), Name: "expired-fixture.png"}} {
+		&antaImage{Key: newID() + textHash("fixture"), Name: "expired-fixture.png"}} {
 		if err := db.Create(row).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -269,11 +249,12 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 		t.Fatal(err)
 	}
 	scope := workspaceScope{service: active.Config.SharedWorkload.ServiceID, module: "P1", app: bioreDailyApp, brand: bioreToolkitBrand}
-	history := seedHistoricalDailyWorkspace(t, db, scope, "admin", "hco-recovery-biore")
+	history := seedHistoricalDailyWorkspace(t, db, scope, "admin", "historical-report")
+	checkPin := seedHistoricalRulePin(t, db, history)
 	checkHistory := func(app *App) {
 		t.Helper()
 		checkRetiredDailyWorkspace(t, app, scope, history, creds["bee-pilot-biore-p1"])
-		checkHistoricalRulePin(t, app.DB, history, "V1", sha)
+		checkPin(app.DB)
 	}
 	checkHistory(active)
 	if code, err := SwitchSITHCOClosure(base, db, vault, HCOClosureRestore); err == nil || code != "HCO_REVIEW_COMPATIBLE_IMAGE_REQUIRED" {
@@ -299,13 +280,6 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 	}
 	checkBAPE(checkCompat)
 	checkHistory(checkCompat)
-	compatRules, err := BioreRuleMaintenanceProfile(base, HCOClosureCompatibleRestore, sitWorkspaceDBFingerprint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := compatRules.ManageBioreReportRules(db, vault, nil); err != nil {
-		t.Fatal(err)
-	}
 	restoreBase := base
 	recoveryHA := *base.HA
 	recoveryHA.SourceVersion = hcoCompatibleRecoverySource
@@ -323,13 +297,6 @@ func testSITHCOReceiptSuccessor(t *testing.T, base Config, db *gorm.DB, vault Se
 	checkHistory(restored)
 	if restored.antaImages == nil || restored.Config.AntaImageBrandID != anta {
 		t.Fatal("recovery binary lost Anta")
-	}
-	restoreRules, err := BioreRuleMaintenanceProfile(restoreBase, FiveScopeActive, sitWorkspaceDBFingerprint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := restoreRules.ManageBioreReportRules(db, vault, nil); err != nil {
-		t.Fatal("recovery binary lost Biore", err)
 	}
 	RuntimeSourceVersion = build
 	if _, err := SwitchSITHCOClosure(base, db, vault, HCOClosureActive); err != nil {

@@ -41,10 +41,11 @@ uploads/
 # Keep original registry publishing and site configuration in the source mirror.
 /Jenkinsfile
 /delivery/p4/build-bee.sh
-/delivery/p4/biore-web-shanghai-sit.json
+/delivery/p4/*.json
+!/delivery/p4/ci.json
 
 # The V2 tests use new synthetic data. Historical fixtures and reports stay local.
-/p4/integration/fixtures/biore-web-review.xlsx
+/p4/integration/fixtures/*.xlsx
 /p4/validation/integration.xml
 /p4/validation/live-synthetic-evidence.json
 /p4/validation/reproduce_start_check_gap.py

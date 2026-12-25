@@ -292,7 +292,7 @@ BEE #2 / ID `1342376`，2026-11-18 17:47:43（页面时间），实际节点 `sl
 | 前端回归 | 25 文件 / 195 项 PASS，包含 23 项 BrandWorkspace 测试；仍有 jsdom Canvas 未实现警告 |
 | TypeScript | PASS |
 | 新版浏览器 | PASS / MOCK_ONLY：用户处理本地证书提示后，Ego 核对 26 品牌、94×50px Logo、13px 名称及暖色星光；2543px 全屏和 866×765、1440×900、390×845 CSS px 无横向溢出，截图已人工检查 |
-| 交互与边界 | CK 搜索只返回 Calvin Klein，Enter 可选择；清空搜索恢复 26 品牌，无权限品牌显示原业务权限提示且无应用入口；背景不接收鼠标事件，减少动态效果下无星光动画 |
+| 交互与边界 | 按测试别名搜索只返回对应品牌，Enter 可选择；清空搜索恢复 26 品牌，无权限品牌显示原业务权限提示且无应用入口；背景不接收鼠标事件，减少动态效果下无星光动画 |
 | Vite 生产构建 / 包 SHA256 | NOT_RUN / NOT_CREATED，遵循用户不进行本地生产构建的要求 |
 | 公司 BEE / SIT / UAC / LIVE | NOT_RUN |
 
@@ -374,7 +374,7 @@ BEE #2 / ID `1342376`，2026-11-18 17:47:43（页面时间），实际节点 `sl
 
 静态包 `portal-unified-surface-clean.zip`，22 文件，SHA256 `f317e01a5988d7e3852f5cc144e0d911f26a9fe25560e6ea1718731b254e7fa1`。证据在 `D:/AI_DEV/artifacts/ops-portal/unified-surface`：全量测试、构建日志、18 组视口数据、登录请求日志、浏览器交互 JSON、截图与包内文件摘要。本地业务演示 `http://127.0.0.1:29474`，匿名登录演示 `http://127.0.0.1:29475/login`，仅绑定回环地址；后者的登录目标是明确标记的合成入口。
 
-更新 README、ARCHITECTURE、DEVELOPMENT、CHANGELOG、目标卡及本报告。`DOCS_NO_CHANGE`：API_CONTRACT / DATABASE 没有接口或数据结构变化。候选从 Git 归档构建，复用锁定的本机依赖；临时目录 pnpm 要求重装依赖后改为直接运行既有 tsc / Vite，没有执行依赖目录清除。工作树浏览器包与归档包仅有原有 Vans SVG 的 CRLF/LF 差异及其生成文件名引用，已逐文件核对 SVG 内容、JS 和 HTML 引用，其他文件一致，浏览器证据适用性记录于 `build-comparison.json`。提交后固定 SHA、前端树及远端回读写入外部 `delivery.json`，避免自引用 SHA。
+更新 README、ARCHITECTURE、DEVELOPMENT、CHANGELOG、目标卡及本报告。`DOCS_NO_CHANGE`：API_CONTRACT / DATABASE 没有接口或数据结构变化。候选从 Git 归档构建，复用锁定的本机依赖；临时目录 pnpm 要求重装依赖后改为直接运行既有 tsc / Vite，没有执行依赖目录清除。工作树浏览器包与归档包仅有原有 单个图形素材 的 CRLF/LF 差异及其生成文件名引用，已逐文件核对 SVG 内容、JS 和 HTML 引用，其他文件一致，浏览器证据适用性记录于 `build-comparison.json`。提交后固定 SHA、前端树及远端回读写入外部 `delivery.json`，避免自引用 SHA。
 
 `LOCAL_BUILD=PASS`；`RELEASE_CANDIDATE=LOCAL_ARTIFACT_PENDING_REVIEW`；`PRODUCTION_DEPLOYED=NOT_RUN`；`LIVE=NOT_RUN`。范围止于功能分支 Commit/Push，不合并、不发布。下一步由用户在本地页面确认四条批注的视觉结果，再进入 PR #11 独立审核。
 
@@ -386,12 +386,12 @@ BEE #2 / ID `1342376`，2026-11-18 17:47:43（页面时间），实际节点 `sl
 | --- | --- |
 | 1 / 8 工作台结构 | 固定单列品牌侧栏，Logo+名称；右侧原地切换品牌内容。浏览器选择前后均为 250px，26 品牌均保留。390px 下上下排列，目录独立滚动，移除多余空隙。 |
 | 2 首页星系 | 26 个品牌均为真实图形，无长名称回退；Logo 沿两个椭圆轨道随星场转动。旋转、暂停、方向键、减少动态效果与进入工作台经 Ego 实测；旧白底图采用显示滤镜，原始素材保留。 |
-| 3 品牌轮播 | 26 个独立品牌、26 个 Logo、0 个文字占位。新增 19 个原始素材和 2 个去底色 SVG 展示版本，逐图检查并归档来源/哈希。华润万家和 Pas Normal Studios 经用户确认；Nespresso 如实标记为次级素材档案来源。 |
+| 3 品牌轮播 | 历史版本展示 26 个独立图形，0 个文字占位。新增 19 个原始素材和 2 个去底色 SVG 展示版本。逐图核对来源与摘要，其中含次级来源，详见[原验收记录](https://github.com/srinnnn/ops-platform-v2/blob/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/frontend/docs/DELIVERY_REPORT.md#L389)。 |
 | 4 工具顺序 | DOM 和视觉顺序均为使用指南、运营客户端、Chrome 扩展。 |
 | 5 运营文案 | 导航、页面及关联提示改为「我的操作」，保留 `/operations` 路由。状态文案不改变 UNKNOWN、COMMITTED、核验确认及写入保护语义。 |
 | 6 / 7 管理页 | 与工作区共用暖米色背景与面板；侧栏重复标题移除。Ego 读回面板为 `rgb(255,254,250)`，标题节点不存在。 |
 
-验证：`pnpm --dir frontend test --maxWorkers=2` 为 25 文件、193 项通过；TypeScript 通过；回执双开关 Vite 生产构建通过。初次全量发现旧测试仍要求 Loro Piana 文本占位，更新为真实图形并保留未知品牌回退断言后全量通过。保留 jsdom Canvas 未实现提示、Motion 指令及已有 Vite 主分块大于 500kB 警告，未将组件测试代替实际浏览器视觉核验。
+验证：`pnpm --dir frontend test --maxWorkers=2` 为 25 文件、193 项通过；TypeScript 通过；回执双开关 Vite 生产构建通过。初次全量发现旧测试仍要求 特定目录项使用文本占位，更新为真实图形并保留未知品牌回退断言后全量通过。保留 jsdom Canvas 未实现提示、Motion 指令及已有 Vite 主分块大于 500kB 警告，未将组件测试代替实际浏览器视觉核验。
 
 Ego 实际浏览首页、工作台、工具集、我的操作、操作审计；核对 390、1281、2400 CSS 像素视口无横向溢出（按浏览器实际 innerWidth 记录，未将 Windows 缩放后的配置值当作 CSS 宽度）。品牌目录、搜索、权限空态、审计及回执均为本机合成演示，`MOCK_ONLY`。全量单测包含既有账号切换、权限边界、分页及审计/回执回归；未宣称公司 UAC 或目标 SIT 通过。
 
@@ -514,8 +514,8 @@ Core V1.0 `GET /statistics/audit-summary` 驱动三张审计卡片和北京时�
 | 验收 | 本次结果 |
 | --- | --- |
 | 超管目录 | `/admin/brands` 由 Core 返回 20 + 6 条，26 个不同的 ACTIVE 品牌全部在 Portal 组件中展示。超管未配置品牌成员关系。 |
-| 普通员工 | `/brands` 仅返回夹具授予的 Calvin Klein。Portal 未发起管理目录请求，Core 对普通员工直接访问管理目录返回 403。 |
-| 搜索 | Calvin Klein 和 CK → Calvin Klein。AF&HCO → Abercrombie & Fitch、Hollister。爱茉莉&coach → 爱茉莉、Coach。博西 → 博世。港迪 → 香港迪士尼。组合均返回两个独立品牌 ID。官方名称由 Core 专项测试覆盖。 |
+| 普通员工 | `/brands` 仅返回夹具授权的一个品牌。Portal 未发起管理目录请求，Core 对普通员工直接访问管理目录返回 403。 |
+| 搜索 | 旧版夹具验证展示名及别名指向同一对象，两个组合查询各自返回两个独立 ID。官方名称由 Core 专项测试覆盖。详见[原查询对照表](https://github.com/srinnnn/ops-platform-v2/blob/c12357f26c3d43b2e4ee5d71b54137bbc8dff650/frontend/docs/DELIVERY_REPORT.md#L517-L518)。 |
 | 权限 | Core 对超管返回已开通夹具应用的操作，但品牌成员关系 `effective=false`。Portal 保留主数据和品牌管理入口，阻断工作台应用按钮及直达页面。普通员工对未授权品牌的权限读取返回 404。组件回归覆盖身份切换、退出、401/403、在途取消、迟到响应、失败与重试。 |
 | 前端与 Core | 27 项定向测试、25 个文件共 191 项全量测试、TypeScript、Vite 构建均通过。另有 32 次本机合成 HTTPS 请求及两项 Portal 组件对同一个真实 Core 夹具的验证通过。 |
 | 浏览器 | Ego Lite CLI 当前不可用，Chrome DevTools 导航报告 `ERR_CERT_AUTHORITY_INVALID`。浏览器交互未验。解包后的静态入口经本机 HTTPS 返回 200，响应与归档入口字节一致。 |

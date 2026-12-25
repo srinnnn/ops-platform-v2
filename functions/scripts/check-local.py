@@ -38,11 +38,11 @@ P2_TESTS = (
 
 
 def run(cwd, args, *, search_path=()):
-    prefixes = ("OPS_", "P1_", "P2_", "P3_", "P4_", "BIORE_", "DAM_", "PORTAL_")
-    environment = {key: value for key, value in os.environ.items()
-                   if not key.upper().startswith(prefixes)}
-    for name in ("PYTHONHOME", "PYTHONPATH", "PYTEST_ADDOPTS", "PYTEST_PLUGINS"):
-        environment.pop(name, None)
+    # Keep the host runtime, never a project's inherited credentials or configuration.
+    host = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
+            "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+            "APPDATA", "LOCALAPPDATA", "LANG", "LC_ALL", "LC_CTYPE", "TZ"}
+    environment = {key: value for key, value in os.environ.items() if key.upper() in host}
     if search_path:
         environment["PYTHONPATH"] = os.pathsep.join(map(str, search_path))
     environment["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
@@ -90,8 +90,9 @@ def verify_legacy_review():
         review = pinned_tests("P4_TESTS", 12, legacy)
         pytest(daily, tests, search_path=(daily / "src", legacy))
         pytest(legacy, (str(workspace.relative_to(legacy)),), search_path=(legacy,))
-        pytest(legacy, review, search_path=(legacy, legacy / "p4/tools/biore/app/backend",
-                                           daily / "src"))
+        # The frozen tree has exactly one embedded backend for this review suite.
+        backend, = (path for path in legacy.glob("p4/tools/*/app/backend") if path.is_dir())
+        pytest(legacy, review, search_path=(legacy, backend, daily / "src"))
 
 
 def main():

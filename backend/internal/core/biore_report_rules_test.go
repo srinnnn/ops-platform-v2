@@ -4,11 +4,8 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"maps"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,16 +21,7 @@ func seedHistoricalDailyWorkspace(t *testing.T, db *gorm.DB, s workspaceScope, o
 		CreationNonce: newID(), TaskID: task, EmployeeID: owner, IdempotencyKey: task, RequestSHA256: textHash(task),
 		Revision: 1, Payload: `{"state":"queued"}`, Summary: `{"state":"queued"}`,
 	}
-	if err := coreTransaction(db, func(tx *gorm.DB) error {
-		if err := tx.Create(&row).Error; err != nil {
-			return err
-		}
-		if s.bioreDaily() {
-			_, err := pinBioreReportRules(tx, row.TaskKey, false)
-			return err
-		}
-		return nil
-	}); err != nil {
+	if err := db.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
 	return row
@@ -71,24 +59,65 @@ func checkRetiredDailyWorkspace(t *testing.T, a *App, s workspaceScope, row serv
 	}
 }
 
-func checkHistoricalRulePin(t *testing.T, db *gorm.DB, row serviceTaskWorkspace, version, digest string) map[string]string {
+// Reconstruct the old ledger and rows directly. Runtime code must never
+// install this schema, publish rules or bind a task to a new version.
+func seedHistoricalRulePin(t *testing.T, db *gorm.DB, row serviceTaskWorkspace) func(*gorm.DB) {
 	t.Helper()
-	var pin bioreRulePointer
-	if err := db.Take(&pin, "id = ?", row.TaskKey).Error; err != nil || pin.Version != version || pin.SHA256 != digest {
-		t.Fatal("wrong historical rule pin", row.TaskID, err)
-	}
-	var record bioreRuleVersion
-	if err := db.Take(&record, "version = ?", pin.Version).Error; err != nil || record.SHA256 != pin.SHA256 {
-		t.Fatal("stored rule version differs from task pin", err)
-	}
-	var files map[string]string
-	if err := json.Unmarshal([]byte(record.Files), &files); err != nil {
+	if err := db.Migrator().CreateTable(&bioreRuleVersion{}, &bioreRulePointer{}); err != nil {
 		t.Fatal(err)
 	}
-	if actual, err := bioreRuleDigest(files); err != nil || actual != digest {
-		t.Fatal("stored rule content changed", err)
+	version := bioreRuleVersion{Version: "V1", SHA256: textHash("fixture"), Files: workspaceJSON(`{"fixture":"sample"}`)}
+	active := bioreRulePointer{ID: "active", Version: version.Version, SHA256: version.SHA256}
+	pin := active
+	pin.ID = row.TaskKey
+	for _, model := range []any{&SchemaMigration{Version: bioreRulesSchema, AppliedAt: now()}, &version, &active, &pin} {
+		if err := db.Create(model).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
-	return files
+	return func(db *gorm.DB) {
+		t.Helper()
+		for _, want := range []bioreRulePointer{active, pin} {
+			var got bioreRulePointer
+			if err := db.Take(&got, "id = ?", want.ID).Error; err != nil || got != want {
+				t.Fatal("historical pointer changed", err)
+			}
+		}
+		var got bioreRuleVersion
+		if err := db.Take(&got, "version = ?", version.Version).Error; err != nil || got != version {
+			t.Fatal("historical version changed", err)
+		}
+		var count int64
+		if err := db.Model(&bioreRulePointer{}).Count(&count).Error; err != nil || count != 2 {
+			t.Fatal("unexpected rule pin", count, err)
+		}
+	}
+}
+
+// Exercise workspace re-enrollment and HA checks on SQLite. The full historical
+// schema was PostgreSQL-only and is covered by TestBioreReportRulesPostgres.
+func TestRetiredReportRulesMigration(t *testing.T) {
+	a := testApp(t)
+	for _, migrate := range []func(*gorm.DB) error{MigrateTaskBindings, MigrateTaskWorkspaces} {
+		if err := migrate(a.DB); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scope := workspaceScope{service: "fixture", module: "P1", app: bioreDailyApp, brand: bioreToolkitBrand}
+	row := seedHistoricalDailyWorkspace(t, a.DB, scope, "admin", "historical")
+	check := seedHistoricalRulePin(t, a.DB, row)
+	for _, verify := range []func(*gorm.DB) error{MigrateTaskWorkspaces, checkHASchema} {
+		if err := verify(a.DB); err != nil {
+			t.Fatal(err)
+		}
+		check(a.DB)
+	}
+	if err := a.DB.Migrator().DropTable(&bioreRulePointer{}); err != nil {
+		t.Fatal(err)
+	}
+	if MigrateTaskWorkspaces(a.DB) == nil || checkHASchema(a.DB) == nil || a.DB.Migrator().HasTable(&bioreRulePointer{}) {
+		t.Fatal("damaged rule history accepted or recreated")
+	}
 }
 
 func TestBioreReportRulesPostgres(t *testing.T) {
@@ -136,12 +165,7 @@ func TestBioreReportRulesPostgres(t *testing.T) {
 	}
 	c.SharedNASRoot = t.TempDir()
 	c.SharedWorkload = &SharedWorkloadConfig{ServiceID: "fixture", SigningKeyRef: "archive-sign", VerifierRef: "archive-verify", WorkspaceScopes: []TaskWorkspaceScope{{ModuleID: "P1", ApplicationID: bioreDailyApp, BrandID: bioreToolkitBrand, VerifierRef: "daily-verify"}}}
-	operator, err := UACRegistrationOperator()
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.BioreRuleOperators = map[string]string{operator: "synthetic-admin"}
-	maintain := testBioreRuleMaintenance(t, db, c, vault)
+	c.BioreRuleOperators = map[string]string{"fixture-operator": "synthetic-admin"}
 	open := func() *App {
 		a, err := NewApp(c, db, vault, &SyntheticIdentity{})
 		if err != nil {
@@ -160,113 +184,14 @@ func TestBioreReportRulesPostgres(t *testing.T) {
 	archiveTestRequest(t, one, "GET", base+"/missing/report-rules", bearer, nil, nil, 403)
 	before := seedHistoricalDailyWorkspace(t, db, scope, user, "before-first-version")
 	checkRetiredDailyWorkspace(t, one, scope, before, bearer)
-	if _, err := pinBioreReportRules(db, before.TaskKey, true); err == nil || err.Error() != "REPORT_RULES_UNAVAILABLE" {
-		t.Fatal("missing migration was not detected", err)
-	}
-	for range 2 {
-		if _, err := maintain(nil); err != nil {
-			t.Fatal(err)
-		}
-	}
+	check := seedHistoricalRulePin(t, db, before)
 	if err := Migrate(db); err != nil {
 		t.Fatal(err)
 	}
-	concurrent := seedHistoricalDailyWorkspace(t, db, scope, user, "concurrent-first-read")
-	if pin, err := pinBioreReportRules(db, before.TaskKey, true); err != nil || pin.Version != "" {
-		t.Fatal("unexpected pin before publication", err)
-	}
-	files := map[string]string{}
-	for _, name := range bioreRuleNames {
-		files[name] = "synthetic_rows: []\n"
-	}
-	publish := func(version, expected string, files map[string]string) (string, error) {
-		dir := t.TempDir()
-		for name, data := range files {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return maintain(&BioreRuleChange{Directory: dir, Version: version, ExpectedActive: expected, Reason: "synthetic-acceptance"})
-	}
-	first, err := publish("synthetic-v1", "", files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if replay, err := publish("synthetic-v1", "", files); err != nil || replay != first {
-		t.Fatal("publication retry was not idempotent")
-	}
-	if _, err := pinBioreReportRules(db, before.TaskKey, true); err != nil {
-		t.Fatal(err)
-	}
-	checkHistoricalRulePin(t, db, before, "synthetic-v1", first)
-	pinned := seedHistoricalDailyWorkspace(t, db, scope, user, "pinned-at-create")
-	modified := maps.Clone(files)
-	modified[bioreRuleNames[0]] += "\n# synthetic second revision\n"
-	if _, err := publish("synthetic-v1", "synthetic-v1", modified); err == nil {
-		t.Fatal("accepted mutable named version")
-	}
-	second, err := publish("synthetic-v2", "synthetic-v1", modified)
-	if err != nil || second == first {
-		t.Fatalf("failed to activate second synthetic revision: %v", err)
-	}
-	if _, err := publish("synthetic-v1", "", files); err == nil {
-		t.Fatal("stale publication rolled back active revision")
-	}
-	var audits []AuditEvent
-	if err := db.Where("action = ? AND actor_id = ? AND brand_id = ? AND application_id = ?", "biore.report_rules.publish", "synthetic-admin", bioreToolkitBrand, bioreDailyApp).Find(&audits).Error; err != nil || len(audits) != 2 {
-		t.Fatal("publish audit is missing or duplicated on retry")
-	}
-	sawSecond := false
-	for _, a := range audits {
-		if a.Details["version"] == "synthetic-v2" && a.Details["previous_version"] == "synthetic-v1" && a.Details["sha256"] == second && len(a.Details) == 4 {
-			sawSecond = true
-		}
-	}
-	if !sawSecond {
-		t.Fatal("audit failed to identify previous version and new digest")
-	}
-	if err := db.Model(&Employee{}).Where("id = ?", "synthetic-admin").Update("superadmin", false).Error; err != nil {
-		t.Fatal(err)
-	}
-	if _, err := publish("denied", "synthetic-v2", files); err == nil {
-		t.Fatal("publication accepted after administrator permission was removed")
-	}
 	two := open()
-	checkRetiredDailyWorkspace(t, two, scope, concurrent, bearer)
-	var pins int64
-	if err := db.Model(&bioreRulePointer{}).Where("id = ?", concurrent.TaskKey).Count(&pins).Error; err != nil || pins != 0 {
-		t.Fatal("denial pinned a previously unbound task", err)
-	}
-	// Concurrent first pins must agree, even for two pre-upgrade readers.
-	outcomes := make(chan error, 2)
-	for _, app := range []*App{one, two} {
-		go func() {
-			outcomes <- coreTransaction(app.DB, func(tx *gorm.DB) error {
-				pin, err := pinBioreReportRules(tx, concurrent.TaskKey, true)
-				if err != nil {
-					return err
-				}
-				if pin.ID != concurrent.TaskKey || pin.Version != "synthetic-v2" || pin.SHA256 != second {
-					return errors.New("concurrent readers got inconsistent pins")
-				}
-				return nil
-			})
-		}()
-	}
-	for range 2 {
-		if err := <-outcomes; err != nil {
-			t.Error(err)
-		}
-	}
-	checkHistoricalRulePin(t, two.DB, concurrent, "synthetic-v2", second)
-	checkRetiredDailyWorkspace(t, two, scope, pinned, bearer)
-	if !maps.Equal(checkHistoricalRulePin(t, two.DB, pinned, "synthetic-v1", first), files) {
-		t.Fatal("stored files changed across activation or restart")
-	}
+	checkRetiredDailyWorkspace(t, two, scope, before, bearer)
+	check(two.DB)
 	newer := seedHistoricalDailyWorkspace(t, db, scope, user, "pinned-to-new")
-	if !maps.Equal(checkHistoricalRulePin(t, two.DB, newer, "synthetic-v2", second), modified) {
-		t.Fatal("later task did not pin the second version")
-	}
 	if err := scope.checkBinding(db, newer, true); err != nil {
 		t.Fatal(err)
 	}
@@ -278,24 +203,9 @@ func TestBioreReportRulesPostgres(t *testing.T) {
 		t.Fatal("revoked binding was accepted", err)
 	}
 	checkRetiredDailyWorkspace(t, two, scope, newer, bearer)
-	if err := db.Model(&bioreRuleVersion{}).Where("version = ?", "synthetic-v2").Update("files", "{}").Error; err != nil {
-		t.Fatal(err)
-	}
-	var damaged bioreRuleVersion
-	if err := db.Take(&damaged, "version = ?", "synthetic-v2").Error; err != nil || damaged.SHA256 != second {
-		t.Fatal("failed to reconstruct damaged historical version", err)
-	}
-	var damagedFiles map[string]string
-	if err := json.Unmarshal([]byte(damaged.Files), &damagedFiles); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := bioreRuleDigest(damagedFiles); err == nil {
-		t.Fatal("incomplete historical rules validated")
-	}
-	checkRetiredDailyWorkspace(t, two, scope, concurrent, bearer)
 	if err := db.Model(&Grant{}).Where("id = ?", "fixture-grant").Update("status", "REVOKED").Error; err != nil {
 		t.Fatal(err)
 	}
-	checkRetiredDailyWorkspace(t, two, scope, pinned, bearer)
-	checkHistoricalRulePin(t, two.DB, pinned, "synthetic-v1", first)
+	checkRetiredDailyWorkspace(t, two, scope, before, bearer)
+	check(two.DB)
 }

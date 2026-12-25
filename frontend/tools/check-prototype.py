@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 
-SOURCE_COUNT = 104
+SOURCE_COUNT = 87
 RENAMED_TARGETS = {'src/App.jsx': 'src/App.tsx', 'vite.config.js': 'vite.config.ts',
                    'src/layout/InternalShell.jsx': 'src/layout/DigitalWorkspaceShell.tsx',
                    'src/layout/InternalShell.test.jsx': 'src/AppNavigation.test.jsx'}
@@ -34,7 +34,7 @@ def verify(root, source):
     files = baseline['files']
     paths = {item['path'] for item in files}
     if len(files) != SOURCE_COUNT or len(paths) != SOURCE_COUNT or not MOTION_FILES <= paths:
-        errors.append('PROTOTYPE_BASELINE_INVALID: expected 104 unique files including all 12 motion files')
+        errors.append('PROTOTYPE_BASELINE_INVALID: expected 87 unique public files including all 12 motion files')
         return result
 
     for item in files:

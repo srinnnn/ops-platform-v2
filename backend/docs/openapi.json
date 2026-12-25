@@ -7817,7 +7817,8 @@
     },
     "/api/core/v1/application-toolkits/{brand_id}/{application_id}": {
       "get": {
-        "description": "Employee session and current P4 view permission. Read the enrolled toolkit catalogue scoped to the brand and application.",
+        "deprecated": true,
+        "description": "Retired endpoint. Access checks remain in effect. No file, catalogue or task rules are returned.",
         "parameters": [
           {
             "in": "path",
@@ -7837,291 +7838,25 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "application_id": {
-                      "type": "string"
-                    },
-                    "brand_id": {
-                      "type": "string"
-                    },
-                    "items": {
-                      "items": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "available": {
-                            "type": "boolean"
-                          },
-                          "id": {
-                            "type": "string"
-                          },
-                          "name": {
-                            "type": "string"
-                          },
-                          "path": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "previous_release": {
-                            "anyOf": [
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "available": {
-                                    "type": "boolean"
-                                  },
-                                  "id": {
-                                    "type": "string"
-                                  },
-                                  "name": {
-                                    "type": "string"
-                                  },
-                                  "path": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "previous_release": {
-                                    "anyOf": [
-                                      {
-                                        "additionalProperties": false,
-                                        "properties": {
-                                          "available": {
-                                            "type": "boolean"
-                                          },
-                                          "id": {
-                                            "type": "string"
-                                          },
-                                          "name": {
-                                            "type": "string"
-                                          },
-                                          "path": {
-                                            "anyOf": [
-                                              {
-                                                "type": "string"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "previous_release": {
-                                            "anyOf": [
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "available": {
-                                                    "type": "boolean"
-                                                  },
-                                                  "id": {
-                                                    "type": "string"
-                                                  },
-                                                  "name": {
-                                                    "type": "string"
-                                                  },
-                                                  "path": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "previous_release": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "sha256": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "size": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "version": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  }
-                                                },
-                                                "type": "object"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "sha256": {
-                                            "anyOf": [
-                                              {
-                                                "type": "string"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "size": {
-                                            "anyOf": [
-                                              {
-                                                "type": "integer"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "version": {
-                                            "anyOf": [
-                                              {
-                                                "type": "string"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          }
-                                        },
-                                        "type": "object"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "sha256": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "size": {
-                                    "anyOf": [
-                                      {
-                                        "type": "integer"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "version": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  }
-                                },
-                                "type": "object"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "sha256": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "size": {
-                            "anyOf": [
-                              {
-                                "type": "integer"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "version": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          }
-                        },
-                        "type": "object"
-                      },
-                      "type": "array"
-                    }
-                  },
-                  "required": [
-                    "brand_id",
-                    "items",
-                    "application_id"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Toolkit catalogue. Unpublished components have null version, size, sha256 and path."
-          },
           "401": {
             "description": "No trusted identity"
           },
           "403": {
-            "description": "Permission denied"
+            "description": "This operation has been retired or access is denied"
           },
           "404": {
-            "description": "Brand is unavailable to the employee"
+            "description": "The requested scope is unavailable"
           },
           "503": {
-            "description": "Dependency unavailable or outcome unknown"
+            "description": "The base platform does not serve this operation"
           }
         }
       }
     },
     "/api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content": {
       "get": {
-        "description": "Employee session and current P4 view permission. Verify and stream the published installation package for the brand and application.",
+        "deprecated": true,
+        "description": "Retired endpoint. Access checks remain in effect. No file, catalogue or task rules are returned.",
         "parameters": [
           {
             "in": "path",
@@ -8149,48 +7884,25 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/zip": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Verified ZIP attachment",
-            "headers": {
-              "Content-Length": {
-                "schema": {
-                  "minimum": 1,
-                  "type": "integer"
-                }
-              },
-              "X-File-SHA256": {
-                "schema": {
-                  "pattern": "^[0-9a-f]{64}$",
-                  "type": "string"
-                }
-              }
-            }
-          },
           "401": {
             "description": "No trusted identity"
           },
           "403": {
-            "description": "Permission denied"
+            "description": "This operation has been retired or access is denied"
           },
           "404": {
-            "description": "Brand is unavailable to the employee or component is unpublished"
+            "description": "The requested scope is unavailable"
           },
           "503": {
-            "description": "Dependency unavailable or outcome unknown"
+            "description": "The base platform does not serve this operation"
           }
         }
       }
     },
     "/api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content/{sha256}": {
       "get": {
+        "deprecated": true,
+        "description": "Retired endpoint. Access checks remain in effect. No file, catalogue or task rules are returned.",
         "parameters": [
           {
             "in": "path",
@@ -8226,23 +7938,17 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "Success; see API_CONTRACT.md for result fields and business semantics"
-          },
           "401": {
             "description": "No trusted identity"
           },
           "403": {
-            "description": "Permission denied"
+            "description": "This operation has been retired or access is denied"
           },
-          "409": {
-            "description": "Revision/idempotency/lease conflict"
-          },
-          "422": {
-            "description": "Invalid input"
+          "404": {
+            "description": "The requested scope is unavailable"
           },
           "503": {
-            "description": "Dependency unavailable or outcome unknown"
+            "description": "The base platform does not serve this operation"
           }
         }
       }
@@ -10597,7 +10303,8 @@
     },
     "/api/core/v1/brand-toolkits/{brand_id}": {
       "get": {
-        "description": "Employee session and current P4 view permission for the enrolled scope. Read the Core NAS toolkit catalogue for the brand.",
+        "deprecated": true,
+        "description": "Retired endpoint. Access checks remain in effect. No file, catalogue or task rules are returned.",
         "parameters": [
           {
             "in": "path",
@@ -10609,287 +10316,25 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "brand_id": {
-                      "type": "string"
-                    },
-                    "items": {
-                      "items": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "available": {
-                            "type": "boolean"
-                          },
-                          "id": {
-                            "type": "string"
-                          },
-                          "name": {
-                            "type": "string"
-                          },
-                          "path": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "previous_release": {
-                            "anyOf": [
-                              {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "available": {
-                                    "type": "boolean"
-                                  },
-                                  "id": {
-                                    "type": "string"
-                                  },
-                                  "name": {
-                                    "type": "string"
-                                  },
-                                  "path": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "previous_release": {
-                                    "anyOf": [
-                                      {
-                                        "additionalProperties": false,
-                                        "properties": {
-                                          "available": {
-                                            "type": "boolean"
-                                          },
-                                          "id": {
-                                            "type": "string"
-                                          },
-                                          "name": {
-                                            "type": "string"
-                                          },
-                                          "path": {
-                                            "anyOf": [
-                                              {
-                                                "type": "string"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "previous_release": {
-                                            "anyOf": [
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "available": {
-                                                    "type": "boolean"
-                                                  },
-                                                  "id": {
-                                                    "type": "string"
-                                                  },
-                                                  "name": {
-                                                    "type": "string"
-                                                  },
-                                                  "path": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "previous_release": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "sha256": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "size": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  },
-                                                  "version": {
-                                                    "anyOf": [
-                                                      {},
-                                                      {
-                                                        "type": "null"
-                                                      }
-                                                    ]
-                                                  }
-                                                },
-                                                "type": "object"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "sha256": {
-                                            "anyOf": [
-                                              {
-                                                "type": "string"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "size": {
-                                            "anyOf": [
-                                              {
-                                                "type": "integer"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          },
-                                          "version": {
-                                            "anyOf": [
-                                              {
-                                                "type": "string"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
-                                          }
-                                        },
-                                        "type": "object"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "sha256": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "size": {
-                                    "anyOf": [
-                                      {
-                                        "type": "integer"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  },
-                                  "version": {
-                                    "anyOf": [
-                                      {
-                                        "type": "string"
-                                      },
-                                      {
-                                        "type": "null"
-                                      }
-                                    ]
-                                  }
-                                },
-                                "type": "object"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "sha256": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "size": {
-                            "anyOf": [
-                              {
-                                "type": "integer"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "version": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          }
-                        },
-                        "type": "object"
-                      },
-                      "type": "array"
-                    }
-                  },
-                  "required": [
-                    "brand_id",
-                    "items"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Toolkit catalogue. Unpublished components have null version, size, sha256 and path."
-          },
           "401": {
             "description": "No trusted identity"
           },
           "403": {
-            "description": "Permission denied"
+            "description": "This operation has been retired or access is denied"
           },
           "404": {
-            "description": "Brand is unavailable to the employee"
+            "description": "The requested scope is unavailable"
           },
           "503": {
-            "description": "Dependency unavailable or outcome unknown"
+            "description": "The base platform does not serve this operation"
           }
         }
       }
     },
     "/api/core/v1/brand-toolkits/{brand_id}/{component}/content": {
       "get": {
-        "description": "Employee session and current P4 view permission for the enrolled scope. Verify and stream the published Core NAS installation package.",
+        "deprecated": true,
+        "description": "Retired endpoint. Access checks remain in effect. No file, catalogue or task rules are returned.",
         "parameters": [
           {
             "in": "path",
@@ -10909,42 +10354,17 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/zip": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Verified ZIP attachment",
-            "headers": {
-              "Content-Length": {
-                "schema": {
-                  "minimum": 1,
-                  "type": "integer"
-                }
-              },
-              "X-File-SHA256": {
-                "schema": {
-                  "pattern": "^[0-9a-f]{64}$",
-                  "type": "string"
-                }
-              }
-            }
-          },
           "401": {
             "description": "No trusted identity"
           },
           "403": {
-            "description": "Permission denied"
+            "description": "This operation has been retired or access is denied"
           },
           "404": {
-            "description": "Brand is unavailable to the employee or component is unpublished"
+            "description": "The requested scope is unavailable"
           },
           "503": {
-            "description": "Dependency unavailable or outcome unknown"
+            "description": "The base platform does not serve this operation"
           }
         }
       }
@@ -20435,7 +19855,8 @@
     },
     "/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/report-rules": {
       "get": {
-        "description": "P1 daily report server workspace bearer and current task owner execute permission required.",
+        "deprecated": true,
+        "description": "Retired endpoint. Access checks remain in effect. No file, catalogue or task rules are returned.",
         "parameters": [
           {
             "in": "path",
@@ -20471,57 +19892,17 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "application_id": {
-                      "type": "string"
-                    },
-                    "brand_id": {
-                      "type": "string"
-                    },
-                    "files": {
-                      "additionalProperties": {
-                        "type": "string"
-                      },
-                      "type": "object"
-                    },
-                    "sha256": {
-                      "type": "string"
-                    },
-                    "task_id": {
-                      "type": "string"
-                    },
-                    "version": {
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Task-pinned immutable UTF-8 rule bundle, version and SHA-256 manifest digest"
-          },
           "401": {
             "description": "No trusted identity"
           },
           "403": {
-            "description": "Permission denied"
+            "description": "This operation has been retired or access is denied"
           },
           "404": {
-            "description": "Task workspace not found"
-          },
-          "409": {
-            "description": "No rules published for this task"
-          },
-          "422": {
-            "description": "Invalid input"
+            "description": "The requested scope is unavailable"
           },
           "503": {
-            "description": "Rule store unavailable or integrity check failed"
+            "description": "The base platform does not serve this operation"
           }
         }
       }

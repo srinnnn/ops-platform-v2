@@ -277,7 +277,6 @@ func newSITFiveReleaseApp(base, next Config, db *gorm.DB, vault SecretStore, mod
 	app, err := newApp(cfg, db, vault, identity, &bridge)
 	if err == nil {
 		app.rapidoRecovery = &rapidoRecoveryGate{active: pair.after, compatible: compat, previous: &previous}
-		app.anfToolkits = &anfToolkitRelease{active: pair.after, predecessors: [3]HAContract{pair.before, compat, previous}, directory: ANFEmployeeToolkitDirectory}
 	}
 	return app, reported, err
 }

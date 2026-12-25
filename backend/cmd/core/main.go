@@ -68,7 +68,7 @@ func run(args []string) error {
 	flags.SetOutput(io.Discard)
 	approvedSource := flags.String("sit127-source", "", "Approved full Shanghai SIT build revision")
 	config := flags.String("config", "", "Nonsecret configuration JSON path")
-	command := flags.String("command", "serve", "serve, bee-start, migrate, migrate-review-sessions, cleanup-auth, bootstrap-admin, register-uac-domain-account, uac-domain-account-registration, revoke-uac-domain-account, uac-operator-identity, database-fingerprint, register-ha-contract, renew-ha-contract, inspect-local-files, recover-local-uploads, initialize-brand-master, import-field-dictionary, publish-field-dictionary, migrate-biore-report-rules, publish-biore-report-rules, version")
+	command := flags.String("command", "serve", "serve, bee-start, migrate, migrate-review-sessions, cleanup-auth, bootstrap-admin, register-uac-domain-account, uac-domain-account-registration, revoke-uac-domain-account, uac-operator-identity, database-fingerprint, register-ha-contract, renew-ha-contract, inspect-local-files, recover-local-uploads, initialize-brand-master, import-field-dictionary, publish-field-dictionary, version")
 	listen := flags.String("listen", "127.0.0.1:8000", "HTTP bind IP and port (default loopback)")
 	allowNonLoopback := flags.Bool("allow-non-loopback", false, "Allow an explicitly configured non-loopback listener")
 	employee := flags.String("employee-id", "", "Verified employee identifier")
@@ -81,8 +81,6 @@ func run(args []string) error {
 	dictionaryVersion := flags.String("dictionary-version", "", "Immutable dictionary version")
 	dictionarySource := flags.String("dictionary-source", "", "Local import descriptor JSON")
 	dictionaryActive := flags.String("expected-active-version", "", "Expected active version before the publication")
-	rulesDirectory := flags.String("rules-directory", "", "Local directory with the three approved Bioré report rule files")
-	rulesVersion := flags.String("rules-version", "", "Immutable Bioré report rule version")
 	dryRun := flags.Bool("dry-run", false, "Preview the brand master initialization")
 	execute := flags.Bool("execute", false, "Apply the brand master initialization")
 	expectedDatabase := flags.String("expected-database-fingerprint", "", "Approved target database fingerprint")
@@ -94,25 +92,25 @@ func run(args []string) error {
 		*command = "serve"
 	}
 	dictionaryCommand := *command == "import-field-dictionary" || *command == "publish-field-dictionary"
-	ruleCommand := *command == "migrate-biore-report-rules" || *command == "publish-biore-report-rules"
+	retiredCommand := *command == "migrate-biore-report-rules" || *command == "publish-biore-report-rules"
 	reviewSessionMigration := *command == "migrate-review-sessions"
 	if reviewSessionMigration && *expectedDatabase == "" {
 		return errors.New("REVIEW_SESSION_DATABASE_CONFIRMATION_REQUIRED")
 	}
-	if core.BasePlatformDelivery() && (ruleCommand || dictionaryCommand) {
+	if core.BasePlatformDelivery() && (retiredCommand || dictionaryCommand) {
 		return errors.New("BASE_PLATFORM_BUSINESS_COMMAND_FORBIDDEN")
 	}
-	if !ruleCommand && (*rulesDirectory != "" || *rulesVersion != "") {
+	if retiredCommand {
 		return errors.New("COMMAND_INVALID")
 	}
 	if *command == "initialize-brand-master" {
 		if *dryRun == *execute || (*execute && *expectedDatabase == "") {
 			return errors.New("BRAND_INITIALIZATION_MODE_REQUIRED")
 		}
-	} else if *dryRun || *execute || (!dictionaryCommand && !ruleCommand && !reviewSessionMigration && *expectedDatabase != "") {
+	} else if *dryRun || *execute || (!dictionaryCommand && !reviewSessionMigration && *expectedDatabase != "") {
 		return errors.New("COMMAND_INVALID")
 	}
-	if !dictionaryCommand && (*dictionaryVersion != "" || *dictionarySource != "" || (!ruleCommand && *dictionaryActive != "")) {
+	if !dictionaryCommand && (*dictionaryVersion != "" || *dictionarySource != "" || *dictionaryActive != "") {
 		return errors.New("COMMAND_INVALID")
 	}
 	if *command == "version" {
@@ -148,21 +146,6 @@ func run(args []string) error {
 			}
 		}
 		return errors.New("CONFIGURATION_INVALID")
-	}
-	if ruleCommand {
-		if *employee != "" || *name != "" || *issuer != "" || *subject != "" || *registrationID != "" || *domainAccount != "" {
-			return errors.New("COMMAND_INVALID")
-		}
-		var change *core.BioreRuleChange
-		if *command == "publish-biore-report-rules" {
-			if *rulesDirectory == "" || *rulesVersion == "" || *reason == "" {
-				return errors.New("COMMAND_INVALID")
-			}
-			change = &core.BioreRuleChange{Version: *rulesVersion, Directory: *rulesDirectory, ExpectedActive: *dictionaryActive, Reason: *reason}
-		} else if *rulesDirectory != "" || *rulesVersion != "" || *dictionaryActive != "" || *reason != "" {
-			return errors.New("COMMAND_INVALID")
-		}
-		return maintainBioreRules(c, *expectedDatabase, change)
 	}
 	var sourceJobMarker string
 	switch *command {
@@ -350,7 +333,7 @@ func run(args []string) error {
 			return errors.New("MIGRATION_FAILED")
 		}
 		if c.AntaImageBrandID != "" {
-			if err := core.MigrateAntaImages(db, c.AntaImageBrandID); err != nil {
+			if err := core.CheckAntaImageBinding(db, c.AntaImageBrandID); err != nil {
 				return errors.New("ANTA_IMAGE_MIGRATION_FAILED")
 			}
 		}
@@ -485,6 +468,9 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 		if err != nil {
 			return startupFailure("WORKSPACE_ROLLOUT_CONFIG_INVALID")
 		}
+		if err := bee.rejectRetiredToolkitActivation(successor); err != nil {
+			return err
+		}
 		if workspaceMode == workspaceActive || workspaceMode == workspacePilotActive || workspaceMode == workspacePortableActive || workspaceMode == core.FiveScopeActive || workspaceMode == core.HCOClosureActive || core.IsFiveReleaseMode(workspaceMode) {
 			c = successor
 		}
@@ -558,11 +544,6 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 			// below must verify the exact approved legacy or successor contract.
 		}
 	}
-	if workspaceMode == workspaceActive || workspaceMode == workspacePilotActive || workspaceMode == workspacePortableActive {
-		if err := bee.activateWorkspace(ctx, base, successor, db, vault); err != nil {
-			return err
-		}
-	}
 	if bee != nil {
 		if err := bee.applyWorkstationSchema(ctx, c, db); err != nil {
 			return err
@@ -590,11 +571,6 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 			a, err = core.NewSITFiveWorkspaceApp(base, successor, db.WithContext(ctx), successorVault, workspaceMode, nil)
 		}
 	case core.FiveReleaseBridge, core.FiveReleaseActive, core.FiveReleaseRestore, core.FiveReleaseCompatibleRestore, core.FiveReleasePreviousRestore, core.ANFReviewBridge, core.ANFReviewActive:
-		if workspaceMode != core.FiveReleaseBridge && workspaceMode != core.ANFReviewBridge {
-			if err := bee.switchFiveScopes(ctx, base, successor, db, vault); err != nil {
-				return err
-			}
-		}
 		if workspaceMode == core.FiveReleaseActive && bee.workspaceActivation == "" {
 			a, workspaceMode, err = core.NewSITFiveReleaseActiveOrBridge(base, successor, db.WithContext(ctx), vault, nil)
 		} else {
@@ -616,11 +592,6 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 	if err != nil {
 		logs.emit(logging.Error, logging.StartupFailed, "")
 		return startupFailure("APPLICATION_CONFIGURATION_INVALID")
-	}
-	if workspaceMode == workspacePortableBridge {
-		if err := bee.stagePortableToolkits(ctx, base, successor, db, vault, successorVault); err != nil {
-			return err
-		}
 	}
 	a.OnCredentialCleanupFailure = func(requestID string) {
 		logs.emit(logging.Error, logging.OperationFailed, requestID)

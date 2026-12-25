@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -65,14 +63,15 @@ func TestRetiredDailyWorkspacesRejectHistoricalCredentials(t *testing.T) {
 	cfg.EnableLocal = false
 	cfg.SharedNASRoot = t.TempDir()
 	cfg.SharedWorkload = &SharedWorkloadConfig{
-		ServiceID: "fixture", SigningKeyRef: "archive-sign", VerifierRef: "archive-verify",
+		ServiceID: "fixture", SigningKeyRef: "archive-sign", VerifierRef: "archive-verify", WorkspaceVerifierRef: "current-workspace",
 		WorkspaceScopes: []TaskWorkspaceScope{
 			{ModuleID: "P1", ApplicationID: anfHcoDailyWorkspaceApp, BrandID: anfToolkitBrand, VerifierRef: "daily-first"},
 			{ModuleID: "P1", ApplicationID: anfHcoDailyWorkspaceApp, BrandID: hcoToolkitBrand, VerifierRef: "daily-second"},
 			{ModuleID: "P1", ApplicationID: bioreDailyApp, BrandID: bioreToolkitBrand, VerifierRef: "daily-third"},
 		},
 	}
-	values := map[string]string{"archive-verify": textHash("archive-only")}
+	current := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
+	values := map[string]string{"archive-verify": textHash("archive-only"), "current-workspace": textHash(current)}
 	creds := map[string]string{}
 	apps := map[string]bool{}
 	for i, s := range cfg.SharedWorkload.WorkspaceScopes {
@@ -84,6 +83,9 @@ func TestRetiredDailyWorkspacesRejectHistoricalCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A valid credential for a current workspace cannot read retired rules.
+	path := "/service-task-workspaces/P4/" + bioreToolkitApp + "/" + bioreToolkitBrand + "/tasks/legacy-daily/report-rules"
+	archiveTestRequest(t, app, "GET", path, current, nil, nil, 403)
 	for _, s := range cfg.SharedWorkload.WorkspaceScopes {
 		t.Run(s.VerifierRef, func(t *testing.T) {
 			scope := workspaceScope{cfg.SharedWorkload.ServiceID, s.ModuleID, s.ApplicationID, s.BrandID, s.Report}
@@ -91,24 +93,23 @@ func TestRetiredDailyWorkspacesRejectHistoricalCredentials(t *testing.T) {
 				t.Fatal("retired application unexpectedly available to administrator", err)
 			}
 			row := seedHistoricalDailyWorkspace(t, seed.DB, scope, "admin", "legacy-daily")
+			if s.ApplicationID == bioreDailyApp {
+				check := seedHistoricalRulePin(t, seed.DB, row)
+				defer check(seed.DB)
+			}
 			checkRetiredDailyWorkspace(t, app, scope, row, creds[s.VerifierRef])
 		})
 	}
 }
 
 func testFiveScopeRollout(t *testing.T, hco bool) {
-	t.Setenv("OPS_CORE_SIT_BAPE_COLLECTOR_SHA256", "")
 	base := bundledSITWorkspaceConfig(t)
 	if hco {
 		base.PublicOrigin = "https://rscsiyu-sit.baozun.com"
 		base.RedirectURI = base.PublicOrigin + "/api/core/v1/auth/callback"
 		base.PostLogoutURI = base.PublicOrigin + "/"
 	}
-	operator, err := UACRegistrationOperator()
-	if err != nil {
-		t.Fatal(err)
-	}
-	base.BioreRuleOperators = map[string]string{operator: "admin"}
+	base.BioreRuleOperators = map[string]string{"fixture-operator": "admin"}
 	old, expanded, err := SITFiveWorkspaceProfiles(base)
 	if err != nil {
 		t.Fatal(err)
@@ -165,32 +166,6 @@ func testFiveScopeRollout(t *testing.T, hco bool) {
 		}
 	}
 	seed := testApp(t)
-	target, err := BioreRuleMaintenanceProfile(base, FiveScopeActive, sitWorkspaceDBFingerprint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rulesDir := t.TempDir()
-	for _, name := range bioreRuleNames {
-		if err := os.WriteFile(filepath.Join(rulesDir, name), []byte("example: true\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	checkRuleMaintenance := func(active bool) {
-		t.Helper()
-		if seed.DB.Dialector.Name() != "postgres" {
-			return
-		}
-		change := &BioreRuleChange{Directory: rulesDir, Version: "fixture-v1", Reason: "test-scope"}
-		for _, operation := range []*BioreRuleChange{nil, change} {
-			_, err := target.ManageBioreReportRules(seed.DB, vault, operation)
-			if active && err != nil {
-				t.Fatal("active profile refused rule maintenance", err)
-			}
-			if !active && (err == nil || err.Error() != "REPORT_RULES_REGISTERED_SCOPE_MISMATCH") {
-				t.Fatal("unactivated or restored rule maintenance", err)
-			}
-		}
-	}
 	apps := map[string]bool{}
 	for _, item := range sitFiveWorkspaceScopes {
 		seedRolloutScope(t, seed, apps, item.scope)
@@ -303,9 +278,6 @@ func testFiveScopeRollout(t *testing.T, hco bool) {
 			if app.Config.PortableReviewSessions {
 				t.Fatal("enabled portable employee execute")
 			}
-			if !app.legacyBAPEToolkit {
-				t.Fatal("five-scope rollout changed the BAPE employee package")
-			}
 			taskID := fmt.Sprintf("bape-legacy-%d", i)
 			path := "/service-task-workspaces/P4/" + bapeToolkitApp + "/" + bapeToolkitBrand + "/tasks"
 			if !createdBape {
@@ -371,7 +343,6 @@ func testFiveScopeRollout(t *testing.T, hco bool) {
 				t.Fatal("unregistered scopes implicitly active")
 			}
 		}
-		checkRuleMaintenance(false)
 		change(false)
 		change(false)
 		if get() != pair.after {
@@ -381,8 +352,6 @@ func testFiveScopeRollout(t *testing.T, hco bool) {
 		checkHTTP(FiveScopeActive, true)
 		if hco && seed.DB.Dialector.Name() == "postgres" {
 			testSITHCOReceiptSuccessor(t, base, seed.DB, vault, pair, i, creds)
-		} else if !hco {
-			checkRuleMaintenance(true)
 		}
 		change(true)
 		change(true)
@@ -390,7 +359,6 @@ func testFiveScopeRollout(t *testing.T, hco bool) {
 			t.Fatal("rollback changed a prior capability")
 		}
 		checkHTTP(FiveScopeRestore, false)
-		checkRuleMaintenance(false)
 	}
 	var afterGrants, events int64
 	if err := seed.DB.Model(&Grant{}).Count(&afterGrants).Error; err != nil || afterGrants != grantCount {

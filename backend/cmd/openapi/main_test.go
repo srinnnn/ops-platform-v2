@@ -240,3 +240,26 @@ func TestCommonReviewStatusAndOfferScope(t *testing.T) {
 		t.Fatal("public poll fields, offer scope or expiration receipt changed")
 	}
 }
+
+func TestRetiredRoutesCannotAdvertiseDownloadsOrRuleAccess(t *testing.T) {
+	for _, path := range []string{
+		"/api/core/v1/application-toolkits/{brand_id}/{application_id}",
+		"/api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content",
+		"/api/core/v1/application-toolkits/{brand_id}/{application_id}/{component}/content/{sha256}",
+		"/api/core/v1/brand-toolkits/{brand_id}",
+		"/api/core/v1/brand-toolkits/{brand_id}/{component}/content",
+		"/api/core/v1/service-task-workspaces/{module_id}/{application_id}/{brand_id}/tasks/{task_id}/report-rules",
+	} {
+		responses := map[string]any{"200": "old", "401": "requires login", "409": "old", "422": "old"}
+		op := map[string]any{"responses": responses}
+		sharedIntegrationOperation(op, "get", path, nil)
+		if op["deprecated"] != true || len(responses) != 4 {
+			t.Fatalf("%s still offers business operations: %v", path, op)
+		}
+		for _, code := range []string{"401", "403", "404", "503"} {
+			if responses[code] == nil {
+				t.Fatalf("%s missing denial %s", path, code)
+			}
+		}
+	}
+}

@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -154,38 +152,12 @@ func TestSortImageReviewsRequireEmployeeOwnerAndWorkload(t *testing.T) {
 		pin()
 		call(privateTwo, "PUT", path, "admin", token, save, 409)
 	})
-	t.Run("P3-only employee downloads the ANF integrated package", func(t *testing.T) {
-		image := t.TempDir()
-		dir := filepath.Join(image, "anf")
-		if err := os.Mkdir(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-		data := []byte("synthetic ANF installer")
-		pkg := toolkitRelease{ID: p4PilotWorkerID, Version: "2.0", Size: int64(len(data)), SHA256: textHash(string(data))}
-		raw, _ := json.Marshal(brandToolkitCatalog{BrandID: anfToolkitBrand, ApplicationID: anfHcoToolkitApp, Items: []toolkitRelease{pkg}})
-		for name, body := range map[string][]byte{"catalog.json": raw, pkg.SHA256 + ".zip": data} {
-			if err := os.WriteFile(filepath.Join(dir, name), body, 0600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		// With no release registry fixture, use the actual image selector while
-		// pointing its immutable directory at these synthetic packages.
+	t.Run("sorting permission cannot open retired installers", func(t *testing.T) {
 		one.Config.HA = &HAConfig{ClusterID: sitWorkspaceCluster, DeploymentEnvironment: "sit"}
-		if err := one.DB.AutoMigrate(&HAContract{}); err != nil {
-			t.Fatal(err)
-		}
-		live := HAContract{ID: "core", SourceVersion: "fixture"}
-		if err := one.DB.Save(&live).Error; err != nil {
-			t.Fatal(err)
-		}
-		one.anfToolkits = &anfToolkitRelease{active: live, directory: image}
 		path := "/api/core/v1/application-toolkits/" + anfToolkitBrand + "/" + sortCollectApp
-		items := call(one, "GET", path, "user", "", nil, 200)["items"].([]any)
-		if len(items) != 1 || items[0].(map[string]any)["path"] != path+"/"+p4PilotWorkerID+"/content/"+pkg.SHA256 {
-			t.Fatal(items)
+		for _, suffix := range []string{"", "/fixture/content", "/fixture/content/" + textHash("fixture")} {
+			call(one, "GET", path+suffix, "user", "", nil, 403)
 		}
-		call(one, "GET", path+"/"+p4PilotWorkerID+"/content/"+pkg.SHA256, "user", "", nil, 200)
-		call(one, "GET", path+"/anf-hco-review-tool/content", "user", "", nil, 404)
 		call(one, "GET", strings.Replace(path, anfToolkitBrand, hcoToolkitBrand, 1), "user", "", nil, 403)
 		one.Config.HA.DeploymentEnvironment = "production"
 		call(one, "GET", path, "user", "", nil, 403)

@@ -14,7 +14,7 @@ related_adrs: "ADR-020 APPROVED（本轮不修改）"
 
 TASK_GOAL=关闭PR7 GET运营台账例外的契约不一致；不重开发数据库/HA/Session/幂等/revision，不修改业务字段/权限/Envelope。BRANCH=feature/ops-core-database-portability-ha-v1；PR7_BASE=62a07aa26cf3a66ca90add0234096d9541de78f4；PREVIOUS_HEAD=4b55c87be9d9b2713386976b6e2222e2c998b493；本地/远端一致且干净，PR7仍OPEN/DRAFT，不新建分支/PR。原Review COMMENTED指出契约P1，本轮不同于正式合并批准。
 
-中央main36c12d5067af2f6288642bb99a25ab9dc4f5daf9已包含指定合并，契约blob0fcca2ccb08626c64c82650f4c383549d3deb843为V1.1/APPROVED、CURSOR_LEDGER_EXCEPTION=APPROVED；实际读取契约/Index/Owner/Consumer/ADR020/DATABASE，中心与Portal只读。中心b345546→36c12d仅五份治理文档变化，其他本会话已完整读过的架构/公共服务内容未变。DEVELOPMENT/GRANTED、RELEASE NOT_GRANTED，当前任务另明确授权Core限定同步/测试/修复，不执行真实迁移/清理/外部集成。
+中央main `36c12d5067af2f6288642bb99a25ab9dc4f5daf9` 已包含指定合并，契约blob0fcca2ccb08626c64c82650f4c383549d3deb843为V1.1/APPROVED、CURSOR_LEDGER_EXCEPTION=APPROVED；实际读取契约/Index/Owner/Consumer/ADR020/DATABASE，中心与Portal只读。中心b345546→36c12d仅五份治理文档变化，其他本会话已完整读过的架构/公共服务内容未变。DEVELOPMENT/GRANTED、RELEASE NOT_GRANTED，当前任务另明确授权Core限定同步/测试/修复，不执行真实迁移/清理/外部集成。
 
 Skill1.6.3完整实读，MANIFEST固定f70b17c209046cd9adce02cc3fccccc59bdd7eec83ff5c8aa1f9505a4bef6b59实际一致；原validator81文件PASS，references23/24/25及validator哈希匹配，适用模板/测试与协作规则沿同包。完整suite162项159PASS/3主机symlink限制SKIP/0FAIL，165.925s；原始工具输出日志保留，包测试不代替Core证据。
 

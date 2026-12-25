@@ -1,0 +1,18 @@
+{
+  "version": "0.4.0",
+  "modules": [{
+    "namespace": "af-hco-review",
+    "root": ".",
+    "entry": "collector.mjs",
+    "files": [
+      "collector.mjs", "deadline.mjs", "pioneer-api.mjs", "activity-list.mjs",
+      "activity-scope.mjs", "product-query.mjs", "async-verify.mjs", "review.mjs",
+      "pioneer-content.js"
+    ],
+    "optional_host_permissions": ["https://pioneer.baozun.com/*", "https://unexapi.baozun.com/*"],
+    "content_scripts": [{
+      "matches": ["https://pioneer.baozun.com/*"],
+      "js": ["pioneer-content.js"]
+    }]
+  }]
+}

@@ -12,8 +12,10 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -69,7 +71,7 @@ func run(args []string) error {
 	flags.SetOutput(io.Discard)
 	approvedSource := flags.String("sit127-source", "", "Approved full Shanghai SIT build revision")
 	config := flags.String("config", "", "Nonsecret configuration JSON path")
-	command := flags.String("command", "serve", "serve, bee-start, migrate, migrate-review-sessions, cleanup-auth, bootstrap-admin, register-uac-domain-account, uac-domain-account-registration, revoke-uac-domain-account, uac-operator-identity, database-fingerprint, register-ha-contract, renew-ha-contract, inspect-local-files, recover-local-uploads, initialize-brand-master, import-field-dictionary, publish-field-dictionary, version")
+	command := flags.String("command", "serve", "serve, bee-start, migrate, migrate-review-sessions, migrate-storage-retention, prune-storage-retention, cleanup-auth, bootstrap-admin, register-uac-domain-account, uac-domain-account-registration, revoke-uac-domain-account, uac-operator-identity, database-fingerprint, register-ha-contract, renew-ha-contract, inspect-local-files, recover-local-uploads, initialize-brand-master, import-field-dictionary, publish-field-dictionary, version")
 	listen := flags.String("listen", "127.0.0.1:8000", "HTTP bind IP and port (default loopback)")
 	allowNonLoopback := flags.Bool("allow-non-loopback", false, "Allow an explicitly configured non-loopback listener")
 	employee := flags.String("employee-id", "", "Verified employee identifier")
@@ -82,8 +84,8 @@ func run(args []string) error {
 	dictionaryVersion := flags.String("dictionary-version", "", "Immutable dictionary version")
 	dictionarySource := flags.String("dictionary-source", "", "Local import descriptor JSON")
 	dictionaryActive := flags.String("expected-active-version", "", "Expected active version before the publication")
-	dryRun := flags.Bool("dry-run", false, "Preview the brand master initialization")
-	execute := flags.Bool("execute", false, "Apply the brand master initialization")
+	dryRun := flags.Bool("dry-run", false, "Preview without applying changes")
+	execute := flags.Bool("execute", false, "Apply changes to the confirmed database")
 	expectedDatabase := flags.String("expected-database-fingerprint", "", "Approved target database fingerprint")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return errors.New("COMMAND_INVALID")
@@ -104,7 +106,12 @@ func run(args []string) error {
 	if retiredCommand {
 		return errors.New("COMMAND_INVALID")
 	}
-	if *command == "initialize-brand-master" {
+	prune := *command == "prune-storage-retention"
+	if prune {
+		if *dryRun == *execute || (*execute && strings.TrimSpace(*expectedDatabase) == "") {
+			return startupFailure("STORAGE_RETENTION_MODE_REQUIRED")
+		}
+	} else if *command == "initialize-brand-master" {
 		if *dryRun == *execute || (*execute && *expectedDatabase == "") {
 			return errors.New("BRAND_INITIALIZATION_MODE_REQUIRED")
 		}
@@ -134,6 +141,9 @@ func run(args []string) error {
 	}
 	c, e := core.LoadConfig(*config)
 	if e != nil {
+		if e.Error() == "STORAGE_RETENTION_CONFIG_INVALID" {
+			return startupFailure("STORAGE_RETENTION_CONFIG_INVALID")
+		}
 		if *command == "serve" {
 			switch e.Error() {
 			case "CONFIGURATION_UNAVAILABLE":
@@ -150,6 +160,21 @@ func run(args []string) error {
 	}
 	var sourceJobMarker string
 	switch *command {
+	case "migrate-storage-retention", "prune-storage-retention":
+		if prune && *expectedDatabase != "" {
+			fingerprint, err := core.DatabaseFingerprint(c)
+			if err != nil || fingerprint != *expectedDatabase {
+				return startupFailure("STORAGE_RETENTION_DATABASE_MISMATCH")
+			}
+		}
+		if prune && *dryRun && c.DatabaseDriver == "sqlite" {
+			// Opening an absent SQLite path normally creates an empty database.
+			var err error
+			c.DatabaseDSN, err = retentionReadOnlyDSN(c.DatabaseDSN)
+			if err != nil {
+				return errors.New("DATABASE_CONFIGURATION_INVALID")
+			}
+		}
 	case "sit127-check", "sit127-apply", "sit127-restore":
 		if *approvedSource != sourceCommit || *config != "/etc/ops-core/config.json" {
 			return errors.New("COMMAND_INVALID")
@@ -268,6 +293,14 @@ func run(args []string) error {
 	}
 	db = db.WithContext(ctx)
 	switch *command {
+	case "migrate-storage-retention":
+		return core.MigrateStorageRetention(db)
+	case "prune-storage-retention":
+		report, err := core.PruneStorageRetention(ctx, c, db, core.StorageRetentionPruneOptions{DryRun: *dryRun})
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(report)
 	case "sit127-check", "sit127-apply", "sit127-restore":
 		deadline, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
@@ -422,6 +455,24 @@ func run(args []string) error {
 		e = a.CleanupAuth()
 	}
 	return e
+}
+
+func retentionReadOnlyDSN(dsn string) (string, error) {
+	if !strings.HasPrefix(dsn, "file:") {
+		path, err := filepath.Abs(dsn)
+		if err != nil {
+			return "", err
+		}
+		dsn = "file:" + filepath.ToSlash(path)
+	}
+	u, err := url.Parse(dsn)
+	if err != nil {
+		return "", err
+	}
+	q := u.Query()
+	q.Set("mode", "ro")
+	u.RawQuery = q.Encode()
+	return u.String(), nil
 }
 
 func serve(c core.Config, listen string, allowNonLoopback bool) (serveErr error) {

@@ -299,13 +299,19 @@ func checkHARequiredSchema(db *gorm.DB, requireDictionary bool) error {
 	if err := db.Find(&rows).Error; err != nil {
 		return err
 	}
-	if len(rows) < 8 || len(rows) > 24 {
+	if len(rows) < 8 || len(rows) > 25 {
 		return errors.New("HA_SCHEMA_VERSION_MISMATCH")
 	}
 	old, ha, brand, upload, bootstrap, receipts, uac, current := false, false, false, false, false, false, false, false
 	dictionary, grantValidity, brandConfirmation := false, false, false
+	retention := false
 	for _, row := range rows {
 		switch row.Version {
+		case storageRetentionSchema:
+			retention = true
+			if err := validateStorageRetentionSchema(db); err != nil {
+				return err
+			}
 		case feishuIdentitySchema:
 			if err := validateFeishuIdentitySchema(db); err != nil {
 				return err
@@ -386,6 +392,9 @@ func checkHARequiredSchema(db *gorm.DB, requireDictionary bool) error {
 		default:
 			return errors.New("HA_SCHEMA_VERSION_MISMATCH")
 		}
+	}
+	if !retention && hasRetentionTables(db) {
+		return errRetentionPartial
 	}
 	if !old || !ha || !brand || !upload || !bootstrap || !receipts || !uac || !current || !grantValidity || !brandConfirmation || (requireDictionary && !dictionary) {
 		return errors.New("HA_SCHEMA_VERSION_MISMATCH")

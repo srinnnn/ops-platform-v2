@@ -24,6 +24,9 @@ func (a *App) authorizeFileDownload(tx *gorm.DB, r *http.Request, p Principal) (
 	if err != nil {
 		return nil, err
 	}
+	if err := checkFileRetention(tx, row.ID); err != nil {
+		return nil, err
+	}
 	// The response is an immutable receipt. Only the content endpoint checks
 	// the grant's current expiry, so replay never renews a grant.
 	out, err := idem(tx, p, r.Header.Get("Idempotency-Key"), "file.download:"+row.ID, b, func() (any, error) {

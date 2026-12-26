@@ -21,6 +21,8 @@ from .clearance.service import AfHcoClearanceModule
 from .daily.domain import APPLICATION_ID as DAILY_APPLICATION_ID
 from .daily.service import AfHcoDailyModule
 from .service import AfHcoReviewModule
+from .sort_preview import APPLICATION_ID as SORT_APPLICATION_ID
+from .sort_preview.service import AfHcoSortModule
 from .workbooks import AF_HCO_SOURCE_FILE_BYTES
 
 
@@ -90,15 +92,15 @@ class ReviewWorkspaceClient(TaskWorkspaceClient):
         return page
 
 
-class ClearanceWorkspaceClient(ReviewWorkspaceClient):
-    """The shared constructor supports P1/P4 only. Bind the fixed P3 route here."""
+class P3WorkspaceClient(ReviewWorkspaceClient):
+    """The shared constructor supports P1/P4 only. Bind enrolled P3 routes here."""
 
-    def __init__(self, http, brand_id, bearer):
-        if brand_id not in BRAND_IDS.values():
+    def __init__(self, http, brand_id, application_id, bearer):
+        if brand_id not in BRAND_IDS.values() or application_id not in (CLEARANCE_APPLICATION_ID, SORT_APPLICATION_ID):
             raise ValueError('INVALID_TASK_WORKSPACE_SCOPE')
         self.http, self.bearer = http, bearer
-        self.brand_id, self.application_id = brand_id, CLEARANCE_APPLICATION_ID
-        self.path = f'service-task-workspaces/P3/{CLEARANCE_APPLICATION_ID}/{brand_id}/tasks'
+        self.brand_id, self.application_id = brand_id, application_id
+        self.path = f'service-task-workspaces/P3/{application_id}/{brand_id}/tasks'
 
 
 class ReviewTransport(CoreServiceFileTransport):
@@ -175,12 +177,15 @@ def create_sit_app(env: Mapping[str, str] | None = None) -> FastAPI:
     clearance = {(brand_id, CLEARANCE_APPLICATION_ID): f'OPS_P3_{brand}_CLEARANCE_WORKSPACE_SECRET'
                  for brand, brand_id in BRAND_IDS.items() if f'OPS_P3_{brand}_CLEARANCE_WORKSPACE_SECRET' in env}
     names.extend(clearance.values())
+    sort = {(brand_id, SORT_APPLICATION_ID): f'OPS_P3_{brand}_SORT_WORKSPACE_SECRET'
+            for brand, brand_id in BRAND_IDS.items() if f'OPS_P3_{brand}_SORT_WORKSPACE_SECRET' in env}
+    names.extend(sort.values())
     values = [env.get(name, '') for name in names]
     if len(set(values)) != len(names) or any(not re.fullmatch(r'[A-Za-z0-9_-]{43,128}', s) for s in values):
         raise ValueError('INVALID_OR_REUSED_REVIEW_CREDENTIAL')
     config = ReviewServiceConfig(public_origin=cfg['public_origin'], core_origin=cfg['core_origin'],
                                  allowed_scopes=frozenset((p['brand_id'], APPLICATION_ID) for p in pilots)
-                                 .union(daily, clearance))
+                                 .union(daily, clearance, sort))
     transport = ReviewTransport(config.core_origin, lambda bearer=values[0]: bearer)
     try:
         clients = {
@@ -199,13 +204,14 @@ def create_sit_app(env: Mapping[str, str] | None = None) -> FastAPI:
             }
             clients.update(daily_clients)
             modules.append(AfHcoDailyModule(daily_clients))
-        if clearance:
-            clearance_clients = {
-                scope: ClearanceWorkspaceClient(transport.http, scope[0], lambda bearer=env[name]: bearer)
-                for scope, name in clearance.items()
-            }
-            clients.update(clearance_clients)
-            modules.append(AfHcoClearanceModule(clearance_clients))
+        for scopes, module in ((clearance, AfHcoClearanceModule), (sort, AfHcoSortModule)):
+            if scopes:
+                scoped_clients = {
+                    scope: P3WorkspaceClient(transport.http, *scope, lambda bearer=env[name]: bearer)
+                    for scope, name in scopes.items()
+                }
+                clients.update(scoped_clients)
+                modules.append(module(scoped_clients))
         return create_review_service_app(
             config, modules=modules,
             store=CoreWorkspaceStore(clients),

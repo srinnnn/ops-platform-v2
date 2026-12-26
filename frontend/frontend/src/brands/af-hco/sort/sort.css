@@ -1,0 +1,38 @@
+.af-sort, .af-sort :is(form, fieldset, label, .af-sort-result, .af-sort-columns, .af-sort-grades) {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.af-sort {
+  padding: 16px;
+  border: 1px solid var(--dw-border);
+  border-radius: 12px;
+  background: var(--dw-white);
+  color: var(--dw-ink);
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.af-sort :is(h3, h4, p, fieldset) { margin: 0; }
+.af-sort fieldset { border: 0; padding: 0; }
+.af-sort label { gap: 4px; }
+.af-sort :is(input, textarea, select, button, pre) {
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--dw-border);
+  border-radius: 6px;
+  background: var(--dw-white);
+  color: inherit;
+  font: inherit;
+}
+.af-sort textarea { resize: vertical; }
+.af-sort details { min-width: 0; padding: 10px; border-radius: 8px; background: var(--dw-bg); }
+.af-sort details[open] > summary { margin-bottom: 8px; }
+.af-sort :is(summary, button) { cursor: pointer; font-weight: 600; justify-self: start; }
+.af-sort button { background: var(--dw-link); color: var(--dw-white); }
+.af-sort button:disabled { opacity: .6; cursor: default; }
+.af-sort-columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.af-sort-grades { margin-top: 12px; max-height: 18rem; overflow: auto; }
+.af-sort-grades label { grid-template-columns: 1fr auto; align-items: center; }
+.af-sort pre { margin: 4px 0 8px; max-height: 12rem; overflow: auto; white-space: pre-wrap; user-select: text; }
+.af-sort [role=alert] { color: var(--dw-red); }

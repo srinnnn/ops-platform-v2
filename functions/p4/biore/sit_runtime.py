@@ -72,7 +72,8 @@ class _SitFiles(ReviewFileGateway):
             grant = http.post(
                 path + "/access-authorizations",
                 headers={"Idempotency-Key": uuid4().hex},
-                json={"brand_id": task["brand_id"], "operation": "DOWNLOAD", "reason": "碧柔活动复查档案下载"},
+                json={"brand_id": task["brand_id"], "operation": "DOWNLOAD",
+                      "reason": "碧柔活动复查档案下载" if task["application_id"] == APPLICATION_ID else "碧柔日报下载"},
             )
             grant.raise_for_status()
             ticket = grant.json()
@@ -154,17 +155,30 @@ def build_biore_module(*, bind_original=None):
 def create_sit_app(env=None):
     env = os.environ if env is None else env
     cfg = load_sit_config(env)
-    config = ReviewServiceConfig(cfg["public_origin"], cfg["core_origin"], frozenset({SCOPE}))
     workspace = _secret(env, cfg["workspace_secret_env"])
     workload = _secret(env, "OPS_BUSINESS_CORE_WORKLOAD_SECRET")
     if workload == workspace:
         raise ValueError("BIORE_WORKSPACE_SECRET_REUSE")
-    http = httpx.Client(base_url=config.core_origin + "/api/core/v1/", timeout=30, trust_env=False)
+    daily_secret = "OPS_P1_BIORE_WORKSPACE_SECRET"
+    if daily_secret in env:
+        from .daily.archive import DailyArchive
+        from .daily.service import BioreDailyModule, SCOPE as daily_scope
+
+        daily_workspace = _secret(env, daily_secret)
+        if daily_workspace in (workload, workspace):
+            raise ValueError("BIORE_WORKSPACE_SECRET_REUSE")
+    http = httpx.Client(base_url=cfg["core_origin"] + "/api/core/v1/", timeout=30, trust_env=False)
     client = ReviewWorkspaceClient(http, "P4", APPLICATION_ID, BIORE_BRAND_ID, lambda: workspace)
-    transport = BioreReviewTransport(config.core_origin, lambda: workload)
+    transport = BioreReviewTransport(cfg["core_origin"], lambda: workload)
+    modules = [build_biore_module(bind_original=transport.bind_original)]
+    clients = {SCOPE: client}
+    if daily_secret in env:
+        daily = ReviewWorkspaceClient(http, "P1", daily_scope[1], BIORE_BRAND_ID, lambda: daily_workspace)
+        clients[daily_scope] = daily
+        modules.append(BioreDailyModule(archive=DailyArchive(daily)))
+    config = ReviewServiceConfig(cfg["public_origin"], cfg["core_origin"], frozenset(clients))
     return create_review_service_app(
-        config, modules=[build_biore_module(bind_original=transport.bind_original)],
-        store=CoreWorkspaceStore({SCOPE: client}),
+        config, modules=modules, store=CoreWorkspaceStore(clients),
         files=_SitFiles(transport, config), closers=(http.close, transport.close),
     )
 

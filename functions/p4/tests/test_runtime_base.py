@@ -104,6 +104,49 @@ def test_invalid_auth_actions(actions):
     assert (error.value.status_code, error.value.detail) == (422, "INVALID_AUTH_SCOPE")
 
 
+@pytest.mark.parametrize("module_id", ["", "P9", "p1", " P3", None])
+def test_invalid_module_rejected_before_core(module_id):
+    core = Mock()
+    with pytest.raises(HTTPException) as error:
+        authorizer(core).authenticate(
+            Request({"type": "http"}), brand_id=SCOPE[0], application_id=SCOPE[1],
+            actions=["view"], module_id=module_id,
+        )
+    assert (error.value.status_code, error.value.detail) == (422, "INVALID_AUTH_SCOPE")
+    core.assert_not_called()
+
+
+@pytest.mark.parametrize("module_id", ["P1", "P2", "P3", "P4"])
+def test_runtime_permissions_are_module_specific(module_id):
+    def core(request):
+        if request.url.path.endswith("/me"):
+            return httpx.Response(200, json={"employee_id": "user"})
+        assert request.url.params["module_id"] == module_id
+        return httpx.Response(200, json={"permissions": [
+            {"module_id": module_id, "action": "view"},
+            {"module_id": "P4" if module_id != "P4" else "P1", "action": "execute"},
+        ]})
+
+    runtime = create_review_service_app(CONFIG, authorizer=authorizer(core)).state.review_runtime
+    request = Request({"type": "http", "method": "GET", "headers": [(b"cookie", COOKIE.encode())]})
+    scope = dict(brand_id=SCOPE[0], application_id=SCOPE[1], module_id=module_id)
+    assert runtime.authorize(request, **scope, actions=["view"]) == "user"
+    with pytest.raises(HTTPException) as error:
+        runtime.authorize(request, **scope, actions=["execute"])
+    assert (error.value.status_code, error.value.detail) == (403, "PERMISSION_DENIED")
+
+
+def test_default_module_supports_original_authorizer_signature():
+    class OriginalAuthorizer:
+        def authenticate(self, request, *, brand_id, application_id, actions):
+            return "user"
+
+    runtime = create_review_service_app(CONFIG, authorizer=OriginalAuthorizer()).state.review_runtime
+    assert runtime.authorize(
+        Request({"type": "http"}), brand_id=SCOPE[0], application_id=SCOPE[1], actions=["view"],
+    ) == "user"
+
+
 def test_non_ascii_csrf_rejected_before_core():
     core = Mock()
     request = Request({"type": "http", "method": "POST", "headers": [

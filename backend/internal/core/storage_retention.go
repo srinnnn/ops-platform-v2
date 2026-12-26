@@ -241,14 +241,14 @@ func legacyRetentionScope(tx *gorm.DB, cfg Config, row serviceTaskWorkspace) (wo
 		return workspaceScope{}, err
 	}
 	for _, b := range bindings {
-		s := workspaceScope{b.ServiceID, b.ModuleID, b.ApplicationID, b.BrandID, b.Report}
+		s := workspaceScope{service: b.ServiceID, module: b.ModuleID, app: b.ApplicationID, brand: b.BrandID, report: b.Report}
 		if matches(s) {
 			return s, nil
 		}
 	}
 	if w := cfg.SharedWorkload; w != nil {
 		for _, scope := range w.WorkspaceScopes {
-			s := workspaceScope{w.ServiceID, scope.ModuleID, scope.ApplicationID, scope.BrandID, scope.Report}
+			s := workspaceScope{service: w.ServiceID, module: scope.ModuleID, app: scope.ApplicationID, brand: scope.BrandID, report: scope.Report}
 			if matches(s) {
 				return s, nil
 			}

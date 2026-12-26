@@ -132,6 +132,13 @@ export interface Job extends Binding {
   result?: Result;
   claim_id?: string;
 }
+interface OriginalFile {
+  file_id?: string;
+  name?: string;
+  mime?: string;
+  size?: number;
+  sha256?: string;
+}
 export interface Task {
   task_id: string;
   employee_id: string;
@@ -150,8 +157,8 @@ export interface Task {
   standard_sha256?: string;
   preparation_state?: string;
   retention_state?: string;
-  original_file?: {name: string; file_id?: string; size?: number; sha256?: string};
-  file_archive?: {inputs?: {files?: {name?: string; size?: number; sha256?: string}[]}};
+  original_file?: OriginalFile & {name: string};
+  file_archive?: {inputs?: {files?: OriginalFile[]}};
   browser_job?: Job;
   review_outcome?: string;
   review_result?: Result;

@@ -219,6 +219,87 @@ it.each([
   expect(click).not.toHaveBeenCalled();
 });
 
+const coreFile = {...original, file_id: 'file-1', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
+const authorization = {file_id: coreFile.file_id, authorization_id: 'auth-1'};
+const pairedTask = {...row, execution_contract: 'paired-review-v1', original_file: coreFile};
+function mockDownload(task: object) {
+  vi.stubGlobal('crypto', webcrypto);
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(Error('意外请求')).mockResolvedValueOnce(Response.json(task));
+  return {fetch, click};
+}
+
+it.each([
+  {...legacy, file_archive: {inputs: {files: [coreFile]}}},
+  {...pairedTask, file_archive: {inputs: {files: [{...coreFile, file_id: 'other'}]}}},
+])('$execution_contract 每次下载都按当前品牌重新授权并核验原表', async task => {
+  const {fetch, click} = mockDownload(task);
+  const create = vi.fn((_file: Blob) => 'blob:core');
+  vi.stubGlobal('URL', class extends URL {static createObjectURL = create; static revokeObjectURL() {}});
+  const path = '/api/core/v1/files/' + coreFile.file_id;
+  detail();
+  const button = await screen.findByRole<HTMLButtonElement>('button', {name: /下载/});
+  const keys = new Set<string>();
+  for (const n of [1, 2]) {
+    const authorization_id = 'auth-' + n;
+    fetch.mockResolvedValueOnce(Response.json({...authorization, authorization_id}, {status: 201}))
+      .mockResolvedValueOnce(new Response('sheet', {headers: {'Content-Type': 'application/octet-stream'}}));
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(n));
+    expect(button.disabled).toBe(false);
+    const [url, init] = fetch.mock.calls[2 * n - 1];
+    expect(url).toBe(path + '/access-authorizations');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({brand_id: AF_BRAND_ID, operation: 'DOWNLOAD', reason: '活动复查原表下载'});
+    const key = new Headers(init?.headers).get('Idempotency-Key');
+    expect(key).toBeTruthy();
+    keys.add(key!);
+    expect(fetch.mock.calls[2 * n][0]).toBe(path + '/content?brand_id=' + AF_BRAND_ID + '&authorization_id=' + authorization_id);
+    expect(create.mock.calls[n - 1][0].type).toBe(coreFile.mime);
+  }
+  expect(keys.size).toBe(2);
+  expect(fetch).toHaveBeenCalledTimes(5);
+});
+
+it.each(['授权', '内容'])('Core %s返回 410 时显示保留提示并禁用下载和复制', async step => {
+  const {fetch, click} = mockDownload({...pairedTask, result, summary: {sheets: [{...sheet, missing_count: 2}]}});
+  if (step === '内容') fetch.mockResolvedValueOnce(Response.json(authorization, {status: 201}));
+  fetch.mockResolvedValueOnce(Response.json({error: {code: 'FILE_RETENTION_EXPIRED'}}, {status: 410}));
+  detail();
+  fireEvent.click(await screen.findByRole('button', {name: /下载/}));
+  expect((await screen.findByRole('status')).textContent).toContain('180 天');
+  expect(screen.queryByRole('alert')).toBeNull();
+  for (const name of [/下载/, /复制/]) expect(screen.getByRole<HTMLButtonElement>('button', {name}).disabled).toBe(true);
+  expect(click).not.toHaveBeenCalled();
+});
+
+it.each(['', ' ', '../file', 'a/b'])('原表编号非法时不请求下载也不回退 %j', async file_id => {
+  const {fetch, click} = mockDownload({...pairedTask, original_file: {...coreFile, file_id}});
+  detail();
+  fireEvent.click(await screen.findByRole('button', {name: /下载/}));
+  expect((await screen.findByRole('alert')).textContent).toContain('不符');
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(click).not.toHaveBeenCalled();
+});
+
+it.each([
+  {auth: {...authorization, file_id: 'other'}, message: '不符'},
+  {auth: {...authorization, authorization_id: '../auth'}, message: '不符'},
+  {status: 401, message: '重新登录'},
+  {status: 403, message: '品牌权限'},
+  {body: 'fake!', message: '原表完整性'},
+  {body: 'shorter', message: '原表完整性'},
+])('拒绝 Core 授权异常或原表内容不符 %#', async ({auth, status, body, message}) => {
+  const {fetch, click} = mockDownload(pairedTask);
+  fetch.mockResolvedValueOnce(Response.json(auth ?? authorization, {status: status ?? 201}));
+  if (body) fetch.mockResolvedValueOnce(new Response(body));
+  detail();
+  fireEvent.click(await screen.findByRole('button', {name: /下载/}));
+  expect((await screen.findByRole('alert')).textContent).toContain(message);
+  expect(fetch).toHaveBeenCalledTimes(body ? 3 : 2);
+  expect(click).not.toHaveBeenCalled();
+});
+
 it('详情跨店铺响应不展示', async () => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({...row, ...scopeFor(HCO_BRAND_ID), result}));
   detail();

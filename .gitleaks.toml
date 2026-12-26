@@ -27,6 +27,16 @@ condition = "AND"
 paths = ['(?:^|/)functions/p4/validation/live-synthetic-evidence\.json$']
 regexes = ['^[a-f0-9]{32}$']
 
+[[allowlists]]
+description = "Public Base64 literal for localStorage key name Authorization in BAPE extension"
+condition = "AND"
+paths = [
+  '(?:^|/)frontend/extensions/bape/(?:weisas-api\.mjs|weisas-content\.js)$',
+  '(?:^|/)governance/specs/REQ-20261226-08\.md$',
+  '(?:^|/)tests/acceptance/test_req_20261226_08_bape_extension\.py$',
+]
+regexes = ['^QXV0aG9yaXphdGlvbg==$']
+
 # These are public manifest fields in two immutable ancestors. The same
 # paths and contents in any later commit still go through the full scan.
 [[rules]]

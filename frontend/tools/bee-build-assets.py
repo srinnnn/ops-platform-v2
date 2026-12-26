@@ -15,7 +15,7 @@ ARCHIVES = {".zip", ".7z", ".rar", ".tgz", ".tar", ".gz", ".xls", ".xlsx", ".xls
             ".exe", ".msi", ".dmg", ".pkg", ".crx", ".xpi"}
 
 
-def verify_source(archive):
+def verify_source(archive, assembly=None):
     """Also support the standalone Portal build, which only receives frontend/."""
     pin = json.loads(SDK_SOURCE.read_bytes())
     if (pin.get("sdk_version") != "0.2.0"
@@ -26,13 +26,44 @@ def verify_source(archive):
     host = PACK["SOURCE"]
     if {p.name for p in host.iterdir()} != PACK["FILES"]:
         raise ValueError("The public plugin file list has changed")
+    sources = {}
     for name in PACK["FILES"]:
         path = host / name
-        if path.resolve() != path or path.read_text(encoding="utf8").encode() != archive.read(name):
+        if path.resolve() != path or not path.is_file():
+            raise ValueError("Unexpected public plugin source: " + name)
+        sources[name] = path.read_text(encoding="utf8").encode()
+    manifest = json.loads(sources["manifest.json"])
+    PACK["check_manifest"](manifest)
+    namespaces = []
+    if assembly:
+        # The standalone build has only the pinned SDK digests. Assemble a marker
+        # to recover the exact bridge insertion, then verify the original portal.js.
+        marker = b"/* ASSEMBLED_BRIDGE_ARGUMENTS */"
+        sources["sdk/portal.js"] = marker
+        sources["sdk/bridge.mjs"] = archive.read("sdk/bridge.mjs")
+        namespaces = PACK["assemble"](sources, manifest, assembly)
+        insertion = sources.pop("sdk/portal.js")
+        wechat = "https://store.weixin.qq.com/*"
+        weisas = "https://weisas-admin.baozun.com/*"
+        prefix = "modules/rituals-price-audit/"
+        if (namespaces != ["rituals-price-audit"] or manifest["version"] != "0.4.0"
+                or manifest.get("optional_host_permissions") != [wechat, weisas]
+                or manifest["content_scripts"][1:] != [
+                    {"matches": [weisas], "js": [prefix + "weisas-content.js"]},
+                    {"matches": [wechat], "js": [prefix + "wechat-content.js"]}]):
+            raise ValueError("Unexpected collector, content scripts or optional sites")
+    for name, expected in sources.items():
+        if name not in archive.namelist() or expected != archive.read(name):
             raise ValueError("Rebuild the plugin after changing " + name)
     for name, digest in pin["files"].items():
-        if hashlib.sha256(archive.read("sdk/" + name)).hexdigest() != digest:
+        content = archive.read("sdk/" + name)
+        if assembly and name == "portal.js":
+            if content.count(insertion) != 1:
+                raise ValueError("Unexpected Portal bridge")
+            content = content.replace(insertion, marker)
+        if hashlib.sha256(content).hexdigest() != digest:
             raise ValueError("The bundled SDK does not match the pinned source: " + name)
+    return set(sources) | {"sdk/" + name for name in PACK["SDK_FILES"]}, namespaces, manifest["version"]
 
 
 def verify(root, dist=None):
@@ -54,25 +85,29 @@ def verify(root, dist=None):
     if hashlib.sha256(package.read_bytes()).hexdigest() != digest:
         raise ValueError("Built plugin digest differs from download metadata")
     release = (dist / "review-extension.json").read_bytes()
+    assembly = root.parent / "extensions/rituals/assembly.json"
+    if not assembly.is_file():
+        assembly = None
     with zipfile.ZipFile(package) as archive:
-        files = PACK["FILES"] | {"sdk/" + name for name in PACK["SDK_FILES"]}
-        if (len(archive.infolist()) != len(files) + 1 or set(archive.namelist()) != files | {"build.json"}
-                or any(item.file_size > 1024 * 1024 or item.external_attr >> 16 != 0o100644
-                       for item in archive.infolist())):
+        required = PACK["FILES"] | {"sdk/" + name for name in PACK["SDK_FILES"]}
+        if (not required.issubset(archive.namelist()) or
+                any(item.file_size > 1024 * 1024 or item.external_attr >> 16 != 0o100644
+                    for item in archive.infolist())):
             raise ValueError("Unexpected plugin files or file permissions")
-        verify_source(archive)
+        files, namespaces, manifest_version = verify_source(archive, assembly)
+        if len(archive.infolist()) != len(files) + 1 or set(archive.namelist()) != files | {"build.json"}:
+            raise ValueError("Unexpected plugin files")
         source = hashlib.sha256()
         for name in sorted(files):
             source.update(name.encode() + b"\0" + archive.read(name) + b"\0")
-        manifest = json.loads(archive.read("manifest.json"))
         build = json.loads(archive.read("build.json"))
-        if (build != json.loads(release) or build["version"] != version or build.get("namespaces") != []
-                or PACK["check_manifest"](manifest) != version
+        if (build != json.loads(release) or build["version"] != version or build.get("namespaces") != namespaces
+                or manifest_version != version
                 or build["source_sha256"] != source.hexdigest()):
             raise ValueError("Portal version, plugin manifest and package build must match")
     # Require a full byte-for-byte rebuild when checking the unified repository.
     if PACK["SDK"].exists() or (PACK["ROOT"].parent / "scripts/check_governance.py").exists():
-        data, expected_build, expected_metadata = PACK["package"]()
+        data, expected_build, expected_metadata = PACK["package"](modules_manifest=assembly)
         if data != package.read_bytes() or build != expected_build or expected_metadata != pin:
             raise ValueError("Rebuild the Portal archive from the current host and SDK")
     return url

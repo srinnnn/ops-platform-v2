@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import httpx
 
-from platform_task_workspace import TaskWorkspaceClient
+from platform_task_workspace import TaskWorkspaceClient, WorkspaceError
 from ..core_files import FileArchiveError, file_path, file_scope, read_bytes
 from ..core_service_files import CoreServiceFileTransport
 from ..file_archive import original_file_limit
@@ -21,6 +21,7 @@ from .domain import APPLICATION_ID, BAPE_BRAND_ID, SCOPE, SHOP_ID, STANDARD_LIMI
 from .service import BapeReviewModule
 
 
+PROMO_SCOPE = (BAPE_BRAND_ID, "p3-bape-promo")
 _FIXED = {
     "brand_id": BAPE_BRAND_ID, "application_id": APPLICATION_ID, "shop_id": SHOP_ID,
     "workspace_secret_env": "OPS_P4_BAPE_WORKSPACE_SECRET",
@@ -46,9 +47,15 @@ def load_sit_config(env=None):
 
 
 class _SitFiles(ReviewFileGateway):
-    def __init__(self, transport, config):
+    def __init__(self, transport, config, promo=None):
         super().__init__(transport)
         self.config = config
+        self.promo = promo
+
+    def upload_archived(self, task, item, content):
+        if (task["brand_id"], task["application_id"]) == PROMO_SCOPE:
+            return self.promo.archive_file(task, item, content)
+        return super().upload_archived(task, item, content)
 
     def download_archived(self, request, task, item, *, original):
         # Core's service read endpoint serves original workbooks up to STANDARD_LIMIT, never reports.
@@ -70,10 +77,11 @@ class _SitFiles(ReviewFileGateway):
             me.raise_for_status()
             if me.json().get("employee_id") != task["employee_id"]:
                 raise FileArchiveError("FILE_ACTOR_MISMATCH")
+            reason = "BAPE 促销导入包下载" if task["application_id"] == PROMO_SCOPE[1] else "BAPE 核价档案下载"
             grant = http.post(
                 path + "/access-authorizations",
                 headers={"Idempotency-Key": uuid4().hex},
-                json={"brand_id": task["brand_id"], "operation": "DOWNLOAD", "reason": "BAPE 核价档案下载"},
+                json={"brand_id": task["brand_id"], "operation": "DOWNLOAD", "reason": reason},
             )
             grant.raise_for_status()
             ticket = grant.json()
@@ -107,6 +115,50 @@ class ReviewWorkspaceClient(TaskWorkspaceClient):
                     "detail_pruned_at": row.get("detail_pruned_at"),
                 }
         return page
+
+
+class PromoWorkspaceClient(ReviewWorkspaceClient):
+    """Core generic P3 workspaces use their own scoped credential for both files and tasks."""
+
+    def __init__(self, http, bearer):
+        # The shared constructor only knows P1 and P4. Keep this adapter fixed to one P3 scope.
+        self.brand_id, self.application_id = PROMO_SCOPE
+        self.http, self.bearer = http, bearer
+        self.path = f"service-task-workspaces/P3/{self.application_id}/{self.brand_id}/tasks"
+
+    def archive_file(self, task, item, content):
+        path = self._task_path(task["task_id"]) + "/files/" + item["operation_id"]
+        scope = dict(module_id="P3", application_id=self.application_id,
+                     brand_id=self.brand_id, task_id=task["task_id"])
+        if len(content) != item["size"] or sha256(content).hexdigest() != item["sha256"]:
+            raise FileArchiveError("STAGED_FILE_CHANGED")
+        try:
+            try:
+                receipt = self._request("GET", path, (200,))
+            except WorkspaceError as exc:
+                if (exc.status_code, exc.code) != (404, "ARCHIVE_RECEIPT_NOT_FOUND"):
+                    raise
+                response = self.http.put(self.path + path, content=content, follow_redirects=False, headers={
+                    "Authorization": "Bearer " + self.bearer(),
+                    "Content-Type": "application/octet-stream",
+                    "Content-Disposition": "attachment; filename=" + item["name"],
+                    "X-File-Role": item["role"], "X-File-Size": str(item["size"]), "X-File-SHA256": item["sha256"],
+                })
+                response.raise_for_status()
+                if response.status_code not in (200, 201):
+                    raise FileArchiveError("FILE_RECEIPT_UNCOMMITTED")
+                try:
+                    receipt = response.json()
+                except ValueError as error:
+                    raise FileArchiveError("FILE_RECEIPT_INVALID") from error
+        except WorkspaceError as exc:
+            raise FileArchiveError(exc.code) from exc
+        if (not isinstance(receipt, dict) or receipt.get("scope") != scope or receipt.get("file_role") != item["role"]
+                or receipt.get("original_name") != item["name"] or receipt.get("size") != item["size"]
+                or receipt.get("sha256") != item["sha256"]):
+            raise FileArchiveError("FILE_RECEIPT_MISMATCH")
+        file_path(receipt.get("file_id"))
+        return receipt["file_id"]
 
 
 class BapeReviewTransport(CoreServiceFileTransport):
@@ -179,18 +231,32 @@ class BapeReviewTransport(CoreServiceFileTransport):
 def create_sit_app(env=None):
     env = os.environ if env is None else env
     cfg = load_sit_config(env)
-    config = ReviewServiceConfig(cfg["public_origin"], cfg["core_origin"], frozenset({SCOPE}))
     workspace = _secret(env, cfg["workspace_secret_env"])
     workload = _secret(env, "OPS_BUSINESS_CORE_WORKLOAD_SECRET")
     if workload == workspace:
         raise ValueError("BAPE_WORKSPACE_SECRET_REUSE")
+    promo_key = "OPS_P3_BAPE_WORKSPACE_SECRET"
+    promo_secret = _secret(env, promo_key) if promo_key in env else None
+    if promo_secret in (workspace, workload):
+        raise ValueError("BAPE_WORKSPACE_SECRET_REUSE")
+    scopes = {SCOPE, PROMO_SCOPE} if promo_secret else {SCOPE}
+    config = ReviewServiceConfig(cfg["public_origin"], cfg["core_origin"], frozenset(scopes))
     http = httpx.Client(base_url=config.core_origin + "/api/core/v1/", timeout=30, trust_env=False)
     client = ReviewWorkspaceClient(http, "P4", APPLICATION_ID, BAPE_BRAND_ID, lambda: workspace)
     transport = BapeReviewTransport(config.core_origin, lambda: workload)
+    modules = [BapeReviewModule(bind_original=transport.bind_original)]
+    clients = {SCOPE: client}
+    promo = None
+    if promo_secret:
+        # The standalone P4 image does not ship the P3 package.
+        from .promo.service import BapePromoModule
+
+        promo = PromoWorkspaceClient(http, lambda: promo_secret)
+        clients[PROMO_SCOPE] = promo
+        modules.append(BapePromoModule())
     return create_review_service_app(
-        config, modules=[BapeReviewModule(bind_original=transport.bind_original)],
-        store=CoreWorkspaceStore({SCOPE: client}),
-        files=_SitFiles(transport, config), closers=(http.close, transport.close),
+        config, modules=modules, store=CoreWorkspaceStore(clients),
+        files=_SitFiles(transport, config, promo), closers=(http.close, transport.close),
     )
 
 

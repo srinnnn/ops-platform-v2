@@ -22,6 +22,7 @@ PUBLIC_P1_TESTS = (
 )
 PUBLIC_P4_TESTS = (
     "p4/bape/tests",
+    "p4/bape/promo/tests",
     "tests/test_offline_inputs.py",
     "p4/tests/test_core_service_files.py",
     "p4/tests/test_container_health.py",

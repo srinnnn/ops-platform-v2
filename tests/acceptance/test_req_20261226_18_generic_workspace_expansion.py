@@ -1,5 +1,4 @@
 """Locked acceptance tests for REQ-20261226-18: zero-brand P1/P3/P4 generic workspace expansion & runtime module_id."""
-from __future__ import annotations
 
 from pathlib import Path
 import shutil

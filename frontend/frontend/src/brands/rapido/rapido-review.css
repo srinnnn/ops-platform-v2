@@ -1,0 +1,81 @@
+.rapido-review {
+  color: var(--dw-ink);
+  font: 14px/1.6 var(--dw-sans);
+  margin-block: 18px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.rapido-review :is(h3, h4, p, dl, figure) { margin: 8px 0; }
+.rapido-review h3 { font-size: 17px; }
+.rapido-review h4 { font-size: 15px; }
+.rapido-review :is(p, dt, figcaption) { color: var(--dw-muted); }
+.rapido-review summary { font-weight: 600; padding-block: 9px; cursor: pointer; }
+.rapido-review .rr-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.rapido-review .rr-card {
+  min-width: 0;
+  padding: 14px 16px;
+  margin-block: 12px;
+  background: var(--dw-white);
+  border: 1px solid var(--dw-line);
+  border-radius: 12px;
+}
+.rapido-review :is(.rr-row, .rr-tabs) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 10px;
+}
+.rapido-review .rr-tabs { gap: 4px; padding: 4px; background: var(--dw-bg); border-radius: 10px; }
+.rapido-review .dw-button { max-width: 100%; white-space: normal; font-size: 13px; padding: 7px 10px; }
+.rapido-review .rr-tabs button { flex: 1 0 auto; justify-content: center; border-color: transparent; background: transparent; box-shadow: none; }
+.rapido-review .dw-button[aria-pressed="true"], .rapido-review .dw-button.rr-primary,
+.rapido-review .dw-button:hover:not(:disabled) { color: var(--dw-link); background: var(--dw-blue-soft); border-color: var(--dw-blue); }
+.rapido-review .dw-button:disabled { opacity: .65; cursor: not-allowed; }
+.rapido-review .rr-grid, .rapido-review .rr-stats {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+}
+.rapido-review label { display: grid; gap: 5px; margin-block: 10px; min-width: 0; }
+.rapido-review :is(.rr-row, .rr-handling) label { display: flex; align-items: center; margin: 0; }
+.rapido-review :is(input:not([type="radio"], [type="checkbox"]), textarea, select) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 38px;
+  font: inherit;
+  color: var(--dw-ink);
+  background: var(--dw-white);
+  border: 1px solid var(--dw-border);
+  border-radius: 6px;
+  padding: 7px 9px;
+}
+.rapido-review textarea { resize: vertical; }
+.rapido-review input:is([type="checkbox"], [type="radio"]) { width: 17px; height: 17px; accent-color: var(--dw-blue); }
+.rapido-review .rr-stats { grid-template-columns: repeat(auto-fit, minmax(min(90px, 100%), 1fr)); gap: 6px; }
+.rapido-review .rr-stats div { border-radius: 8px; background: var(--dw-bg); padding: 8px 10px; }
+.rapido-review dd { margin: 0; min-width: 0; }
+.rapido-review .rr-stats dd { font-weight: 600; font-size: 19px; }
+.rapido-review .rr-facts > div { display: grid; grid-template-columns: minmax(80px, 30%) 1fr; gap: 8px; padding-block: 3px; }
+.rapido-review .rr-facts dt { font-size: 13px; }
+.rapido-review .rr-scroll { max-height: 350px; overflow: auto; border: 1px solid var(--dw-line); border-radius: 8px; }
+.rapido-review table { border-collapse: collapse; width: 100%; text-align: left; font-size: 13px; }
+.rapido-review :is(th, td) { padding: 8px 10px; min-width: 85px; border-bottom: 1px solid var(--dw-line); }
+.rapido-review th { position: sticky; top: 0; background: var(--dw-bg); }
+.rapido-review td { white-space: pre-wrap; max-width: 26ch; }
+.rapido-review .rr-handling { min-width: 145px; display: grid; gap: 5px; }
+.rapido-review .rr-warning, .rapido-review [role="alert"] { padding: 8px 10px; border-radius: 6px; background: var(--dw-amber-soft); color: var(--dw-amber); }
+.rapido-review [role="alert"], .rapido-review [data-alert="true"] { background: var(--dw-red-soft); color: var(--dw-red); }
+.rapido-review [role="status"]:not(.rr-warning) { color: var(--dw-link); }
+.rapido-review .rr-coupon { margin: 10px 0; border-top: 1px solid var(--dw-line); }
+.rapido-review img { display: block; max-width: 100%; height: auto; }
+.rapido-review .rr-history { padding: 0; list-style: none; }
+.rapido-review .rr-history button { width: 100%; text-align: left; border: 0; box-shadow: none; }
+@media (max-width: 480px) {
+  .rapido-review .rr-tabs { display: grid; grid-template-columns: 1fr 1fr; }
+  .rapido-review .rr-tabs button:nth-child(3) { grid-column: span 2; }
+  .rapido-review .rr-card { padding: 10px; }
+  .rapido-review .rr-facts > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}

@@ -1,0 +1,11 @@
+{
+  "version": "0.4.0",
+  "modules": [{
+    "namespace": "tory-burch-weekly",
+    "root": ".",
+    "entry": "collector.mjs",
+    "files": ["collector.mjs", "weekly-content.js"],
+    "optional_host_permissions": ["https://youshu.tencent.com/*"],
+    "content_scripts": [{"matches": ["https://youshu.tencent.com/*"], "js": ["weekly-content.js"]}]
+  }]
+}

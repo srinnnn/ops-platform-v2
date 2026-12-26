@@ -1,0 +1,21 @@
+.tb-weekly, .tb-weekly-task, .tb-weekly label {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tb-weekly {
+  margin-block: 16px;
+  padding-block: 16px;
+  border-top: 1px solid var(--dw-line);
+  color: var(--dw-ink);
+}
+.tb-weekly h3, .tb-weekly p { margin: 0; }
+.tb-weekly p { color: var(--dw-muted); font-size: 14px; line-height: 1.6; }
+.tb-weekly-task { padding: 16px; border-radius: 12px; background: var(--dw-bg); }
+.tb-weekly-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.tb-weekly details .tb-weekly-row { padding-block: 8px; border-bottom: 1px solid var(--dw-line); }
+.tb-weekly input { min-width: 0; max-width: 100%; color: inherit; font: inherit; }
+.tb-weekly summary { cursor: pointer; }
+.tb-weekly button { justify-self: start; }
+.tb-weekly button:disabled { opacity: .6; cursor: not-allowed; }

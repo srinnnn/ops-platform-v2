@@ -16,6 +16,8 @@ from ..runtime_base import ReviewServiceConfig, create_review_service_app
 from ..web_auth import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE, checked_origin
 from ..workspace_store import CoreWorkspaceStore, RETENTION_STATE_DETAIL_PRUNED, ReviewFileGateway
 from .domain import APPLICATION_ID, BRAND_IDS, BRAND_SHOPS
+from .daily.domain import APPLICATION_ID as DAILY_APPLICATION_ID
+from .daily.service import AfHcoDailyModule
 from .service import AfHcoReviewModule
 from .workbooks import AF_HCO_SOURCE_FILE_BYTES
 
@@ -154,11 +156,14 @@ def create_sit_app(env: Mapping[str, str] | None = None) -> FastAPI:
     trust = filter_af_hco_stop_proof_trust(env.get('OPS_P4_STOP_PROOF_TRUST_JSON', '[]'), pilots)
     names = (['OPS_BUSINESS_CORE_WORKLOAD_SECRET'] + [p['workspace_secret_env'] for p in pilots]
              + [row['secret_env'] for row in trust])
+    daily = {(brand_id, DAILY_APPLICATION_ID): f'OPS_P1_{brand}_DAILY_WORKSPACE_SECRET'
+             for brand, brand_id in BRAND_IDS.items() if f'OPS_P1_{brand}_DAILY_WORKSPACE_SECRET' in env}
+    names.extend(daily.values())
     values = [env.get(name, '') for name in names]
     if len(set(values)) != len(names) or any(not re.fullmatch(r'[A-Za-z0-9_-]{43,128}', s) for s in values):
         raise ValueError('INVALID_OR_REUSED_REVIEW_CREDENTIAL')
     config = ReviewServiceConfig(public_origin=cfg['public_origin'], core_origin=cfg['core_origin'],
-                                 allowed_scopes=frozenset((p['brand_id'], APPLICATION_ID) for p in pilots))
+                                 allowed_scopes=frozenset((p['brand_id'], APPLICATION_ID) for p in pilots).union(daily))
     transport = ReviewTransport(config.core_origin, lambda bearer=values[0]: bearer)
     try:
         clients = {
@@ -168,8 +173,17 @@ def create_sit_app(env: Mapping[str, str] | None = None) -> FastAPI:
             ) for p in pilots
         }
         labels = {p['shop_id']: p.get('label', p['shop_id']) for p in pilots}
+        modules = [AfHcoReviewModule(labels, bind_original=transport.bind_original)]
+        if daily:
+            daily_clients = {
+                scope: ReviewWorkspaceClient(transport.http, 'P1', DAILY_APPLICATION_ID, scope[0],
+                                             lambda bearer=env[name]: bearer)
+                for scope, name in daily.items()
+            }
+            clients.update(daily_clients)
+            modules.append(AfHcoDailyModule(daily_clients))
         return create_review_service_app(
-            config, modules=(AfHcoReviewModule(labels, bind_original=transport.bind_original),),
+            config, modules=modules,
             store=CoreWorkspaceStore(clients),
             files=ReviewFileGateway(transport), closers=(transport.close,),
         )

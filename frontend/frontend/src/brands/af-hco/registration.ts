@@ -6,6 +6,9 @@ import './af-hco-review.css';
 import AfHcoDailyLaunchPanel from './daily/AfHcoDailyLaunchPanel';
 import AfHcoDailyTaskDetailPanel from './daily/AfHcoDailyTaskDetailPanel';
 import './daily/daily.css';
+import AfHcoClearanceLaunchPanel from './clearance/AfHcoClearanceLaunchPanel';
+import AfHcoClearanceTaskDetailPanel from './clearance/AfHcoClearanceTaskDetailPanel';
+import './clearance/clearance.css';
 
 export const afHcoWorkbenchRegistration: WorkbenchAppRegistration = {
   id: 'af-hco-review',
@@ -26,4 +29,16 @@ export const afHcoDailyRegistration: WorkbenchAppRegistration = {
   TaskDetailPanel: AfHcoDailyTaskDetailPanel,
 };
 
-export const afHcoWorkbenchRegistrations = Object.freeze([afHcoWorkbenchRegistration, afHcoDailyRegistration]);
+export const afHcoClearanceRegistration: WorkbenchAppRegistration = {
+  id: 'af-hco-clearance',
+  matchEntry: ({moduleId, entry, brandId, applicationId}) => moduleId === 'P3' &&
+    entry === 'P3_CONFIG_WORKSPACE' && isAfHcoBrandId(brandId) && applicationId === 'p3-af-hco-clearance',
+  matchTask: (row, app) => app.module_id === 'P3' && app.application_id === 'p3-af-hco-clearance' &&
+    row.application_id === app.application_id && isAfHcoBrandId(row.brand_id),
+  LaunchPanel: AfHcoClearanceLaunchPanel,
+  TaskDetailPanel: AfHcoClearanceTaskDetailPanel,
+};
+
+export const afHcoWorkbenchRegistrations = Object.freeze([
+  afHcoWorkbenchRegistration, afHcoDailyRegistration, afHcoClearanceRegistration,
+]);

@@ -19,6 +19,7 @@ PUBLIC_P1_TESTS = (
     "tests/test_p1_platform.py",
     "tests/test_p1_task_metrics.py",
     "tests/test_p1_excel.py",
+    "p4/biore/daily/tests/test_biore_daily.py",
 )
 PUBLIC_P4_TESTS = (
     "tests/test_offline_inputs.py",

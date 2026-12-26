@@ -1,0 +1,19 @@
+{
+  "version": "0.4.0",
+  "modules": [{
+    "namespace": "rituals-price-audit",
+    "root": ".",
+    "entry": "collector.mjs",
+    "files": [
+      "collector.mjs", "weisas-api.mjs", "wechat-api.mjs", "account-dom.mjs",
+      "weisas-content.js", "wechat-content.js"
+    ],
+    "optional_host_permissions": [
+      "https://store.weixin.qq.com/*", "https://weisas-admin.baozun.com/*"
+    ],
+    "content_scripts": [
+      {"matches": ["https://weisas-admin.baozun.com/*"], "js": ["weisas-content.js"]},
+      {"matches": ["https://store.weixin.qq.com/*"], "js": ["wechat-content.js"]}
+    ]
+  }]
+}

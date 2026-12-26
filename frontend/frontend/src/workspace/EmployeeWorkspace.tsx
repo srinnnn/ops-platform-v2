@@ -1,5 +1,6 @@
 import React, {useCallback, useContext, useEffect, useState} from 'react';
 import {flushSync} from 'react-dom';
+import {columbiaWorkbenchRegistrations} from '../brands/columbia/registration';
 import {Link, Navigate, useLocation, useNavigate, useParams, useSearchParams} from 'react-router-dom';
 import {ApiError, coreAll, type CoreEmployee} from '../api/core';
 import {operationReceiptsEnabled} from '../api/operations';
@@ -214,7 +215,8 @@ function Station({user,section,brandId,children,title,taskDialog}:{
 function StationTaskDialog({user,brandId,onClose}:{user:CoreEmployee;brandId:string;onClose:()=>void}) {
   const [refreshing,setRefreshing]=useState(false);
   const {brands,access,retry}=useWorkspace(user,brandId,undefined,setRefreshing);
-  return <TaskLaunchModal employee={user.employee_id} isSuperadmin={user.is_superadmin} accessSnapshot={access??undefined} brands={brands} brand={brandId} apps={access?.apps??[]}
+  return <TaskLaunchModal registrations={columbiaWorkbenchRegistrations}
+    employee={user.employee_id} isSuperadmin={user.is_superadmin} accessSnapshot={access??undefined} brands={brands} brand={brandId} apps={access?.apps??[]}
     loading={!access} refreshing={refreshing} error={access?.message} retryDirectory={access?.retryable?retry:undefined} onClose={onClose}/>;
 }
 

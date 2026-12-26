@@ -11,11 +11,15 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1] / "frontend"
 PACK = runpy.run_path(str(Path(__file__).with_name("package-review-extension.py")))
 SDK_SOURCE = PACK["SOURCE"].parent / "sdk-source.json"
+ASSEMBLY = PACK["ROOT"] / "extensions/rapido/assembly.json"
+NAMESPACE = "rapido-review"
+SITE = "https://innoadmin.innourl.cn/*"
+MODULE_FILES = {"collector.mjs", "inno-api.mjs", "coupon-collector.mjs", "promotion-collector.mjs", "inno-content.js"}
 ARCHIVES = {".zip", ".7z", ".rar", ".tgz", ".tar", ".gz", ".xls", ".xlsx", ".xlsm", ".xltx",
             ".exe", ".msi", ".dmg", ".pkg", ".crx", ".xpi"}
 
 
-def verify_source(archive):
+def verify_source(archive, assembly=False):
     """Also support the standalone Portal build, which only receives frontend/."""
     pin = json.loads(SDK_SOURCE.read_bytes())
     if (pin.get("sdk_version") != "0.2.0"
@@ -26,13 +30,46 @@ def verify_source(archive):
     host = PACK["SOURCE"]
     if {p.name for p in host.iterdir()} != PACK["FILES"]:
         raise ValueError("The public plugin file list has changed")
+    sources = {}
     for name in PACK["FILES"]:
         path = host / name
-        if path.resolve() != path or path.read_text(encoding="utf8").encode() != archive.read(name):
-            raise ValueError("Rebuild the plugin after changing " + name)
+        if path.resolve() != path or not path.is_file():
+            raise ValueError("Unexpected public plugin path: " + name)
+        sources[name] = path.read_text(encoding="utf8").encode()
     for name, digest in pin["files"].items():
-        if hashlib.sha256(archive.read("sdk/" + name)).hexdigest() != digest:
+        data = archive.read("sdk/" + name)
+        if assembly and name == "portal.js":
+            # Recover the pinned SDK template even in the frontend-only build.
+            bridge = archive.read("sdk/bridge.mjs").replace(
+                b"export function installPortalBridge(", b"function installPortalBridge(")
+            args = b"\n" + bridge + b", " + json.dumps([NAMESPACE]).encode()
+            if data.count(args) != 1:
+                raise ValueError("Unexpected assembled portal bridge")
+            data = data.replace(args, b"/* ASSEMBLED_BRIDGE_ARGUMENTS */")
+        if hashlib.sha256(data).hexdigest() != digest:
             raise ValueError("The bundled SDK does not match the pinned source: " + name)
+        sources["sdk/" + name] = data
+    manifest = json.loads(sources["manifest.json"])
+    PACK["check_manifest"](manifest)
+    if assembly:
+        verify_assembly(sources, manifest)
+    for name, content in sources.items():
+        if archive.read(name) != content:
+            raise ValueError("Rebuild the plugin after changing " + name)
+
+
+def verify_assembly(sources, manifest):
+    PACK["check_path"](ASSEMBLY)
+    config = json.loads(ASSEMBLY.read_bytes())
+    if config.get("version") != "0.4.0" or len(config.get("modules", [])) != 1:
+        raise ValueError("Unexpected assembly version or module count")
+    module = config["modules"][0]
+    if (module.get("namespace") != NAMESPACE or module.get("root") != "."
+            or module.get("entry") != "collector.mjs" or set(module.get("files", [])) != MODULE_FILES
+            or module.get("optional_host_permissions") != [SITE]
+            or module.get("content_scripts") != [{"matches": [SITE], "js": ["inno-content.js"]}]):
+        raise ValueError("Unexpected collector, entry points or merchant permissions")
+    PACK["assemble"](sources, manifest, ASSEMBLY)
 
 
 def verify(root, dist=None):
@@ -53,26 +90,32 @@ def verify(root, dist=None):
             raise ValueError(f"Unexpected Portal archive, workbook or link: {path.relative_to(dist)}")
     if hashlib.sha256(package.read_bytes()).hexdigest() != digest:
         raise ValueError("Built plugin digest differs from download metadata")
-    release = (dist / "review-extension.json").read_bytes()
+    release = json.loads((dist / "review-extension.json").read_bytes())
+    assembly = release.get("namespaces") == [NAMESPACE]
+    if (root == ROOT or (root.parent / "extensions/rapido/assembly.json").exists()) and not assembly:
+        raise ValueError("Missing required merchant module")
     with zipfile.ZipFile(package) as archive:
         files = PACK["FILES"] | {"sdk/" + name for name in PACK["SDK_FILES"]}
+        if assembly:
+            files.update(f"modules/{NAMESPACE}/{name}" for name in MODULE_FILES)
         if (len(archive.infolist()) != len(files) + 1 or set(archive.namelist()) != files | {"build.json"}
                 or any(item.file_size > 1024 * 1024 or item.external_attr >> 16 != 0o100644
                        for item in archive.infolist())):
             raise ValueError("Unexpected plugin files or file permissions")
-        verify_source(archive)
+        verify_source(archive, assembly)
         source = hashlib.sha256()
         for name in sorted(files):
             source.update(name.encode() + b"\0" + archive.read(name) + b"\0")
         manifest = json.loads(archive.read("manifest.json"))
         build = json.loads(archive.read("build.json"))
-        if (build != json.loads(release) or build["version"] != version or build.get("namespaces") != []
-                or PACK["check_manifest"](manifest) != version
+        if (build != release or build["version"] != version
+                or build.get("namespaces") != ([NAMESPACE] if assembly else [])
+                or manifest["version"] != version
                 or build["source_sha256"] != source.hexdigest()):
             raise ValueError("Portal version, plugin manifest and package build must match")
     # Require a full byte-for-byte rebuild when checking the unified repository.
     if PACK["SDK"].exists() or (PACK["ROOT"].parent / "scripts/check_governance.py").exists():
-        data, expected_build, expected_metadata = PACK["package"]()
+        data, expected_build, expected_metadata = PACK["package"](modules_manifest=ASSEMBLY if assembly else None)
         if data != package.read_bytes() or build != expected_build or expected_metadata != pin:
             raise ValueError("Rebuild the Portal archive from the current host and SDK")
     return url

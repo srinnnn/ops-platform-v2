@@ -38,8 +38,10 @@ if [ "${ENV_ORIGIN:-}" = sit ]; then
     if [ -z "$pilot_origin" ]; then
         pilot_origin=$(service_origin P4_SIT_SERVICE "${P4_SIT_SERVICE:-}") || exit 1
     fi
-    printf 'resolver %s valid=15s ipv6=off;\nset $core_origin http://rsc-1zu-ops-core.sit.svc.cluster.local:8000;\nset $functions_origin "%s";\nset $pilot_origin "%s";\ninclude /etc/nginx/core-sit.location;\n' \
-        "$dns" "$functions_origin" "$pilot_origin" > "$route" || exit 1
+    rapido_origin=$(service_origin RAPIDO_SIT_SERVICE "${RAPIDO_SIT_SERVICE:-}") || exit 1
+    if [ -z "$rapido_origin" ]; then rapido_origin=$pilot_origin; fi
+    printf 'resolver %s valid=15s ipv6=off;\nset $core_origin http://rsc-1zu-ops-core.sit.svc.cluster.local:8000;\nset $functions_origin "%s";\nset $pilot_origin "%s";\nset $rapido_origin "%s";\ninclude /etc/nginx/core-sit.location;\n' \
+        "$dns" "$functions_origin" "$pilot_origin" "$rapido_origin" > "$route" || exit 1
 else
     rm -f "$route" || exit 1
 fi

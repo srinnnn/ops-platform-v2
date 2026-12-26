@@ -1,3 +1,4 @@
+import {afHcoWorkbenchRegistrations} from '../brands/af-hco/registration';
 import {scopedTasks} from './dispatchScope';
 import EmployeeTaskDetail from './EmployeeTaskDetail';
 import React,{useLayoutEffect,useRef,useState} from 'react';
@@ -57,7 +58,7 @@ export default function ResumeWork({brand,brands,apps,ready}:{
     </button>
     {ready && trigger && <DetailDrawer title="继续上次工作" closeLabel="关闭任务详情" trigger={trigger} onClose={close}>
       {message && <p role="status">{message}</p>}
-      {row && <EmployeeTaskDetail key={row.execution_id} row={row} brands={brands} apps={apps}/>}
+      {row && <EmployeeTaskDetail registrations={afHcoWorkbenchRegistrations} key={row.execution_id} row={row} brands={brands} apps={apps}/>}
     </DetailDrawer>}
   </>;
 }

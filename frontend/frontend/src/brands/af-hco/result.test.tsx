@@ -1,0 +1,176 @@
+import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
+import {afterEach, expect, it, vi} from 'vitest';
+import EmployeeTaskDetail from '../../workspace/EmployeeTaskDetail';
+import {defaultWorkbenchRegistrations, resolveLaunchRegistration} from '../../workspace/appRegistry';
+import {AF_BRAND_ID, HCO_BRAND_ID, scopeFor} from './constants';
+import {afHcoWorkbenchRegistrations} from './registration';
+import CopyMissingCodesButton from './CopyMissingCodesButton';
+import ReviewResult from './ReviewResult';
+import {copyTextWithClipboard} from './missingCodes';
+
+vi.mock('../../auth/AuthProvider.jsx', () => ({useAuth: () => ({user: {employee_id: 'owner', revision: 1, is_superadmin: false}})}));
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+const scope = scopeFor(AF_BRAND_ID);
+const row = {...scope, task_id: 't1', execution_id: 'e1', state: 'EXECUTION_COMPLETED', created_at: '2026-12-25'};
+const sheet = {sheet_name: '冬季', status: 'MISMATCH', missing_in_activity: ['001', '002'], matched_count: 4};
+const activity = {id: 'P9', end: '2026-12-22 23:59:59'};
+const result = {activity_id: 'P9', total: 9, sheets: [sheet], review: {activity}};
+function detail(actions = ['view','file.download']) {
+  const app = {application_id: row.application_id, module_id: 'P4', name: '活动复查', active: true, actions, revision: 1};
+  const brand = {brand_id: AF_BRAND_ID, name: 'AF', status: 'ACTIVE', access_epoch: 1, revision: 1};
+  render(<EmployeeTaskDetail row={row} apps={[app]} brands={[brand]} registrations={afHcoWorkbenchRegistrations}/>);
+}
+
+it('只在两个品牌的指定应用启用，拒绝未授权详情', () => {
+  expect(Object.isFrozen(afHcoWorkbenchRegistrations)).toBe(true);
+  expect(defaultWorkbenchRegistrations).toEqual([]);
+  for (const brandId of [AF_BRAND_ID, HCO_BRAND_ID, 'other']) {
+    const launch = {brandId, applicationId: scope.application_id, moduleId: 'P4', entry: 'PAIRED_REVIEW'};
+    expect(!!resolveLaunchRegistration(launch, afHcoWorkbenchRegistrations)).toBe(brandId !== 'other');
+    expect(resolveLaunchRegistration({...launch, applicationId: 'other'}, afHcoWorkbenchRegistrations)).toBeNull();
+  }
+  const get = vi.spyOn(globalThis, 'fetch');
+  detail([]);
+  expect(screen.getByRole('alert').textContent).toContain('无权');
+  expect(get).not.toHaveBeenCalled();
+});
+
+it('确认定时关闭时保留原预期、原截止时间和生效时间', () => {
+  const {container} = render(<ReviewResult complete result={{review: {
+    activity: {...activity, original_end: '2026-12-24 23:59:59', timing_end: activity.end, deadline_status: 'SCHEDULED_CLOSE_CONFIRMED'},
+    period_check: [{value: '12/01-12/24', status: 'MISMATCH'}],
+  }}}/>);
+  expect(container.querySelector('s')?.textContent).toBe('2026-12-24 23:59:59');
+  expect(screen.getByText(/定时关闭生效时间/).textContent).toContain(activity.end);
+  expect(container.textContent).toContain('12/01-12/24');
+  expect(container.textContent).toContain('有差异');
+});
+
+it.each([
+  {activity: {...activity, deadline_status: 'UNCONFIRMED'}},
+  {activity, deadline_review_status: 'UNCONFIRMED'},
+  {activity, duplicate_check: {unconfirmed_deadline_ids: ['P9']}},
+  {activity, overlaps: [{id: 'P9', deadline_status: 'UNCONFIRMED'}]},
+])('待核实时不显示误导性结论 %j', review => {
+  const {container} = render(<ReviewResult complete result={{review: {
+    overlaps: [], period_check: [{value: '12/01-12/22', status: 'MATCH'}], ...review,
+  }}}/>);
+  expect(container.textContent).toContain('待核实');
+  expect(container.textContent).not.toMatch(/一致|无重叠/);
+  if (!('deadline_review_status' in review)) expect(container.textContent).toContain('P9');
+});
+
+it('历史旧字段仍显示原 end 与结论，缺少下载权限不能下载', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({...row, review_result: {activity, status: 'MATCH'}}));
+  detail(['view']);
+  expect(await screen.findByText(/原单结论 · 一致/)).toBeTruthy();
+  expect(screen.getByText(/结束时间/).textContent).toContain(activity.end);
+  expect(screen.getByRole<HTMLButtonElement>('button', {name: /下载/}).disabled).toBe(true);
+});
+
+it.each([true,false])('历史 products.sheets 清单核对实际数量，截断时禁止复制 %s', async truncated => {
+  const legacySheet = {...sheet, missing_in_activity: {total: truncated ? 10 : 2, items: ['0002','0001'], truncated}};
+  const legacy = {outcome: 'FAIL', complete: true,
+    products: {complete: true, sheets_total: 1, truncated: false, sheets: [legacySheet]}};
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({...row, review_result: legacy}));
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', {clipboard: {writeText}});
+  detail();
+  const button = await screen.findByRole<HTMLButtonElement>('button', {name: /复制/});
+  expect(button.disabled).toBe(truncated);
+  fireEvent.click(button);
+  if (truncated) {
+    expect(screen.getByText(/清单已截断/)).toBeTruthy();
+    expect(writeText).not.toHaveBeenCalled();
+  } else {
+    await screen.findByText('已复制 2 个商品编号');
+    expect(writeText).toHaveBeenCalledWith('0002\n0001');
+  }
+});
+
+it('已清理记录显示永久统计，不请求原表', async () => {
+  const get = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({...row, retention_state: 'DETAIL_PRUNED',
+    summary: {activity, total: 42, sheets: [{...sheet, missing_in_activity: undefined, missing_count: 6}],
+      overlap_count: 3, match_count: 2, unconfirmed_deadline_count: 1, period_status_counts: {MATCH: 3}}}));
+  detail();
+  expect(await screen.findByText(/活动商品 42 个/)).toBeTruthy();
+  expect(screen.getByText(/商品重复 2 个活动/)).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toContain('180 天');
+  expect(screen.getByRole<HTMLButtonElement>('button', {name: /复制.*6 个/}).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', {name: /下载/}));
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it('原表 410 后保留统计并同步禁用下载和复制', async () => {
+  const get = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({...row, result}))
+    .mockResolvedValueOnce(Response.json({detail: 'FILE_RETENTION_EXPIRED'}, {status: 410}));
+  detail();
+  fireEvent.click(await screen.findByRole('button', {name: /下载/}));
+  expect((await screen.findByRole('status')).textContent).toContain('180 天');
+  expect(screen.getByText(/匹配 4/)).toBeTruthy();
+  expect(screen.getAllByRole<HTMLButtonElement>('button').every(b => b.disabled)).toBe(true);
+  expect(get.mock.calls[1][0]).toContain('/tasks/t1/original?');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('下载使用原单文件名和当前店铺', async () => {
+  const get = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({...row, result}))
+    .mockResolvedValueOnce(new Response('sheet', {headers: {'Content-Disposition': "attachment; filename*=UTF-8''book.xlsx"}}));
+  let filename = '';
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function(this: HTMLAnchorElement) {
+    filename = this.download;
+  });
+  vi.stubGlobal('URL', class extends URL {static createObjectURL() {return 'blob:test';} static revokeObjectURL() {}});
+  detail();
+  fireEvent.click(await screen.findByRole('button', {name: /下载/}));
+  await vi.waitFor(() => expect(click).toHaveBeenCalledOnce());
+  expect(filename).toBe('book.xlsx');
+  expect(get.mock.calls[1][0]).toContain('shop_id=ANF0S01');
+});
+
+it('详情跨店铺响应不展示', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({...row, ...scopeFor(HCO_BRAND_ID), result}));
+  detail();
+  expect((await screen.findByRole('alert')).textContent).toContain('不符');
+  expect(screen.queryByText(/冬季/)).toBeNull();
+});
+
+it('仅复制选中的工作表，保留 5005 个编号顺序和前导零，不请求网络', async () => {
+  const codes = Array.from({length: 5005}, (_, i) => String(i).padStart(8, '0')).reverse();
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const get = vi.spyOn(globalThis, 'fetch');
+  vi.stubGlobal('navigator', {clipboard: {writeText}});
+  render(<ReviewResult complete result={{...result, sheets: [sheet, {...sheet, sheet_name: '春季', missing_in_activity: codes}]}}/>);
+  fireEvent.click(within(screen.getByRole('region', {name: '春季'})).getByRole('button'));
+  expect(await screen.findByText('已复制 5005 个商品编号')).toBeTruthy();
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(codes.join('\n'));
+  expect(get).not.toHaveBeenCalled();
+});
+
+it.each([
+  [[], true, false, '', '无缺少商品'],
+  [['01'], false, false, '', '结果未完整'],
+  [['01'], true, true, '', '清单已截断'],
+  [['01'], true, false, 'DETAIL_PRUNED', '180 天'],
+] as const)('禁用残缺或不可用清单 %j', (codes, complete, truncated, retentionState, reason) => {
+  const writeText = vi.fn();
+  render(<CopyMissingCodesButton sheetName="冬季" missingCodes={codes} complete={complete}
+    truncated={truncated} retentionState={retentionState} clipboard={{writeText}}/>);
+  const button = screen.getByRole<HTMLButtonElement>('button');
+  expect(button.disabled).toBe(true);
+  expect(screen.getByText(new RegExp(reason))).toBeTruthy();
+  fireEvent.click(button);
+  expect(writeText).not.toHaveBeenCalled();
+});
+
+it('剪贴板不可用或被拒绝时只给出只读完整清单', async () => {
+  vi.stubGlobal('navigator', {});
+  expect((await copyTextWithClipboard('001')).ok).toBe(false);
+  render(<CopyMissingCodesButton sheetName="冬季" complete missingCodes={['001','002']}
+    clipboard={{writeText: vi.fn().mockRejectedValue(Error())}}/>);
+  fireEvent.click(screen.getByRole('button'));
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox').readOnly).toBe(true);
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('001\n002');
+  expect(screen.queryByText(/已复制/)).toBeNull();
+});

@@ -38,6 +38,27 @@ location ^~ /api/p4/ {
     proxy_redirect off;
 
     location ^~ /api/p4/v1/ { return 503; }
+
+    location = /api/p4/v1/pilot-shops {
+        if ($af_hco_origin = "") { return 503; }
+        proxy_pass $af_hco_origin$request_uri;
+    }
+    location = /api/p4/v1/tasks {
+        if ($af_hco_origin = "") { return 503; }
+        proxy_pass $af_hco_origin$request_uri;
+    }
+    location ^~ /api/p4/v1/tasks/ {
+        location ~ "^/api/p4/v1/tasks/[A-Za-z0-9_-]+(/original)?$" {
+            if ($af_hco_origin = "") { return 503; }
+            proxy_pass $af_hco_origin$request_uri;
+        }
+        return 404;
+    }
+    location ^~ /api/p4/v1/anf/ {
+        if ($af_hco_origin = "") { return 503; }
+        client_max_body_size 21m;
+        proxy_pass $af_hco_origin$request_uri;
+    }
 }
 
 location ^~ /p1/ {

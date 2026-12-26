@@ -83,7 +83,7 @@ class TestREQ2026122623BioreExtension(unittest.TestCase):
             probe.unlink(missing_ok=True)
 
         verify_proc = subprocess.run(
-            [sys.executable, str(BEE_ASSETS_SCRIPT)],
+            [sys.executable, str(BEE_ASSETS_SCRIPT), "--source"],
             cwd=REPO_ROOT, capture_output=True, text=True,
         )
         self.assertEqual(verify_proc.returncode, 0, f"bee-build-assets failed:\n{verify_proc.stdout}\n{verify_proc.stderr}")

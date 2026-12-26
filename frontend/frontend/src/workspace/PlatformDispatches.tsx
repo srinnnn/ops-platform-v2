@@ -1,3 +1,4 @@
+import {aapeWorkbenchRegistrations} from '../brands/aape/registration';
 import {scopedTasks} from './dispatchScope';
 import EmployeeTaskDetail from './EmployeeTaskDetail';
 import React,{useEffect,useRef,useState} from 'react';
@@ -195,7 +196,7 @@ export default function PlatformDispatches({brand,brands,apps,ready=true,planned
         </details></li>;
       })}</ul>}
     {ready && page && detail && <DetailDrawer title={taskAction(detail.row.state)} closeLabel="关闭任务详情" trigger={detail.button} onClose={()=>setDetail(undefined)}>
-      <EmployeeTaskDetail key={detail.row.execution_id} row={detail.row} brands={brands} apps={apps}/>
+      <EmployeeTaskDetail registrations={aapeWorkbenchRegistrations} key={detail.row.execution_id} row={detail.row} brands={brands} apps={apps}/>
     </DetailDrawer>}
     {ready && cursor && <button className="dw-button" onClick={()=>{setPage(null);setCursors(list=>list.slice(0,-1));}}>上一页</button>}
     {ready && !invalidFilter && page?.next_cursor && <button className="dw-button" onClick={()=>{setCursors([...cursors,page.next_cursor!]);setPage(null);}}>下一页</button>}

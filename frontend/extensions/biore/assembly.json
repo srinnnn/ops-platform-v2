@@ -1,0 +1,14 @@
+{
+  "version": "0.4.0",
+  "modules": [{
+    "namespace": "biore-review",
+    "root": ".",
+    "entry": "collector.mjs",
+    "files": ["collector.mjs", "qn-api.mjs", "oms-api.mjs", "page.js", "qn-content.js", "oms-content.js"],
+    "optional_host_permissions": ["https://qn.taobao.com/*", "https://oms4.baozun.com/*"],
+    "content_scripts": [
+      {"matches": ["https://qn.taobao.com/*"], "js": ["page.js", "qn-content.js"]},
+      {"matches": ["https://oms4.baozun.com/*"], "js": ["page.js", "oms-content.js"]}
+    ]
+  }]
+}

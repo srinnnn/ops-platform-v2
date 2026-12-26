@@ -37,6 +37,7 @@ def valid_scope(brand_id: str, application_id: str) -> bool:
 class EmployeeAuthorizer(Protocol):
     def authenticate(
         self, request: Request, *, brand_id: str, application_id: str, actions: Sequence[str],
+        module_id: str = "P4",
     ) -> str: ...
 
 
@@ -72,9 +73,11 @@ class CoreSessionAuthorizer:
 
     def authenticate(
         self, request: Request, *, brand_id: str, application_id: str, actions: Sequence[str],
+        module_id: str = "P4",
     ) -> str:
         if (
             not valid_scope(brand_id, application_id)
+            or module_id not in ("P1", "P2", "P3", "P4")
             or not isinstance(actions, Sequence) or isinstance(actions, (str, bytes))
             or not actions or not all(isinstance(a, str) and a.strip() for a in actions)
         ):
@@ -103,7 +106,7 @@ class CoreSessionAuthorizer:
             if not isinstance(employee, str) or not employee.strip() or me.get("status", "ACTIVE") != "ACTIVE":
                 raise HTTPException(401, "UNAUTHENTICATED")
             grants = _get(client, "me/permissions", params={
-                "brand_id": brand_id, "module_id": "P4", "application_id": application_id,
+                "brand_id": brand_id, "module_id": module_id, "application_id": application_id,
             })
 
         permissions = grants.get("permissions", [])
@@ -116,7 +119,7 @@ class CoreSessionAuthorizer:
         allowed = {
             item["action"] for item in permissions
             if isinstance(item, dict) and isinstance(item.get("action"), str)
-            and item.get("module_id", "P4") == "P4"
+            and item.get("module_id", module_id) == module_id
             and item.get("application_id", application_id) == application_id
         }
         if not allowed.issuperset(actions):

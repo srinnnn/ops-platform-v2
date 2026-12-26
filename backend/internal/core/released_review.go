@@ -448,20 +448,41 @@ func (a *App) releasedReviewExecution(db *gorm.DB, ex Execution) bool {
 		binding.ExecutionID == ex.ID && !binding.Revoked && binding.ExpiresAt != nil && binding.ExpiresAt.After(now())
 }
 
+func (a *App) hasGenericWorkspaceScope() bool {
+	for _, grant := range a.taskWorkspaceGrants {
+		if grant.generic {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) genericWorkspaceScope(module, brand, app string) bool {
+	return a.taskWorkspaceGrants[taskWorkspaceScopeKey{module, app, brand}].generic
+}
+
 // Admission only narrows a request. Original handlers still authenticate the
 // actual employee, workload or resource and validate permissions and leases.
 func (a *App) admitReleasedReviewRequest(r *http.Request) bool {
+	path := r.URL.Path
+	workspace := strings.HasPrefix(path, "/api/core/v1/service-task-workspaces/")
 	if (len(a.Config.ReleasedReviewScopes) == 0 || a.Config.validateReleasedReviews() != nil) &&
-		!a.hasRegisteredPilotScope() {
+		!a.hasRegisteredPilotScope() && !(workspace && a.hasGenericWorkspaceScope()) {
 		return false
 	}
-	path := r.URL.Path
 	parts := strings.Split(path, "/")
-	if strings.HasPrefix(path, "/api/core/v1/service-task-workspaces/") {
-		if len(parts) != 9 && len(parts) != 10 {
+	if workspace {
+		if len(parts) < 9 || parts[8] != "tasks" {
 			return false
 		}
-		if parts[5] != "P4" || parts[8] != "tasks" || !(a.releasedReviewScope(parts[7], parts[6]) || a.registeredPilotScope(parts[7], parts[6])) {
+		if a.genericWorkspaceScope(parts[5], parts[7], parts[6]) {
+			if len(parts) == 9 {
+				return r.Method == http.MethodPost
+			}
+			return r.Method == http.MethodPut && validID(parts[9]) &&
+				(len(parts) == 10 || len(parts) == 12 && parts[10] == "files" && validID(parts[11]))
+		}
+		if (len(parts) != 9 && len(parts) != 10) || parts[5] != "P4" || !(a.releasedReviewScope(parts[7], parts[6]) || a.registeredPilotScope(parts[7], parts[6])) {
 			return false
 		}
 		if r.Method == http.MethodPost && len(parts) == 9 {

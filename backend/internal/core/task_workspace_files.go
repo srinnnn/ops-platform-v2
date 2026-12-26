@@ -33,7 +33,15 @@ func (a *App) workspaceFile(handle func(http.ResponseWriter, *http.Request, serv
 
 func (a *App) workspaceArchiveAccess(r *http.Request, scope workspaceScope) (serviceArchiveAccess, string, error) {
 	var access serviceArchiveAccess
-	if scope.module != "P1" {
+	var source string
+	switch {
+	case scope.module == "P1":
+		source = "ops-p1-data"
+	case scope.generic && scope.module == "P3":
+		source = "ops-p3-config"
+	case scope.generic && scope.module == "P4":
+		source = "ops-p4-review"
+	default:
 		return access, "", fail("PERMISSION_DENIED", 403)
 	}
 	task, operation := r.PathValue("task_id"), r.PathValue("operation_id")
@@ -53,7 +61,7 @@ func (a *App) workspaceArchiveAccess(r *http.Request, scope workspaceScope) (ser
 	access = serviceArchiveAccess{
 		scope: SharedTaskScope{ModuleID: scope.module, BrandID: scope.brand, ApplicationID: scope.app, TaskID: task, Report: scope.report},
 		principal: Principal{
-			Kind: "service", Subject: scope.service, EmployeeID: employee, SourceApplication: "ops-p1-data",
+			Kind: "service", Subject: scope.service, EmployeeID: employee, SourceApplication: source,
 		},
 		receiptScope: scope.key("file.workspace-archive", task),
 		authorize: func(db *gorm.DB) error {

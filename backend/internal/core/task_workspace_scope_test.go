@@ -103,11 +103,11 @@ func TestScopedTaskWorkspacesProtectEachApplicationAndBrand(t *testing.T) {
 	const daily = "fixture-period"
 	const document = "document-price-audit"
 	specs := []TaskWorkspaceScope{
-		{"P4", primary, "primary-fixture", "scope-primary", ""},
-		{"P4", primary, "partner-fixture", "scope-partner", ""},
-		{"P4", export, "export-fixture", "scope-export", ""},
-		{"P1", daily, "77777777777777777777777777777777", "scope-daily", report},
-		{"P4", document, "document-fixture", "scope-document", ""},
+		{ModuleID: "P4", ApplicationID: primary, BrandID: "primary-fixture", VerifierRef: "scope-primary"},
+		{ModuleID: "P4", ApplicationID: primary, BrandID: "partner-fixture", VerifierRef: "scope-partner"},
+		{ModuleID: "P4", ApplicationID: export, BrandID: "export-fixture", VerifierRef: "scope-export"},
+		{ModuleID: "P1", ApplicationID: daily, BrandID: "77777777777777777777777777777777", VerifierRef: "scope-daily", Report: report},
+		{ModuleID: "P4", ApplicationID: document, BrandID: "document-fixture", VerifierRef: "scope-document"},
 	}
 	for _, brand := range []string{"primary-fixture", "partner-fixture", "export-fixture", "document-fixture"} {
 		if err := seed.DB.Create(&Brand{ID: brand, Name: brand, Status: "ACTIVE", Epoch: 1, Revision: 1}).Error; err != nil {
@@ -234,7 +234,7 @@ func TestWorkspaceScopeConfigAndHADigest(t *testing.T) {
 	if err != nil || legacy.ConfigDigest != want {
 		t.Fatalf("legacy HA digest changed: %v", err)
 	}
-	scope := TaskWorkspaceScope{"P4", "p4-paired-review", "primary-fixture", "primary-proof", ""}
+	scope := TaskWorkspaceScope{ModuleID: "P4", ApplicationID: "p4-paired-review", BrandID: "primary-fixture", VerifierRef: "primary-proof"}
 	c.SharedWorkload.WorkspaceScopes = []TaskWorkspaceScope{scope}
 	if err := c.validateSharedWorkload(); err == nil {
 		t.Fatal("accepted grant without a matching registered P4 pilot")

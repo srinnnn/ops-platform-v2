@@ -5,7 +5,7 @@ from hashlib import sha256
 import json
 import os
 import re
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 import httpx
@@ -17,7 +17,7 @@ from ..file_archive import original_file_limit
 from ..runtime_base import ReviewServiceConfig, create_review_service_app
 from ..web_auth import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE, checked_origin
 from ..workspace_store import CoreWorkspaceStore, RETENTION_STATE_DETAIL_PRUNED, ReviewFileGateway
-from .domain import AapeServiceSettings, STANDARD_LIMIT
+from .domain import APPLICATION_ID, AapeServiceSettings, STANDARD_LIMIT
 from .service import AapeReviewModule
 
 
@@ -51,9 +51,17 @@ def load_sit_config(env=None):
 
 
 class _SitFiles(ReviewFileGateway):
-    def __init__(self, transport, config):
+    def __init__(self, transport, config, promo=None):
         super().__init__(transport)
         self.config = config
+        self.promo = promo
+
+    def upload_archived(self, task, item, content):
+        if task["application_id"] == APPLICATION_ID:
+            return super().upload_archived(task, item, content)
+        if self.promo is None:
+            raise FileArchiveError("PROMO_WORKSPACE_UNAVAILABLE")
+        return self.promo.archive_file(task, item, content)
 
     def download_archived(self, request, task, item):
         # Employee downloads remain available after the service binding expires.
@@ -72,10 +80,11 @@ class _SitFiles(ReviewFileGateway):
             me.raise_for_status()
             if me.json().get("employee_id") != task["employee_id"]:
                 raise FileArchiveError("FILE_ACTOR_MISMATCH")
+            reason = "AAPE 核价档案下载" if task["application_id"] == APPLICATION_ID else "AAPE 促销导入包下载"
             grant = http.post(
                 path + "/access-authorizations",
                 headers={"Idempotency-Key": uuid4().hex},
-                json={"brand_id": task["brand_id"], "operation": "DOWNLOAD", "reason": "AAPE 核价档案下载"},
+                json={"brand_id": task["brand_id"], "operation": "DOWNLOAD", "reason": reason},
             )
             grant.raise_for_status()
             ticket = grant.json()
@@ -109,6 +118,43 @@ class ReviewWorkspaceClient(TaskWorkspaceClient):
                     "detail_pruned_at": row.get("detail_pruned_at"),
                 }
         return page
+
+
+class PromoWorkspaceClient(ReviewWorkspaceClient):
+    """Use Core's generic P3 workspace for both task documents and file receipts."""
+
+    def __init__(self, http, settings, bearer):
+        # The shared constructor only supports P1/P4. Keep its envelope and revision checks.
+        self.brand_id, self.application_id = settings.scope
+        self.http, self.bearer = http, bearer
+        self.path = f"service-task-workspaces/P3/{self.application_id}/{self.brand_id}/tasks"
+
+    def archive_file(self, task, item, content):
+        if ((task["brand_id"], task["application_id"]) != (self.brand_id, self.application_id)
+                or len(content) != item["size"] or sha256(content).hexdigest() != item["sha256"]):
+            raise FileArchiveError("PROMO_ARCHIVE_MISMATCH")
+        operation = item["operation_id"]
+        path = self.path + self._task_path(task["task_id"]) + "/files" + self._task_path(operation)
+        scope = {"brand_id": self.brand_id, "application_id": self.application_id,
+                 "module_id": "P3", "task_id": task["task_id"]}
+        headers = {"Authorization": "Bearer " + self.bearer()}
+        role = {"frozen_plan_source": "original", "audit_package": "result"}[item["role"]]
+        response = self.http.get(path, headers=headers)
+        if response.status_code == 404 and CoreServiceFileTransport._error_code(response) == "ARCHIVE_RECEIPT_NOT_FOUND":
+            try:
+                response = self.http.put(path, content=content, headers={
+                    **headers, "Content-Type": "application/octet-stream",
+                    "Content-Disposition": "attachment; filename*=UTF-8''" + quote(item["name"], safe=""),
+                    "X-File-Role": role, "X-File-Size": str(item["size"]), "X-File-SHA256": item["sha256"],
+                })
+            except httpx.TransportError:
+                response = self.http.get(path, headers=headers)
+        receipt = CoreServiceFileTransport._receipt(response, scope, operation, accepted_status=(200, 201))
+        if (receipt.file_role != role or receipt.original_name != item["name"]
+                or receipt.sha256 != item["sha256"] or receipt.size != item["size"]):
+            raise FileArchiveError("FILE_RECEIPT_MISMATCH")
+        file_path(receipt.file_id)
+        return receipt.file_id
 
 
 class AapeReviewTransport(CoreServiceFileTransport):
@@ -190,18 +236,35 @@ def create_sit_app(env=None):
     env = os.environ if env is None else env
     cfg = load_sit_config(env)
     settings = _settings(cfg)
-    config = ReviewServiceConfig(cfg["public_origin"], cfg["core_origin"], frozenset({settings.scope}))
     workspace = _secret(env, cfg["workspace_secret_env"])
     workload = _secret(env, "OPS_BUSINESS_CORE_WORKLOAD_SECRET")
     if workload == workspace:
         raise ValueError("AAPE_WORKSPACE_SECRET_REUSE")
+    scopes = {settings.scope}
+    promo = None
+    if "OPS_P3_AAPE_WORKSPACE_SECRET" in env:
+        # The standalone review image does not include optional P3 packages.
+        from .promo.service import AapePromoModule, AapePromoSettings
+
+        promo_secret = _secret(env, "OPS_P3_AAPE_WORKSPACE_SECRET")
+        if promo_secret in (workload, workspace):
+            raise ValueError("AAPE_WORKSPACE_SECRET_REUSE")
+        promo = AapePromoSettings(**settings.model_dump(exclude={"application_id"}))
+        scopes.add(promo.scope)
+    config = ReviewServiceConfig(cfg["public_origin"], cfg["core_origin"], frozenset(scopes))
     http = httpx.Client(base_url=config.core_origin + "/api/core/v1/", timeout=30, trust_env=False)
     client = ReviewWorkspaceClient(http, "P4", settings.application_id, settings.brand_id, lambda: workspace)
     transport = AapeReviewTransport(config.core_origin, lambda: workload, settings.scope)
+    clients = {settings.scope: client}
+    modules = [build_aape_module(settings, bind_original=transport.bind_original)]
+    promo_client = None
+    if promo:
+        promo_client = PromoWorkspaceClient(http, promo, lambda: promo_secret)
+        clients[promo.scope] = promo_client
+        modules.append(AapePromoModule(promo))
     return create_review_service_app(
-        config, modules=[build_aape_module(settings, bind_original=transport.bind_original)],
-        store=CoreWorkspaceStore({settings.scope: client}),
-        files=_SitFiles(transport, config), closers=(http.close, transport.close),
+        config, modules=modules, store=CoreWorkspaceStore(clients),
+        files=_SitFiles(transport, config, promo_client), closers=(http.close, transport.close),
     )
 
 

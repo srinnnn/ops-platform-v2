@@ -28,6 +28,7 @@ PUBLIC_P4_TESTS = (
     "p4/tests/test_core_task_workspace_transport.py",
     "p4/tests/test_runtime_base.py",
     "p4/aape/tests/test_aape_review.py",
+    "p4/aape/promo/test_promo.py",
     "tests/test_shared_p3_preview.py",
 )
 LEGACY_SOURCE = "7cb5276b7ccb335e95204a676e12ec134943dd4c"

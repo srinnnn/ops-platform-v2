@@ -15,7 +15,7 @@ ARCHIVES = {".zip", ".7z", ".rar", ".tgz", ".tar", ".gz", ".xls", ".xlsx", ".xls
             ".exe", ".msi", ".dmg", ".pkg", ".crx", ".xpi"}
 
 
-def verify_source(archive):
+def verify_source(archive, assembled=False):
     """Also support the standalone Portal build, which only receives frontend/."""
     pin = json.loads(SDK_SOURCE.read_bytes())
     if (pin.get("sdk_version") != "0.2.0"
@@ -28,11 +28,41 @@ def verify_source(archive):
         raise ValueError("The public plugin file list has changed")
     for name in PACK["FILES"]:
         path = host / name
-        if path.resolve() != path or path.read_text(encoding="utf8").encode() != archive.read(name):
+        generated = assembled and name in {"manifest.json", "modules.mjs"}
+        if path.resolve() != path or (not generated and path.read_text(encoding="utf8").encode() != archive.read(name)):
             raise ValueError("Rebuild the plugin after changing " + name)
     for name, digest in pin["files"].items():
+        if assembled and name == "portal.js":
+            continue
         if hashlib.sha256(archive.read("sdk/" + name)).hexdigest() != digest:
             raise ValueError("The bundled SDK does not match the pinned source: " + name)
+
+
+def verify_assembly(archive, config, build):
+    """Reproduce generated entries even in a standalone Portal checkout without sdk/."""
+    PACK["check_path"](config)
+    manifest = json.loads((PACK["SOURCE"] / "manifest.json").read_bytes())
+    PACK["check_manifest"](manifest)
+    # Use the assembler itself to recover the exact replacement for the SDK marker.
+    marker = b"/* ASSEMBLED_BRIDGE_ARGUMENTS */"
+    sources = {"sdk/portal.js": marker, "sdk/bridge.mjs": archive.read("sdk/bridge.mjs")}
+    namespaces = PACK["assemble"](sources, manifest, config)
+    pioneer = "https://pioneer.baozun.com/*"
+    if (namespaces != ["af-hco-review"] or namespaces != build["namespaces"]
+            or manifest["version"] != build["version"]
+            or manifest.get("optional_host_permissions") != [pioneer, "https://unexapi.baozun.com/*"]
+            or manifest["content_scripts"][1:] != [
+                {"matches": [pioneer], "js": ["modules/af-hco-review/pioneer-content.js"]}]):
+        raise ValueError("Unexpected plugin modules, version or site access")
+    inline = sources.pop("sdk/portal.js")
+    portal = archive.read("sdk/portal.js")
+    pin = json.loads(SDK_SOURCE.read_bytes())["files"]["portal.js"]
+    if portal.count(inline) != 1 or hashlib.sha256(portal.replace(inline, marker)).hexdigest() != pin:
+        raise ValueError("The assembled Portal bridge does not match the pinned SDK")
+    for name, expected in sources.items():
+        if name not in archive.namelist() or archive.read(name) != expected:
+            raise ValueError("Rebuild the assembled plugin after changing " + name)
+    return set(sources)
 
 
 def verify(root, dist=None):
@@ -56,23 +86,33 @@ def verify(root, dist=None):
     release = (dist / "review-extension.json").read_bytes()
     with zipfile.ZipFile(package) as archive:
         files = PACK["FILES"] | {"sdk/" + name for name in PACK["SDK_FILES"]}
-        if (len(archive.infolist()) != len(files) + 1 or set(archive.namelist()) != files | {"build.json"}
-                or any(item.file_size > 1024 * 1024 or item.external_attr >> 16 != 0o100644
-                       for item in archive.infolist())):
+        if ("build.json" not in archive.namelist() or
+                any(item.file_size > 1024 * 1024 or item.external_attr >> 16 != 0o100644
+                    for item in archive.infolist())):
             raise ValueError("Unexpected plugin files or file permissions")
-        verify_source(archive)
+        build = json.loads(archive.read("build.json"))
+        assembly_path = None
+        if build.get("namespaces"):
+            assembly_path = PACK["ROOT"] / "extensions/af-hco/assembly.json"
+            if not files.issubset(archive.namelist()):
+                raise ValueError("Missing plugin host or SDK files")
+            files |= verify_assembly(archive, assembly_path, build)
+        if len(archive.infolist()) != len(files) + 1 or set(archive.namelist()) != files | {"build.json"}:
+            raise ValueError("Unexpected plugin files or file permissions")
+        verify_source(archive, assembled=assembly_path is not None)
         source = hashlib.sha256()
         for name in sorted(files):
             source.update(name.encode() + b"\0" + archive.read(name) + b"\0")
         manifest = json.loads(archive.read("manifest.json"))
-        build = json.loads(archive.read("build.json"))
-        if (build != json.loads(release) or build["version"] != version or build.get("namespaces") != []
-                or PACK["check_manifest"](manifest) != version
+        if (build != json.loads(release) or build["version"] != version
+                or (assembly_path is None and (build.get("namespaces") != []
+                                               or PACK["check_manifest"](manifest) != version))
                 or build["source_sha256"] != source.hexdigest()):
             raise ValueError("Portal version, plugin manifest and package build must match")
     # Require a full byte-for-byte rebuild when checking the unified repository.
     if PACK["SDK"].exists() or (PACK["ROOT"].parent / "scripts/check_governance.py").exists():
-        data, expected_build, expected_metadata = PACK["package"]()
+        data, expected_build, expected_metadata = (PACK["package"]() if assembly_path is None else
+                                                  PACK["package"](modules_manifest=assembly_path))
         if data != package.read_bytes() or build != expected_build or expected_metadata != pin:
             raise ValueError("Rebuild the Portal archive from the current host and SDK")
     return url

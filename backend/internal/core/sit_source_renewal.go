@@ -20,6 +20,12 @@ func contractAtSource(c Config, next HAContract, source string, keys, auditKeys 
 		old.SharedStorageID = "sit-files-unconfigured"
 		c.SharedNASRoot = ""
 	}
+	c.HA = &old
+	return sameConfigAtSource(c, next, source, keys, auditKeys)
+}
+
+func sameConfigAtSource(c Config, next HAContract, source string, keys, auditKeys map[string][]byte) HAContract {
+	old := *c.HA
 	old.SourceVersion = source
 	c.HA = &old
 	next.SourceVersion = source
@@ -27,19 +33,35 @@ func contractAtSource(c Config, next HAContract, source string, keys, auditKeys 
 	return next
 }
 
+type sitRenewalMode int
+
+const (
+	standardRenewal sitRenewalMode = iota
+	reviewEnrollment
+	baseSourceOnly
+)
+
 // RenewSITSource advances an enrolled deployment and can include the approved brand import.
 // The BEE entry point binds the old and new versions to an expiring request.
 func RenewSITSource(c Config, db *gorm.DB, vault SecretStore, previous, brandAdmin string) (string, error) {
-	return renewSITSource(c, db, vault, previous, brandAdmin, false)
+	return renewSITSource(c, db, vault, previous, brandAdmin, standardRenewal)
 }
 
 // RenewSITReviewEnrollment is the narrow base-delivery caller of the same
 // transaction. It cannot initialize brands or renew an unchanged source profile.
 func RenewSITReviewEnrollment(c Config, db *gorm.DB, vault SecretStore, previous string) (string, error) {
-	return renewSITSource(c, db, vault, previous, "", true)
+	return renewSITSource(c, db, vault, previous, "", reviewEnrollment)
 }
 
-func renewSITSource(c Config, db *gorm.DB, vault SecretStore, previous, brandAdmin string, reviewOnly bool) (string, error) {
+// RenewSITBaseSource advances only the source of an otherwise identical deployment.
+func RenewSITBaseSource(c Config, db *gorm.DB, vault SecretStore, previous string) (string, error) {
+	if !basePlatformDelivery {
+		return "SOURCE_RENEW_REQUEST_INVALID", errors.New("base delivery required")
+	}
+	return renewSITSource(c, db, vault, previous, "", baseSourceOnly)
+}
+
+func renewSITSource(c Config, db *gorm.DB, vault SecretStore, previous, brandAdmin string, mode sitRenewalMode) (string, error) {
 	if db == nil || vault == nil || c.HA == nil || c.HA.DeploymentEnvironment != "sit" || c.HA.ClusterID != "rsc-1zu-ops-core-sit" ||
 		c.SecretProvider == nil || c.SecretProvider.Type != "bee-env" || c.DatabaseDriver != "postgres" ||
 		db.Dialector.Name() != "postgres" || !fullGitSHA.MatchString(previous) ||
@@ -59,12 +81,22 @@ func renewSITSource(c Config, db *gorm.DB, vault SecretStore, previous, brandAdm
 	if err != nil {
 		return "SOURCE_RENEW_CONFIG_INVALID", err
 	}
-	prior, err := withWorkloadConfigDigest(c, vault, contractAtSource(c, next, previous, keys, auditKeys))
+	predecessor := contractAtSource
+	if mode == baseSourceOnly {
+		// The legacy NAS transition also changes storage configuration.
+		predecessor = sameConfigAtSource
+	}
+	prior, err := withWorkloadConfigDigest(c, vault, predecessor(c, next, previous, keys, auditKeys))
 	if err != nil {
 		return "SOURCE_RENEW_CONFIG_INVALID", err
 	}
-	_, reviewShapeErr := ApprovedReviewEnrollmentPeer(c)
-	if reviewOnly && (reviewShapeErr != nil || brandAdmin != "") {
+	reviewOnly := mode == reviewEnrollment
+	allowReview := false
+	if mode != baseSourceOnly && brandAdmin == "" {
+		_, reviewShapeErr := ApprovedReviewEnrollmentPeer(c)
+		allowReview = reviewShapeErr == nil
+	}
+	if reviewOnly && !allowReview {
 		return "SOURCE_RENEW_REQUEST_INVALID", errors.New("base delivery permits only exact review enrollment")
 	}
 	target, err := url.Parse(c.DatabaseDSN)
@@ -106,7 +138,7 @@ func renewSITSource(c Config, db *gorm.DB, vault SecretStore, previous, brandAdm
 			}
 		}
 		var reviewPrior HAContract
-		if current != next && (reviewOnly || current != prior) && reviewShapeErr == nil && brandAdmin == "" {
+		if current != next && (reviewOnly || current != prior) && allowReview {
 			reviewPrior, err = approvedReviewEnrollmentContract(c, next, previous, vault, keys, auditKeys)
 			if err != nil {
 				code = "SOURCE_RENEW_CONFIG_INVALID"

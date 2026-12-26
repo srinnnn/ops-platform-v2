@@ -55,6 +55,10 @@ func retentionInstalled(db *gorm.DB) (bool, error) {
 	return count == 1, err
 }
 
+func StorageRetentionInstalled(db *gorm.DB) (bool, error) {
+	return retentionInstalled(db)
+}
+
 func validateStorageRetentionSchema(db *gorm.DB) error {
 	if ok, err := taskWorkspaceEnrollment(db); err != nil || !ok {
 		return errRetentionPartial
@@ -110,7 +114,12 @@ func validateStorageRetentionSchema(db *gorm.DB) error {
 }
 
 func MigrateStorageRetention(db *gorm.DB) error {
-	return withMigrationLock(db, func(conn *gorm.DB) error {
+	_, err := MigrateStorageRetentionWithStatus(db)
+	return err
+}
+
+func MigrateStorageRetentionWithStatus(db *gorm.DB) (applied bool, err error) {
+	err = withMigrationLock(db, func(conn *gorm.DB) error {
 		if err := checkHASchema(conn); err != nil {
 			return err
 		}
@@ -131,7 +140,12 @@ func MigrateStorageRetention(db *gorm.DB) error {
 			if err := validateStorageRetentionSchema(tx); err != nil {
 				return err
 			}
-			return tx.Create(&SchemaMigration{Version: storageRetentionSchema, AppliedAt: now()}).Error
+			if err := tx.Create(&SchemaMigration{Version: storageRetentionSchema, AppliedAt: now()}).Error; err != nil {
+				return err
+			}
+			applied = true
+			return nil
 		})
 	})
+	return applied && err == nil, err
 }

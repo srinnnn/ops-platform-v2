@@ -17,6 +17,8 @@ import (
 
 type beeReleaseStartup struct {
 	renewal             string
+	baseSourceRenew     string
+	retentionMigrate    string
 	workspaceMode       string
 	workspaceActivation string
 	workstationSchema   string
@@ -25,6 +27,8 @@ type beeReleaseStartup struct {
 func beeReleaseFromEnvironment() *beeReleaseStartup {
 	return &beeReleaseStartup{
 		renewal:             os.Getenv("OPS_CORE_SIT_SOURCE_RENEW"),
+		baseSourceRenew:     os.Getenv("OPS_CORE_BASE_SOURCE_RENEW"),
+		retentionMigrate:    os.Getenv("OPS_CORE_STORAGE_RETENTION_MIGRATE"),
 		workspaceMode:       os.Getenv("OPS_CORE_SIT_WORKSPACE_MODE"),
 		workspaceActivation: os.Getenv("OPS_CORE_SIT_WORKSPACE_ACTIVATE"),
 		workstationSchema:   os.Getenv("OPS_CORE_SIT_WORKSTATION_SCHEMA"),

@@ -17,6 +17,7 @@ GO_ACCEPTANCE_TEST = r'''package core
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -116,6 +117,7 @@ func TestREQ2026122618GenericP1P3P4EndToEndAndBasePlatformAdmission(t *testing.T
 		"active": true, "expected_revision": 0, "expected_brand_epoch": 1, "reason": "req18",
 	}, 200)
 
+	tok := func(b byte) string { return base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{b}, 32)) }
 	cases := []struct {
 		module    string
 		appID     string
@@ -123,14 +125,14 @@ func TestREQ2026122618GenericP1P3P4EndToEndAndBasePlatformAdmission(t *testing.T
 		ref       string
 		secret    string
 	}{
-		{"P1", "p1-generic-report", "P1_REPORT_WORKSPACE", "ws-p1-generic", "token-p1-generic-0001"},
-		{"P3", "p3-generic-config", "P3_CONFIG_WORKSPACE", "ws-p3-generic", "token-p3-generic-0001"},
-		{"P4", "p4-generic-review", "P4_COLLECTOR_REVIEW", "ws-p4-generic", "token-p4-generic-0001"},
+		{"P1", "p1-generic-report", "P1_REPORT_WORKSPACE", "ws-p1-generic", tok(11)},
+		{"P3", "p3-generic-config", "P3_CONFIG_WORKSPACE", "ws-p3-generic", tok(12)},
+		{"P4", "p4-generic-review", "P4_COLLECTOR_REVIEW", "ws-p4-generic", tok(13)},
 	}
 
 	var scopes []TaskWorkspaceScope
 	vaultValues := map[string]string{
-		"archive-ref": textHash("archive-secret-req18"),
+		"archive-ref": textHash(tok(10)),
 		"sign-ref":    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
 	}
 	grantRev := 1

@@ -60,6 +60,9 @@ test('HCO 分页复读、保留前导零和完整扫描，同范围复用商品'
   assert.deepEqual(progress, [100, 200, 201]);
   assert.equal(result.shop_id, 'HCO0S01');
   assert.equal(result.evidence.scan.length, 52);
+  assert.equal(result.evidence.target.cus_service_id, 'P0');
+  assert.deepEqual(result.evidence.peers.map(p => p.cus_service_id), ['P1', 'P2']);
+  assert.equal(result.evidence.scan.find(p => p.id === 'P51').cus_service_id, 'P51');
   assert.equal(result.evidence.checked_at, '2026-12-22 10:00:00');
   assert.equal(result.evidence.peers.length, 2);
   assert.equal(result.evidence.peers[0].codes[0], '000000');
@@ -79,12 +82,37 @@ test('定时关闭按秒生效，单侧、编号冲突和详情截止不同均�
   const {evidence} = await run();
   assert.deepEqual(evidence.peers.map(p => p.id), ['P2', 'P3', 'P4', 'P5']);
   assert.equal(evidence.scan[1].end, '2026-12-22 09:59:59');
+  assert.equal(evidence.scan[3].cus_service_id, 'P99');
+  assert.equal(evidence.peers[1].cus_service_id, 'P3');
   for (const peer of evidence.peers.slice(0, 3)) assert.equal(peer.deadline_status, 'UNCONFIRMED');
   assert.equal(evidence.peers[3].deadline_status, 'SCHEDULED_CLOSE_CONFIRMED');
   rows[0].timingEndTime = details[0].baseInfo.timingEndTime = close;
   await assert.rejects(run(), /过期/);
   details[0].baseInfo.cusServiceId = 'P9';
-  assert.equal((await run()).evidence.target.reason, 'ID_MISMATCH');
+  const {target, scan} = (await run()).evidence;
+  assert.equal(target.reason, 'ID_MISMATCH');
+  assert.equal(target.cus_service_id, 'P9');
+  assert.equal(scan[0].cus_service_id, 'P0');
+});
+
+test('定时关闭缺少任一侧编号时保留待核，缺失或非字符串编号不以活动编号补齐', async () => {
+  const {rows, details, run} = fixture('ANF', 4);
+  for (const [i, row] of rows.entries()) row.timingEndTime = details[i].baseInfo.timingEndTime = close;
+  delete rows[0].cusServiceId;
+  delete details[0].baseInfo.cusServiceId;
+  delete rows[1].cusServiceId;
+  delete details[2].baseInfo.cusServiceId;
+  rows[3].cusServiceId = details[3].baseInfo.cusServiceId = 3;
+
+  const {evidence: {target, peers, scan}} = await run();
+  assert.deepEqual(peers.map(p => p.id), ['P1', 'P2', 'P3']);
+  for (const item of [target, ...peers, ...scan]) assert.equal(item.deadline_status, 'UNCONFIRMED');
+  for (const item of [target, scan[0], peers[1], peers[2], scan[3]]) {
+    assert.equal(Object.hasOwn(item, 'cus_service_id'), false);
+  }
+  assert.equal(peers[0].cus_service_id, 'P1');
+  assert.equal(scan[1].cus_service_id, 'P1');
+  assert.equal(scan[2].cus_service_id, 'P2');
 });
 
 test('禁止用不完整列表、错误店铺和未经确认的商品范围查询商品', async () => {

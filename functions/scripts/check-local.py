@@ -22,6 +22,7 @@ PUBLIC_P1_TESTS = (
     "tests/test_p1_excel.py",
 )
 PUBLIC_P4_TESTS = (
+    "p4/af_hco/sort_preview/tests",
     "p4/af_hco/clearance/tests",
     "p4/af_hco/tests",
     "tests/test_offline_inputs.py",

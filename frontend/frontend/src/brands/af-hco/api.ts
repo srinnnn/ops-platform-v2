@@ -120,6 +120,19 @@ export function reviewApi(scope: Scope, signal: AbortSignal) {
       new URLSearchParams({brand_id, application_id}), {signal});
     return (await checked(response)).json();
   }
+  async function coreOriginal(fileId: string) {
+    const path = '/files/' + fileId;
+    // Each click needs a fresh authorization, even after the previous one expires.
+    const key = crypto.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2);
+    const response = await checked(await apiFetch(path + '/access-authorizations', {
+      method: 'POST', signal, headers: {'Content-Type': 'application/json', 'Idempotency-Key': key},
+      body: JSON.stringify({brand_id, operation: 'DOWNLOAD', reason: '活动复查原表下载'}),
+    }));
+    const auth = await response.json();
+    check(auth?.file_id === fileId);
+    const params = new URLSearchParams({brand_id, authorization_id: taskId(auth.authorization_id)});
+    return checked(await apiFetch(path + '/content?' + params, {signal}));
+  }
   async function dispatch(id: string, plan: Freeze, browser_setup: Setup): Promise<Receipt> {
     const due = plan.scheduled_for;
     const account = new TextEncoder().encode(JSON.stringify([brand_id, shop_id]));
@@ -174,21 +187,23 @@ export function reviewApi(scope: Scope, signal: AbortSignal) {
       return json<Job>(jobs, body, {'X-Anf-Job': action});
     },
     async original(row: Task) {
-      const response = await request('tasks/' + taskId(row.task_id) + '/original');
-      const bytes = await response.arrayBuffer();
       const files = row.file_archive?.inputs?.files;
       const meta = row.original_file ?? (files?.length === 1 ? files[0] : undefined);
+      const response = meta?.file_id === undefined
+        ? await request('tasks/' + taskId(row.task_id) + '/original')
+        : await coreOriginal(taskId(meta.file_id));
+      const bytes = await response.arrayBuffer();
       if (!meta?.sha256 || !bytes.byteLength || meta.size !== bytes.byteLength || await sha256(bytes) !== meta.sha256)
         throw new ReviewError('无法确认原表完整性，已停止下载，请联系管理员核对归档。');
       const encoded = response.headers.get('Content-Disposition')?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
       const name = encoded ? decodeURIComponent(encoded) : meta.name || row.task_id + '.xlsx';
       signal.throwIfAborted();
-      const file = new Blob([bytes], {type: response.headers.get('Content-Type') ?? ''});
+      const file = new Blob([bytes], {type: meta.mime || response.headers.get('Content-Type') || ''});
       const link = document.createElement('a');
       link.href = URL.createObjectURL(file);
       link.download = name;
       link.click();
-      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      window.setTimeout(URL.revokeObjectURL.bind(URL, link.href), 1000);
     },
   };
 }

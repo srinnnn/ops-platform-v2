@@ -154,9 +154,10 @@ test('inventory computes exact cross-layer golden SHA-256 and handles single-pag
   assert.equal(hash, GOLDEN_INVENTORY_SHA256);
 
   let skuAttempt = 0;
+  const invToken = Buffer.from(JSON.stringify('Bearer inv-token-123'), 'utf8').toString('base64');
   const client = createWeisasClient({
     origin: WEISAS_ORIGIN,
-    storage: { getItem: () => null },
+    storage: { getItem: (k) => (k === AUTH_STORAGE_KEY ? invToken : null) },
     fetchImpl: async (url, init) => {
       if (url.endsWith('/api/admin/v1/store/detail')) {
         return new Response(JSON.stringify({ statusCode: '100010', data: { id: 22, name: 'Bape商城' } }), { status: 200 });

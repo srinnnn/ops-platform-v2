@@ -54,6 +54,15 @@ export function reviewApi(scope: Scope, signal: AbortSignal) {
   const query = new URLSearchParams({brand_id, application_id, shop_id});
   const executionPath = '/automation/my-review-executions';
   const jobs = 'anf/browser-comparisons';
+  let clockOffsetMs: number | null = null;
+  function observeClock(response: Response) {
+    const raw = response.headers.get('date');
+    if (raw) {
+      const serverMs = Date.parse(raw);
+      if (Number.isFinite(serverMs)) clockOffsetMs = serverMs - Date.now();
+    }
+    return response;
+  }
   function matches(row: Partial<Scope> | Task) {
     return row.brand_id === brand_id && row.application_id === application_id &&
       row.shop_id === shop_id && (row.brand === undefined || row.brand === scope.brand);
@@ -71,7 +80,7 @@ export function reviewApi(scope: Scope, signal: AbortSignal) {
     return checked(await fetch('/api/p4/v1/' + path + '?' + search, {
       signal, headers, credentials: 'same-origin', cache: 'no-store', redirect: 'error',
       method: body ? 'POST' : 'GET', body: body instanceof FormData ? body : JSON.stringify(body),
-    }));
+    }).then(observeClock));
   }
   async function json<T>(...args: Parameters<typeof request>): Promise<T> {
     const data = await (await request(...args)).json();
@@ -117,7 +126,7 @@ export function reviewApi(scope: Scope, signal: AbortSignal) {
   }
   async function receipt(id: string): Promise<Receipt> {
     const response = await apiFetch(executionPath + '/' + taskId(id) + '?' +
-      new URLSearchParams({brand_id, application_id}), {signal});
+      new URLSearchParams({brand_id, application_id}), {signal}).then(observeClock);
     return (await checked(response)).json();
   }
   async function coreOriginal(fileId: string) {
@@ -127,11 +136,11 @@ export function reviewApi(scope: Scope, signal: AbortSignal) {
     const response = await checked(await apiFetch(path + '/access-authorizations', {
       method: 'POST', signal, headers: {'Content-Type': 'application/json', 'Idempotency-Key': key},
       body: JSON.stringify({brand_id, operation: 'DOWNLOAD', reason: '活动复查原表下载'}),
-    }));
+    }).then(observeClock));
     const auth = await response.json();
     check(auth?.file_id === fileId);
     const params = new URLSearchParams({brand_id, authorization_id: taskId(auth.authorization_id)});
-    return checked(await apiFetch(path + '/content?' + params, {signal}));
+    return checked(await apiFetch(path + '/content?' + params, {signal}).then(observeClock));
   }
   async function dispatch(id: string, plan: Freeze, browser_setup: Setup): Promise<Receipt> {
     const due = plan.scheduled_for;
@@ -149,7 +158,7 @@ export function reviewApi(scope: Scope, signal: AbortSignal) {
     const response = await apiFetch(due ? '/automation/my-review-schedules' : executionPath, {
       method: 'POST', signal, headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(due ? {envelope, due_at: due} : envelope),
-    });
+    }).then(observeClock);
     // The immediate dispatch endpoint returns its authoritative receipt with 202.
     if (response.status !== (due ? 201 : 202)) {
       await checked(response);
@@ -159,6 +168,11 @@ export function reviewApi(scope: Scope, signal: AbortSignal) {
   }
   return {
     scope, signal, task, list, workbook, lookup, dispatch, receipt,
+    issuedAt(): string {
+      const baseMs = Date.now() + (clockOffsetMs ?? 0);
+      // 为 HTTP Date 的整秒精度、网络延迟和节点时差预留 5 秒。
+      return new Date(baseMs - 5000).toISOString();
+    },
     async shop() {
       const {items} = await json<{items: {shop_id: string; label: string}[]}>('pilot-shops');
       check(items.length === 1 && items[0].shop_id === shop_id);

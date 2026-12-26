@@ -67,7 +67,7 @@ function bridge(callback: (action: string) => object | undefined) {
     window.dispatchEvent(new MessageEvent('message', {origin: location.origin, source: window, data: reply}));
   });
 }
-function backend() {
+function backend(previewHeaders?: HeadersInit) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
     const path = new URL(String(url), location.origin).pathname;
     const headers = new Headers(init?.headers);
@@ -80,7 +80,7 @@ function backend() {
         header: '类别', values: [{label: '外套', key: 's:外套', count: 2}]});
       case 'workbook-previews': return Response.json({...book, preview_sha256, sheets: [
         {sheet_name: '冬季', matched_rows: 2, unique_count: 2, periods: [{value: '12/1-12/22', count: 2}]},
-      ]});
+      ]}, {headers: previewHeaders});
       case 'workbook-preparations': return Response.json({...book, preparation: {...preparation, key: headers.get('Idempotency-Key')}});
       case 'freeze': return Response.json({...frozen, ...body});
       case 'my-review-executions': return Response.json(receipt, {status: 202});
@@ -141,6 +141,43 @@ it('内存预览、基准、逐列筛选、冻结、执行绑定和插件采集�
   expect(requests[2].capture.evidence.target).toEqual({id: 'P9', deadline_status: 'UNCONFIRMED'});
   expect(JSON.stringify(requests[2])).not.toMatch(/effective_end|ID_MISMATCH/);
   expect(localStorage.getItem(key)).toBeNull();
+});
+
+it.each([30, -30, 0])('本机时钟偏差 %i 秒时，冻结和派发沿用服务端时间并保留 30 分钟有效期', async skew => {
+  const serverMs = Date.parse('2026-12-26T05:45:10Z');
+  vi.useFakeTimers({toFake: ['Date']});
+  vi.setSystemTime(serverMs + skew * 1000);
+  const get = backend({Date: new Date(serverMs).toUTCString()});
+  bridge(action => action === 'preflight' ? {ok: true} : capture);
+  render(<AfHcoLaunchPanel {...context}/>);
+  await selectBook();
+  fireEvent.click(await screen.findByLabelText(/冬季/));
+  fireEvent.click(screen.getByText('预览核对范围'));
+  await screen.findByText(/12\/1-12\/22/);
+  fireEvent.change(screen.getByLabelText('活动编号'), {target: {value: 'P9'}});
+  fireEvent.click(screen.getByText('冻结原表并创建任务'));
+  await screen.findByText(/复制活动中缺少/);
+
+  const postBody = (path: string) => {
+    const call = get.mock.calls.find(([url, init]) => init?.method === 'POST' && String(url).includes(path));
+    return JSON.parse(String(call?.[1]?.body));
+  };
+  const freeze = postBody('/freeze');
+  const dispatch = postBody('/automation/my-review-executions');
+  expect(freeze.dispatch_issued_at).toBe(new Date(serverMs - 5000).toISOString());
+  expect(dispatch.issued_at).toBe(freeze.dispatch_issued_at);
+  expect(Date.parse(dispatch.expires_at)).toBe(Date.parse(dispatch.issued_at) + 1800000);
+});
+
+it.each([undefined, 'invalid-date'])('响应 Date 为 %s 时回退到本机时间减 5 秒', async date => {
+  const localMs = Date.parse('2026-12-26T06:00:00.123Z');
+  vi.useFakeTimers({toFake: ['Date']});
+  vi.setSystemTime(localMs);
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({items: [{shop_id: scope.shop_id}]},
+    {headers: date ? {Date: date} : undefined}));
+  const client = api();
+  await client.shop();
+  expect(client.issuedAt()).toBe(new Date(localMs - 5000).toISOString());
 });
 
 it('超过 20 MB 在上传前拒绝，换品牌清空表单并验证店铺', async () => {

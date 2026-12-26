@@ -1,0 +1,44 @@
+.bape-review {
+  min-width: 0;
+  margin-block: 16px;
+  color: var(--dw-ink);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.bape-review :is(h3, h4, p) { margin: 8px 0; }
+.bape-review p, .bape-review dt { color: var(--dw-muted); }
+.bape-card, .bape-grid > div {
+  padding: 14px;
+  background: var(--dw-white);
+  border: 1px solid var(--dw-line);
+  border-radius: 10px;
+}
+.bape-fields { min-width: 0; padding: 0; margin: 16px 0 0; border: none; }
+.bape-fields legend { padding: 0; font-weight: 600; }
+.bape-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.bape-review dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bape-grid label, .bape-card > label { min-width: 0; display: grid; gap: 6px; }
+.bape-grid select, .bape-card input { min-width: 0; max-width: 100%; font: inherit; color: inherit; }
+.bape-grid select { background: var(--dw-white); border: 1px solid var(--dw-line); border-radius: 6px; padding: 6px; }
+.bape-scroll { max-height: 280px; overflow: auto; border: 1px solid var(--dw-line); border-radius: 8px; }
+.bape-scroll table { border-collapse: collapse; width: 100%; text-align: left; font-size: 13px; }
+.bape-scroll :is(th, td) { padding: 8px 12px; border-bottom: 1px solid var(--dw-line); white-space: nowrap; }
+.bape-scroll thead th { position: sticky; top: 0; background: var(--dw-bg); }
+.bape-actions, .bape-check { display: flex; align-items: center; gap: 8px; margin-block: 12px; }
+.bape-actions { flex-wrap: wrap; }
+.bape-review .bape-check input { width: 18px; height: 18px; flex: none; }
+.bape-selected, .bape-verdict, .bape-review [aria-pressed="true"] {
+  background: var(--dw-blue-soft);
+  color: var(--dw-link);
+}
+.bape-verdict { display: inline-block; padding: 5px 12px; border-radius: 6px; }
+.bape-review [role="alert"], .bape-verdict:not([data-result="PASS"]) { color: var(--dw-danger, #9d351f); }
+.bape-review summary { cursor: pointer; margin-top: 16px; }
+.bape-review ul { list-style: none; padding: 0; }
+.bape-review li button { text-align: left; white-space: normal; margin-bottom: 6px; }

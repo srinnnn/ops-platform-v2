@@ -140,6 +140,7 @@ export interface Task {
   shop_id: string;
   brand?: string;
   state: string;
+  execution_contract?: string;
   execution_id?: string;
   execution_device?: string;
   scheduled_for?: string;
@@ -150,6 +151,7 @@ export interface Task {
   preparation_state?: string;
   retention_state?: string;
   original_file?: {name: string; file_id?: string; size?: number; sha256?: string};
+  file_archive?: {inputs?: {files?: {name?: string; size?: number; sha256?: string}[]}};
   browser_job?: Job;
   review_outcome?: string;
   review_result?: Result;

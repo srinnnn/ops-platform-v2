@@ -21,6 +21,14 @@ export type Outcome = {kind: 'ready'} | {kind: 'waiting'; message: string} | {ki
 const terminal = new Set(['COMPLETED', 'EXECUTION_COMPLETED', 'CANCELLED', 'FAILED']);
 const unresolved = '原任务结果待核实，已保留原单，暂不可重复创建。';
 
+function isActiveTask(item: Task) {
+  if (!item.execution_contract || item.execution_contract === 'af-hco-review-v1') {
+    // 旧预览和桌面任务没有浏览器作业，旧作业结束后顶层状态也可能未同步。
+    return Boolean(item.browser_job && !terminal.has(item.browser_job.status));
+  }
+  return !terminal.has(item.state) || Boolean(item.browser_job && item.browser_job.status !== item.state);
+}
+
 function bindingFor(task: Task): Binding {
   check(task.execution_device === 'browser' && task.preparation_state === 'FROZEN' &&
     task.parameters?.activity_id && task.preview_sha256);
@@ -76,8 +84,7 @@ export async function runReview(api: ReviewApi, employee: string, monitor: Monit
     let row: Task;
     let fresh = false;
     if (!pending) {
-      const active = (await api.list(employee)).filter(item => !terminal.has(item.state) ||
-        (item.browser_job && item.browser_job.status !== item.state));
+      const active = (await api.list(employee)).filter(isActiveTask);
       if (active.length > 1) throw new ReviewError('发现多条在途记录，请在任务列表核对原单。');
       if (active.length) {
         row = await api.task(active[0].task_id);

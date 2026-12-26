@@ -1,3 +1,5 @@
+import {createHash, webcrypto} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import EmployeeTaskDetail from '../../workspace/EmployeeTaskDetail';
@@ -15,11 +17,27 @@ const row = {...scope, task_id: 't1', execution_id: 'e1', state: 'EXECUTION_COMP
 const sheet = {sheet_name: '冬季', status: 'MISMATCH', missing_in_activity: ['001', '002'], matched_count: 4};
 const activity = {id: 'P9', end: '2026-12-22 23:59:59'};
 const result = {activity_id: 'P9', total: 9, sheets: [sheet], review: {activity}};
-function detail(actions = ['view','file.download']) {
+function detail(actions = ['view','file.download'], state = row.state) {
   const app = {application_id: row.application_id, module_id: 'P4', name: '活动复查', active: true, actions, revision: 1};
   const brand = {brand_id: AF_BRAND_ID, name: 'AF', status: 'ACTIVE', access_epoch: 1, revision: 1};
-  render(<EmployeeTaskDetail row={row} apps={[app]} brands={[brand]} registrations={afHcoWorkbenchRegistrations}/>);
+  render(<EmployeeTaskDetail row={{...row, state}} apps={[app]} brands={[brand]} registrations={afHcoWorkbenchRegistrations}/>);
 }
+
+it('仅宿主显式标记深色时覆盖浅色工作台主题', () => {
+  const reviewCss = readFileSync('src/brands/af-hco/af-hco-review.css', 'utf8');
+  expect(reviewCss).not.toMatch(/prefers-color-scheme/i);
+  const {container} = render(<div className="digital-workspace">
+    <style>{reviewCss}</style><div className="af-review"/>
+  </div>);
+  const host = container.firstElementChild!;
+  const panel = host.querySelector('.af-review')!;
+  expect(getComputedStyle(panel).getPropertyValue('--dw-white')).toBe('');
+  host.setAttribute('data-theme', 'dark');
+  expect(getComputedStyle(panel).colorScheme).toBe('dark');
+  host.removeAttribute('data-theme');
+  host.classList.add('dark');
+  expect(getComputedStyle(panel).getPropertyValue('--dw-white')).toBeTruthy();
+});
 
 it('只在两个品牌的指定应用启用，拒绝未授权详情', () => {
   expect(Object.isFrozen(afHcoWorkbenchRegistrations)).toBe(true);
@@ -88,6 +106,53 @@ it.each([true,false])('历史 products.sheets 清单核对实际数量，截断�
   }
 });
 
+const legacy = {...row, execution_contract: 'af-hco-review-v1', state: 'INCOMPLETE'};
+const job = {status: 'COMPLETED', read: 9, total: 9};
+it('历史浏览器任务读完且列表已完成时，直接复制明细且不再请求网络', async () => {
+  const get = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
+    ...legacy, browser_job: job, result, review_result: {total: 99},
+  }));
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', {clipboard: {writeText}});
+  detail();
+  fireEvent.click(await screen.findByRole('button', {name: /复制/}));
+  expect(await screen.findByText('已复制 2 个商品编号')).toBeTruthy();
+  expect(writeText).toHaveBeenCalledExactlyOnceWith('001\n002');
+  expect(get).toHaveBeenCalledOnce();
+});
+
+it.each([
+  {state: 'CANCELLED'}, {state: 'FAILED'}, {browser_job: {...job, read: 8}},
+  {browser_job: {...job, read: 0, total: 0}}, {browser_job: {...job, status: 'RUNNING'}},
+  {state: 'COMPLETED', browser_job: {...job, read: 8}},
+  {execution_contract: 'paired-review-v1'}, {execution_contract: undefined},
+  {result: {...result, complete: false}}, {result: {...result, truncated: true}},
+  {rowState: 'RUNNING'},
+])('不足以证明历史浏览器任务完整时禁止复制 %j', async ({rowState, ...changes}) => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({...legacy, browser_job: job, result, ...changes}));
+  detail(undefined, rowState);
+  expect((await screen.findByRole<HTMLButtonElement>('button', {name: /复制/})).disabled).toBe(true);
+});
+
+it.each([true, false, undefined])('桌面归档中优先展示复查明细，仅明确完整时允许复制 %s', async complete => {
+  const products = {complete: true, truncated: false, sheets_total: 1, sheets: [sheet]};
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
+    ...legacy, state: 'ARCHIVE_PENDING', result: {complete: true}, review_result: {complete, products},
+  }));
+  detail();
+  expect((await screen.findByRole<HTMLButtonElement>('button', {name: /复制/})).disabled).toBe(complete !== true);
+});
+
+it('清理后没有摘要也不回退显示任何明细', async () => {
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
+    ...row, retention_state: 'DETAIL_PRUNED', result, review_result: result,
+  }));
+  detail();
+  expect(await screen.findByText(/180 天/)).toBeTruthy();
+  expect(screen.queryByText(/冬季/)).toBeNull();
+  expect(screen.queryByRole('button', {name: /复制/})).toBeNull();
+});
+
 it('已清理记录显示永久统计，不请求原表', async () => {
   const get = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({...row, retention_state: 'DETAIL_PRUNED',
     summary: {activity, total: 42, sheets: [{...sheet, missing_in_activity: undefined, missing_count: 6}],
@@ -102,7 +167,8 @@ it('已清理记录显示永久统计，不请求原表', async () => {
 });
 
 it('原表 410 后保留统计并同步禁用下载和复制', async () => {
-  const get = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({...row, result}))
+  const summary = {sheets: [{...sheet, missing_in_activity: undefined, missing_count: 2}]};
+  const get = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({...row, result, summary}))
     .mockResolvedValueOnce(Response.json({detail: 'FILE_RETENTION_EXPIRED'}, {status: 410}));
   detail();
   fireEvent.click(await screen.findByRole('button', {name: /下载/}));
@@ -113,9 +179,18 @@ it('原表 410 后保留统计并同步禁用下载和复制', async () => {
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-it('下载使用原单文件名和当前店铺', async () => {
-  const get = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({...row, result}))
-    .mockResolvedValueOnce(new Response('sheet', {headers: {'Content-Disposition': "attachment; filename*=UTF-8''book.xlsx"}}));
+const original = {name: '原表.xlsx', size: 5, sha256: createHash('sha256').update('sheet').digest('hex')};
+it.each([
+  {original_file: original, files: [{...original, size: 1}], header: 'book.xlsx', expected: 'book.xlsx'},
+  {files: [original], expected: original.name},
+  {files: [{...original, name: undefined}], expected: 't1.xlsx'},
+])('下载校验原单文件并按响应、归档、任务编号取名 $expected', async ({original_file, files, header, expected}) => {
+  vi.stubGlobal('crypto', webcrypto);
+  const headers = new Headers();
+  if (header) headers.set('Content-Disposition', "attachment; filename*=UTF-8''" + header);
+  const get = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
+    ...row, original_file, file_archive: {inputs: {files}},
+  })).mockResolvedValueOnce(new Response('sheet', {headers}));
   let filename = '';
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function(this: HTMLAnchorElement) {
     filename = this.download;
@@ -124,8 +199,24 @@ it('下载使用原单文件名和当前店铺', async () => {
   detail();
   fireEvent.click(await screen.findByRole('button', {name: /下载/}));
   await vi.waitFor(() => expect(click).toHaveBeenCalledOnce());
-  expect(filename).toBe('book.xlsx');
+  expect(filename).toBe(expected);
   expect(get.mock.calls[1][0]).toContain('shop_id=ANF0S01');
+});
+
+it.each([
+  {files: [original], body: 'fake!'}, {files: [{...original, size: 6}]},
+  {files: [{...original, sha256: undefined}]}, {files: [{...original, size: undefined}]},
+  {files: []}, {files: [original, original]}, {files: [original], original_file: {...original, size: 0}},
+])('拒绝内容不符、元数据不全或无法唯一确定的原表 %#', async ({files, body, original_file}) => {
+  vi.stubGlobal('crypto', webcrypto);
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
+    ...legacy, original_file, file_archive: {inputs: {files}},
+  })).mockResolvedValueOnce(new Response(body ?? 'sheet'));
+  detail();
+  fireEvent.click(await screen.findByRole('button', {name: /下载/}));
+  expect((await screen.findByRole('alert')).textContent).toContain('原表完整性');
+  expect(click).not.toHaveBeenCalled();
 });
 
 it('详情跨店铺响应不展示', async () => {

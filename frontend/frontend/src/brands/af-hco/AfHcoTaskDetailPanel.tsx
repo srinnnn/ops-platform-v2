@@ -4,7 +4,27 @@ import {dispatchLabel, taskTitle} from '../../api/platformTasks';
 import {check, explain, RetentionExpired, reviewApi, type ReviewApi} from './api';
 import {retentionNotice, scopeFor} from './constants';
 import ReviewResult from './ReviewResult';
-import type {Task} from './types';
+import type {Result, Task} from './types';
+
+export function selectTaskResult(task: Task, pruned: boolean) {
+  if (pruned) return task.summary;
+  const {result, review_result, summary} = task;
+  if (review_result && !result?.sheets && !result?.review && !result?.products) return review_result;
+  return result || review_result || summary;
+}
+
+const completed = new Set(['COMPLETED', 'EXECUTION_COMPLETED']);
+const unsuccessful = new Set(['CANCELLED', 'FAILED']);
+
+export function isTaskDetailComplete(rowState: string, task: Task, result: Result, pruned: boolean) {
+  if (pruned || result.complete === false || task.result?.complete === false ||
+    unsuccessful.has(rowState) || unsuccessful.has(task.state)) return false;
+  const job = task.browser_job;
+  if (job && (job.status !== 'COMPLETED' || job.read !== job.total)) return false;
+  if (completed.has(task.state)) return true;
+  if (task.execution_contract !== 'af-hco-review-v1' || !completed.has(rowState)) return false;
+  return job ? job.total > 0 : task.state === 'ARCHIVE_PENDING' && result.complete === true;
+}
 
 export default function AfHcoTaskDetailPanel({row, application}: WorkbenchDetailContext) {
   const [record, setRecord] = useState<{api: ReviewApi; task: Task}>();
@@ -30,7 +50,7 @@ export default function AfHcoTaskDetailPanel({row, application}: WorkbenchDetail
   if (!record) return error ? <p role="alert">{error}</p> : <p role="status">正在读取原任务…</p>;
   const {task, api} = record;
   const pruned = expired || task.retention_state === 'DETAIL_PRUNED';
-  const result = (pruned && task.summary) || task.result || task.review_result || task.summary;
+  const result = selectTaskResult(task, pruned);
   const canDownload = application.actions.includes('file.download');
   async function download() {
     setBusy(true);
@@ -52,7 +72,7 @@ export default function AfHcoTaskDetailPanel({row, application}: WorkbenchDetail
     {error && <p role="alert">{error}</p>}
     {task.review_outcome && <p>原单复查结论 · {task.review_outcome}</p>}
     {result ? <ReviewResult result={result} retentionState={pruned ? 'DETAIL_PRUNED' : task.retention_state}
-      complete={['COMPLETED','EXECUTION_COMPLETED'].includes(task.state) && (!task.browser_job || task.browser_job.status === 'COMPLETED')}/>
+      complete={isTaskDetailComplete(row.state, task, result, pruned)}/>
       : <p>原单尚无核对明细。{task.browser_job && '已读取 ' + task.browser_job.read + ' / ' + task.browser_job.total}</p>}
   </section>;
 }

@@ -30,7 +30,8 @@ const input: Submission = {
   plan: {dispatch_issued_at: new Date().toISOString(), execution_device: 'browser', preview_sha256, header_row: 2,
     parameters: {sheets: ['冬季'], baseline_sheet: null, filters: [], product_source: 'DATA_QUERY', activity_id: 'P9'}},
 };
-const draft = {...scope, task_id: 'task1', employee_id: employee, standard_sha256: hash, state: 'DRAFT', preparation_state: 'DRAFT'};
+const draft = {...scope, task_id: 'task1', employee_id: employee, standard_sha256: hash,
+  execution_contract: 'paired-review-v1', state: 'DRAFT', preparation_state: 'DRAFT'};
 const frozen = {...draft, ...input.plan, state: 'FROZEN', preparation_state: 'FROZEN'};
 const binding = {preparation_id: 'task1', activity_id: 'P9', preview_sha256};
 const receipt = {task_id: 'task1', execution_id: 'exec1', dispatch_state: 'QUEUED'};
@@ -247,6 +248,55 @@ it('派发回执断网后只读查询，确认已派发后继续原单', async (
   expect((await runReview(client, employee, monitor)).kind).toBe('done');
   expect(dispatch).not.toHaveBeenCalled();
   expect(update.mock.calls.map(([action]) => action)).toEqual(['create','claim','finish']);
+});
+
+it.each(['af-hco-review-v1', undefined])('历史草稿、桌面记录和已终结浏览器任务不阻塞新建 %s', async execution_contract => {
+  const client = api();
+  const legacy = {...draft, execution_contract};
+  vi.spyOn(client, 'list').mockResolvedValue([
+    legacy, {...legacy, state: 'AWAITING_ORIGINAL'}, {...legacy, state: 'QUEUED'},
+    ...['COMPLETED', 'CANCELLED', 'FAILED'].map(status => ({
+      ...legacy, state: 'INCOMPLETE', browser_job: {...completed, status},
+    })),
+  ]);
+  await expect(runReview(client, employee, monitor)).resolves.toEqual({kind: 'ready'});
+});
+
+it.each([queued, running])('老浏览器 $status 即使顶层已完成也必须核对原单', async browser_job => {
+  const client = api();
+  const old = {...frozen, state: 'COMPLETED', execution_contract: 'af-hco-review-v1', browser_job};
+  vi.spyOn(client, 'list').mockResolvedValue([old]);
+  const task = vi.spyOn(client, 'task').mockResolvedValue(old);
+  await expect(runReview(client, employee, monitor)).rejects.toThrow(/不符/);
+  expect(task).toHaveBeenCalledExactlyOnceWith(old.task_id);
+});
+
+it.each(['paired-review-v1', 'other-contract'])('新契约 %s 不跳过在途状态或浏览器状态冲突', async execution_contract => {
+  const client = api();
+  const list = vi.spyOn(client, 'list');
+  const active = {...draft, task_id: 'other'};
+  const stages = ['AWAITING_ORIGINAL', 'DRAFT', 'FROZEN', 'QUEUED', 'RUNNING'];
+  for (const item of [...stages.map(state => ({state})), {state: 'COMPLETED', browser_job: running}]) {
+    list.mockResolvedValue([active, {...draft, execution_contract, ...item}]);
+    await expect(runReview(client, employee, monitor)).rejects.toThrow(/多条在途记录/);
+  }
+});
+
+it('恢复弹窗展示明细，已清理时只显示摘要', async () => {
+  const task = {...draft, state: 'EXECUTION_COMPLETED', result: {complete: true}, review_result: result};
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({items: [{shop_id: scope.shop_id}]}))
+    .mockResolvedValueOnce(Response.json(task))
+    .mockResolvedValueOnce(Response.json({items: [{shop_id: scope.shop_id}]}))
+    .mockResolvedValueOnce(Response.json({...task, retention_state: 'DETAIL_PRUNED', summary: {total: 8}}));
+  localStorage.setItem(key, JSON.stringify({id: task.task_id, phase: 'queued'}));
+  const panel = render(<AfHcoLaunchPanel {...context}/>);
+  expect((await screen.findByRole<HTMLButtonElement>('button', {name: /复制/})).disabled).toBe(false);
+  panel.unmount();
+  localStorage.setItem(key, JSON.stringify({id: task.task_id, phase: 'queued'}));
+  render(<AfHcoLaunchPanel {...context}/>);
+  expect(await screen.findByText(/活动商品 8 个/)).toBeTruthy();
+  expect(screen.queryByRole('button', {name: /复制/})).toBeNull();
 });
 
 it('本地缺记录时查完所有分页，在途任务不重采，不因超时清锁', async () => {

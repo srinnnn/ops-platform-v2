@@ -1,0 +1,35 @@
+.af-clearance, .af-clearance :is(form, fieldset, .af-clearance-result, label) {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.af-clearance {
+  color: var(--dw-ink);
+  background: var(--dw-white);
+  border: 1px solid var(--dw-border);
+  border-radius: 12px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.af-clearance :is(h3, h4, p, fieldset) { margin: 0; }
+.af-clearance fieldset { padding: 0; border: 0; }
+.af-clearance-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
+.af-clearance label { gap: 4px; }
+.af-clearance :is(input, select, button, pre) {
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+  color: inherit;
+  font: inherit;
+  background: var(--dw-white);
+  border-radius: 6px;
+  border: 1px solid var(--dw-border);
+}
+.af-clearance :is(summary, button) { cursor: pointer; font-weight: 600; justify-self: start; }
+.af-clearance button[type=submit] { background: var(--dw-link); color: var(--dw-white); }
+.af-clearance button:disabled { cursor: default; opacity: .6; }
+.af-clearance details { min-width: 0; padding: 8px; background: var(--dw-bg); border-radius: 8px; }
+.af-clearance details[open] > summary { margin-bottom: 8px; }
+.af-clearance pre { max-height: 14rem; margin: 0; overflow: auto; white-space: pre-wrap; user-select: text; }
+.af-clearance [role=alert] { color: var(--dw-red); }

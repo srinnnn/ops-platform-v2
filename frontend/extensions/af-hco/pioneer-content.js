@@ -23,6 +23,11 @@
     if (!isPioneer() || sender.id !== chrome.runtime.id || sender.tab ||
         message?.kind !== 'af-hco-pioneer' || typeof message.id !== 'string') return false;
     const {id, url, shop} = message;
+    if (message.ping === true) {
+      if (Object.keys(message).some(key => !['kind', 'id', 'ping'].includes(key))) return false;
+      reply({ok: true});
+      return true;
+    }
     if (message.cancel === true) {
       pending.get(id)?.abort();
       return false;

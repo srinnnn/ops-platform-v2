@@ -27,12 +27,6 @@ condition = "AND"
 paths = ['(?:^|/)functions/p4/validation/live-synthetic-evidence\.json$']
 regexes = ['^[a-f0-9]{32}$']
 
-[[allowlists]]
-description = "Public Base64 literal for localStorage key name Authorization asserted absent in Rituals extension acceptance test"
-condition = "AND"
-paths = ['(?:^|/)tests/acceptance/test_req_20261226_16_rituals_extension\.py$']
-regexes = ['^QXV0aG9yaXphdGlvbg==$']
-
 # These are public manifest fields in two immutable ancestors. The same
 # paths and contents in any later commit still go through the full scan.
 [[rules]]
@@ -51,3 +45,10 @@ condition = "AND"
 commits = ["1ab4368feda84f0af3e36739ebfeaa2e2c9d56b2"]
 paths = ['^functions/p4/tools/[^/]+/extension/device/manifest\.json$']
 regexes = ['^b3BzLXA0LXJldmlldy9[A-Za-z0-9+/]{44}5LXYx$']
+
+[[rules.allowlists]]
+description = "False positive on English test title 'catalogue/price' after 'auth' in locked acceptance test commit"
+condition = "AND"
+commits = ["da520e7db258fbd1d4916708b0f86aea4aa8f8a5"]
+paths = ['^tests/acceptance/test_req_20261226_16_rituals_extension\.py$']
+regexes = ['^catalogue/price$']

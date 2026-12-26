@@ -45,6 +45,65 @@ const detail = {
   baseLimit: {limitStoreCode: true, storeCode: shop, stores: [{storeCode: shop}]}
 };
 
+test('就绪探测只接受后台发给 Pioneer 顶层页的纯 ping，不发网络请求', () => {
+  let calls = 0;
+  const listener = page(() => { calls++; });
+  const ping = {kind: 'af-hco-pioneer', id: 'probe', ping: true};
+  assert.equal(page(assert.fail, pioneer, false), undefined);
+  assert.equal(page(assert.fail, pioneer + '.invalid'), undefined);
+  assert.equal(listener(ping, {id: 'other'}, assert.fail), false);
+  assert.equal(listener(ping, {...sender, tab: {id: 9}}, assert.fail), false);
+  for (const extra of [{kind: 'other'}, {id: 1}, {url: listUrl, shop}, {cancel: true}, {extra: true}]) {
+    assert.equal(listener({...ping, ...extra}, sender, assert.fail), false);
+  }
+  let reply;
+  assert.equal(listener(ping, sender, value => { reply = structuredClone(value); }), true);
+  assert.deepEqual(reply, {ok: true});
+  assert.equal(calls, 0);
+});
+
+test('优先探测活跃页，跳过休眠、跳转中、未注入和未就绪的页，查询始终绑定首个就绪页', async t => {
+  browser(t, async () => success(detail));
+  const url = pioneer + '/';
+  chrome.tabs.query = async () => [
+    {id: 8, url}, {id: 1, url, active: true, discarded: true},
+    {id: 2, url, active: true, pendingUrl: url}, {id: '3', url, active: true},
+    {id: 4, url, active: true}, {id: 5, url, active: true}, {id: 9, url, active: true}
+  ];
+  const send = chrome.tabs.sendMessage;
+  const messages = [];
+  chrome.tabs.sendMessage = async (tabId, message, options) => {
+    messages.push({tabId, message, options});
+    if (tabId === 4) throw Error('Receiving end does not exist.');
+    if (tabId === 5) return {ok: 'true'};
+    return send(tabId, message, options);
+  };
+  const api = await connectPioneer(shop);
+  await api.detail('P001');
+  await api.request(listUrl, {});
+  assert.deepEqual(messages.map(({tabId}) => tabId), [4, 5, 9, 9, 9]);
+  for (const {message, options} of messages.slice(0, 3)) {
+    assert.deepEqual(options, {frameId: 0});
+    assert.equal(typeof message.id, 'string');
+    assert.deepEqual(message, {kind: 'af-hco-pioneer', id: message.id, ping: true});
+  }
+});
+
+test('候选页全部未注入或无应答时提示刷新，只有休眠页时提示打开', async t => {
+  browser(t, assert.fail);
+  const url = pioneer + '/';
+  chrome.tabs.query = async () => [{id: 1, url}, {id: 2, url}];
+  const probes = [];
+  chrome.tabs.sendMessage = async tabId => {
+    probes.push(tabId);
+    if (tabId === 1) throw Error('Receiving end does not exist.');
+  };
+  await assert.rejects(connectPioneer(shop), {message: '请刷新已打开的 Pioneer 页面后再核对。'});
+  chrome.tabs.query = async () => [{id: 3, url, discarded: true}];
+  await assert.rejects(connectPioneer(shop), {message: '请打开 Pioneer 并登录后再核对。'});
+  assert.deepEqual(probes, [1, 2]);
+});
+
 test('仅 Pioneer 顶层页面接收来自插件后台的三种查询', async t => {
   assert.equal(page(assert.fail, pioneer, false), undefined);
   assert.equal(page(assert.fail, pioneer + '.invalid'), undefined);
@@ -78,6 +137,7 @@ test('仅 Pioneer 顶层页面接收来自插件后台的三种查询', async t 
 
 test('权限不足或未打开 Pioneer 时不请求授权、不发送查询', async t => {
   browser(t, assert.fail, false);
+  chrome.tabs.query = assert.fail;
   await assert.rejects(connectPioneer(shop), /授权/);
   await assert.rejects(connectPioneer('invalid'), /店铺/);
   chrome.permissions.contains = async () => true;

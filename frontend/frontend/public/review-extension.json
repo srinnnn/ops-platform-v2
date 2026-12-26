@@ -1,5 +1,7 @@
 {
-  "version": "0.3.0",
-  "source_sha256": "39c3d7343aa6b9ae03f9f458f08cb5e271978145c00c27cf586ee3bdb59c6516",
-  "namespaces": []
+  "version": "0.4.0",
+  "source_sha256": "da9b0b311694cc12fc9cd7a9e1386a2f8d6c8fe2fe3739bb14edcb5a3cf78aae",
+  "namespaces": [
+    "rapido-review"
+  ]
 }

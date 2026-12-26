@@ -1,0 +1,15 @@
+{
+  "version": "0.4.0",
+  "modules": [
+    {
+      "namespace": "rapido-review",
+      "root": ".",
+      "entry": "collector.mjs",
+      "files": ["collector.mjs", "inno-api.mjs", "coupon-collector.mjs", "promotion-collector.mjs", "inno-content.js"],
+      "optional_host_permissions": ["https://innoadmin.innourl.cn/*"],
+      "content_scripts": [
+        {"matches": ["https://innoadmin.innourl.cn/*"], "js": ["inno-content.js"]}
+      ]
+    }
+  ]
+}

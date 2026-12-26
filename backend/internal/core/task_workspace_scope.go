@@ -7,6 +7,7 @@ import (
 )
 
 const pairedDailyWorkspaceApp = "p1-paired-daily-report"
+const maxWorkspaceScopes = 64
 
 // These identifiers remain part of the historical HA profiles. Verifying a
 // previous profile must not make its report handlers callable again.
@@ -25,6 +26,7 @@ type TaskWorkspaceScope struct {
 	BrandID       string `json:"brand_id"`
 	VerifierRef   string `json:"verifier_ref"`
 	Report        string `json:"report,omitempty"`
+	Generic       bool   `json:"generic,omitempty"`
 }
 
 type taskWorkspaceScopeKey struct {
@@ -39,6 +41,7 @@ type taskWorkspaceGrant struct {
 	registration *reviewPilotGrant
 	verifier     string
 	report       string
+	generic      bool
 }
 
 var legacyWorkspaceScope = taskWorkspaceScopeKey{"P4", reviewProfiles["legacy"].ApplicationID, reviewProfiles["legacy"].BrandID}
@@ -61,7 +64,7 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 		return nil
 	}
 	invalid := errors.New("INVALID_TASK_WORKSPACE_SCOPE")
-	if c.VerifierRef == "" || len(c.WorkspaceScopes) > 12 {
+	if c.VerifierRef == "" || len(c.WorkspaceScopes) > maxWorkspaceScopes {
 		return invalid
 	}
 	seenScopes := map[taskWorkspaceScopeKey]bool{legacyWorkspaceScope: true}
@@ -74,8 +77,12 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 			!beeSecretReference.MatchString(ref) || strings.HasPrefix(ref, "oauth-") || strings.HasPrefix(ref, "session-") {
 			return invalid
 		}
-		switch scope.ModuleID {
-		case "P4":
+		switch {
+		case scope.Generic:
+			if !scope.validGenericWorkspace() {
+				return invalid
+			}
+		case scope.ModuleID == "P4":
 			pair := ReviewPilotScope{BrandID: scope.BrandID, ApplicationID: scope.ApplicationID}
 			devicePilot := reviewPilots[pair]
 			couponCollection := coupon != nil && *coupon == pair
@@ -84,7 +91,7 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 			if scope.Report != "" || (!devicePilot && !collectionApp && !couponCollection) {
 				return invalid
 			}
-		case "P1":
+		case scope.ModuleID == "P1":
 			if !scope.validP1Workspace() {
 				return invalid
 			}
@@ -100,13 +107,31 @@ func (c *SharedWorkloadConfig) validateWorkspaceScopes(reviewPilots map[ReviewPi
 	return nil
 }
 
+func (s TaskWorkspaceScope) validGenericWorkspace() bool {
+	if s.BrandID == "UNVERIFIED" || s.ApplicationID == "UNVERIFIED" ||
+		s.ApplicationID == reviewProfiles["legacy"].ApplicationID || retiredReportApplication(s.ApplicationID) {
+		return false
+	}
+	switch s.ModuleID {
+	case "P1":
+		return s.validReport()
+	case "P3", "P4":
+		return s.Report == ""
+	default:
+		return false
+	}
+}
+
+func (s TaskWorkspaceScope) validReport() bool {
+	return len(s.Report) <= 200 && strings.TrimSpace(s.Report) == s.Report && strings.IndexFunc(s.Report, unicode.IsControl) < 0
+}
+
 // Validate the exact prior scope for configuration digests and recovery only.
 // Runtime grants and service credentials are checked independently.
 func (s TaskWorkspaceScope) validP1Workspace() bool {
 	switch s.ApplicationID {
 	case legacyDailyApp:
-		return s.BrandID == reviewProfiles["legacy"].BrandID && len(s.Report) <= 200 &&
-			strings.TrimSpace(s.Report) == s.Report && strings.IndexFunc(s.Report, unicode.IsControl) < 0
+		return s.BrandID == reviewProfiles["legacy"].BrandID && s.validReport()
 	case pairedDailyWorkspaceApp:
 		return (s.BrandID == reviewProfiles["primary"].BrandID || s.BrandID == reviewProfiles["partner"].BrandID) && s.Report == ""
 	default:
@@ -133,7 +158,7 @@ func loadWorkspaceGrants(c *SharedWorkloadConfig, vault SecretStore, archiveFing
 		if err != nil || !validSHA256(verifier) || seen[verifier] {
 			return nil, errors.New("TASK_WORKSPACE_VERIFIER_UNAVAILABLE")
 		}
-		grants[scope.scopeKey()] = taskWorkspaceGrant{verifier: verifier, report: scope.Report}
+		grants[scope.scopeKey()] = taskWorkspaceGrant{verifier: verifier, report: scope.Report, generic: scope.Generic}
 		seen[verifier] = true
 	}
 	// Bind a private snapshot to the verified grant, never to a request or a task.

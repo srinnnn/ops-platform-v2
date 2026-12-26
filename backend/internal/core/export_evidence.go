@@ -41,7 +41,7 @@ func (a *App) privatePartScope(policy privatePartPolicy) (workspaceScope, error)
 	if !ok || a.Config.SharedWorkload == nil || (policy.app == reviewProfiles["export"].ApplicationID && !a.reviewScopeEnabled(key.brand, key.application)) {
 		return workspaceScope{}, fail("PERMISSION_DENIED", 403)
 	}
-	return workspaceScope{a.Config.SharedWorkload.ServiceID, key.module, key.application, key.brand, grant.report}, nil
+	return workspaceScope{service: a.Config.SharedWorkload.ServiceID, module: key.module, app: key.application, brand: key.brand, report: grant.report}, nil
 }
 
 func evidenceOwner(db *gorm.DB, scope workspaceScope, task, employee string, write bool) error {

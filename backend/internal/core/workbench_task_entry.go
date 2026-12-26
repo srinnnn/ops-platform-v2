@@ -28,7 +28,7 @@ func (a *App) readWorkbenchTaskEntry(tx *gorm.DB, r *http.Request, p Principal) 
 		return nil, fail("VALIDATION_ERROR", http.StatusUnprocessableEntity)
 	}
 	var app Application
-	if err := authorizationLookup(tx.Select("module_id").Take(&app, "id = ?", application).Error, "RESOURCE_NOT_FOUND", http.StatusNotFound); err != nil {
+	if err := authorizationLookup(tx.Select("module_id", "actions").Take(&app, "id = ?", application).Error, "RESOURCE_NOT_FOUND", http.StatusNotFound); err != nil {
 		return nil, err
 	}
 	if err := authorizeAccess(tx, p, brand, app.ModuleID, application, "view", false); err != nil {
@@ -74,6 +74,33 @@ func (a *App) readWorkbenchTaskEntry(tx *gorm.DB, r *http.Request, p Principal) 
 			return result, nil
 		}
 		result.Entry, result.Reason = "PAIRED_REVIEW", "AVAILABLE"
+		return result, nil
+	}
+	if a.genericWorkspaceScope(app.ModuleID, brand, application) {
+		actions := []string{"execute"}
+		if contains(app.Actions, "file.upload") {
+			actions = append(actions, "file.upload")
+		}
+		for _, action := range actions {
+			if err := authorizeAccess(tx, p, brand, app.ModuleID, application, action, false); err != nil {
+				if !isAuthorizationDenial(err) {
+					return nil, err
+				}
+				result.Reason = "NO_EXECUTE_PERMISSION"
+				return result, nil
+			}
+		}
+		switch app.ModuleID {
+		case "P1":
+			result.Entry = "P1_REPORT_WORKSPACE"
+		case "P3":
+			result.Entry = "P3_CONFIG_WORKSPACE"
+		case "P4":
+			result.Entry = "P4_COLLECTOR_REVIEW"
+		default:
+			return result, nil
+		}
+		result.Reason = "AVAILABLE"
 		return result, nil
 	}
 	if brand != reviewProfiles["legacy"].BrandID || application != reviewProfiles["legacy"].ApplicationID || app.ModuleID != "P4" {

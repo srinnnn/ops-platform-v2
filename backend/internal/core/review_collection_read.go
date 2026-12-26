@@ -86,7 +86,7 @@ func (a *App) reviewCollectionScope(db *gorm.DB, p Principal, q reviewCollection
 	if err != nil {
 		return empty, false, err
 	}
-	return workspaceScope{service.ServiceID, "P4", q.app, q.brand, grant.report}, true, nil
+	return workspaceScope{service: service.ServiceID, module: "P4", app: q.app, brand: q.brand, report: grant.report}, true, nil
 }
 func (a *App) reviewCollectionRows(db *gorm.DB, p Principal, q reviewCollectionQuery) ([]reviewCollectionItem, string, error) {
 	scope, connected, err := a.reviewCollectionScope(db, p, q)

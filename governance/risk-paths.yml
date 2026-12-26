@@ -91,8 +91,11 @@ brands:
     aliases: ["hco", "hollister"]
     branch_names: ["brand/hco", "brand/af-hco"]
   bape:
-    aliases: ["bape", "aape"]
-    branch_names: ["brand/bape", "brand/aape"]
+    aliases: ["bape"]
+    branch_names: ["brand/bape"]
+  aape:
+    aliases: ["aape"]
+    branch_names: ["brand/aape"]
   rapido:
     aliases: ["rapido"]
     branch_names: ["brand/rapido"]
@@ -102,6 +105,12 @@ brands:
   biore:
     aliases: ["biore"]
     branch_names: ["brand/biore"]
+  columbia:
+    aliases: ["columbia"]
+    branch_names: ["brand/columbia"]
+  tory_burch:
+    aliases: ["tory", "burch", "toryburch"]
+    branch_names: ["brand/tory-burch"]
 
 # Paths exempt from brand-keyword filename checks on `main` (e.g., governance config itself).
 brand_scan_exempt_paths:

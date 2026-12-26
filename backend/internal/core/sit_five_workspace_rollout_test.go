@@ -72,7 +72,7 @@ func TestRetiredDailyWorkspacesRejectHistoricalCredentials(t *testing.T) {
 	checkHistoricalWorkspaceRequest(t, app, "GET", path, current, nil, 403)
 	for _, s := range cfg.SharedWorkload.WorkspaceScopes {
 		t.Run(s.VerifierRef, func(t *testing.T) {
-			scope := workspaceScope{cfg.SharedWorkload.ServiceID, s.ModuleID, s.ApplicationID, s.BrandID, s.Report}
+			scope := workspaceScope{service: cfg.SharedWorkload.ServiceID, module: s.ModuleID, app: s.ApplicationID, brand: s.BrandID, report: s.Report}
 			if err := scope.authorize(seed.DB, "admin", "execute"); err == nil || err.Error() != "BRAND_NOT_ENABLED" {
 				t.Fatal("retired application unexpectedly available to administrator", err)
 			}

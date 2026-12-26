@@ -56,7 +56,7 @@ func TestReviewCollectionFiltersAndWorkbenchEntriesStayDocumented(t *testing.T) 
 	op, responses := map[string]any{}, map[string]any{}
 	workbenchTaskEntryOperation(op, responses, nil)
 	entry := responses["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)["properties"].(map[string]any)["entry"].(map[string]any)["enum"].([]string)
-	want := []string{"", "PLATFORM_VALIDATION", "P4_COLLECTOR_REVIEW"}
+	want := []string{"", "PLATFORM_VALIDATION", "P1_REPORT_WORKSPACE", "P3_CONFIG_WORKSPACE", "P4_COLLECTOR_REVIEW"}
 	if len(entry) != len(want) {
 		t.Fatal(entry)
 	}

@@ -1,5 +1,7 @@
 {
-  "version": "0.3.0",
-  "source_sha256": "39c3d7343aa6b9ae03f9f458f08cb5e271978145c00c27cf586ee3bdb59c6516",
-  "namespaces": []
+  "version": "0.4.0",
+  "source_sha256": "7be57c5c227b2e632ef192484c5313d214fc577ab74b45791ab890339064160a",
+  "namespaces": [
+    "columbia-review"
+  ]
 }

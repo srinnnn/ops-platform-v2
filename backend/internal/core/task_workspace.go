@@ -139,6 +139,7 @@ type workspaceScope struct {
 	app     string
 	brand   string
 	report  string
+	generic bool
 }
 
 func (s workspaceScope) key(kind string, parts ...string) string {
@@ -205,7 +206,11 @@ func (a *App) authorizedWorkspace(w http.ResponseWriter, r *http.Request) (works
 		a.error(w, fail("PERMISSION_DENIED", 403))
 		return scope, false
 	}
-	scope = workspaceScope{service.ServiceID, requested.module, requested.application, requested.brand, a.taskWorkspaceGrants[requested].report}
+	grant := a.taskWorkspaceGrants[requested]
+	scope = workspaceScope{
+		service: service.ServiceID, module: requested.module, app: requested.application, brand: requested.brand,
+		report: grant.report, generic: grant.generic,
+	}
 	return scope, true
 }
 
@@ -495,7 +500,7 @@ func (a *App) checkWorkspaceOwnerForBinding(tx *gorm.DB, binding serviceTaskBind
 	if !configured {
 		return nil
 	}
-	scope := workspaceScope{binding.ServiceID, binding.ModuleID, binding.ApplicationID, binding.BrandID, grant.report}
+	scope := workspaceScope{service: binding.ServiceID, module: binding.ModuleID, app: binding.ApplicationID, brand: binding.BrandID, report: grant.report, generic: grant.generic}
 	if installed, err := retentionInstalled(tx); err != nil {
 		return err
 	} else if installed {

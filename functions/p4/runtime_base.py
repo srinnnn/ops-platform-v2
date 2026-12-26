@@ -48,11 +48,17 @@ class ReviewRuntime:
 
     def authorize(
         self, request: Request, *, brand_id: str, application_id: str, actions: Sequence[str],
+        module_id: str = "P4",
     ) -> str:
         if (brand_id, application_id) not in self.config.allowed_scopes:
             raise HTTPException(404, "REVIEW_SCOPE_NOT_FOUND")
+        # Existing P4 authorizers may only accept the original keyword arguments.
+        if module_id == "P4":
+            return self.authorizer.authenticate(
+                request, brand_id=brand_id, application_id=application_id, actions=actions,
+            )
         return self.authorizer.authenticate(
-            request, brand_id=brand_id, application_id=application_id, actions=actions,
+            request, brand_id=brand_id, application_id=application_id, actions=actions, module_id=module_id,
         )
 
     def close(self) -> None:

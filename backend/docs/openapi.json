@@ -15722,6 +15722,8 @@
                       "enum": [
                         "",
                         "PLATFORM_VALIDATION",
+                        "P1_REPORT_WORKSPACE",
+                        "P3_CONFIG_WORKSPACE",
                         "P4_COLLECTOR_REVIEW"
                       ],
                       "type": "string"

@@ -86,6 +86,7 @@ func TestREQ2026122618WorkspaceCapAndGenericValidation(t *testing.T) {
 		{ModuleID: "P3", ApplicationID: "p3-app", BrandID: "brand-01", VerifierRef: "ref-bad", Report: "nope", Generic: true},
 		{ModuleID: "P4", ApplicationID: "p4-app", BrandID: "brand-01", VerifierRef: "ref-bad", Report: "nope", Generic: true},
 		{ModuleID: "P1", ApplicationID: "UNVERIFIED", BrandID: "brand-01", VerifierRef: "ref-bad", Generic: true},
+		{ModuleID: "P1", ApplicationID: "p1-retired-daily-report", BrandID: "brand-01", VerifierRef: "ref-bad", Generic: true},
 		{ModuleID: "P1", ApplicationID: "p1-app", BrandID: "UNVERIFIED", VerifierRef: "ref-bad", Generic: true},
 		{ModuleID: "P1", ApplicationID: "p1-app", BrandID: "brand-01", VerifierRef: "ref-bad", Report: " bad ", Generic: true},
 	} {
@@ -122,7 +123,7 @@ func TestREQ2026122618GenericP1P3P4EndToEndAndBasePlatformAdmission(t *testing.T
 		ref       string
 		secret    string
 	}{
-		{"P1", "p1-generic-daily-report", "P1_REPORT_WORKSPACE", "ws-p1-generic", "token-p1-generic-0001"},
+		{"P1", "p1-generic-report", "P1_REPORT_WORKSPACE", "ws-p1-generic", "token-p1-generic-0001"},
 		{"P3", "p3-generic-config", "P3_CONFIG_WORKSPACE", "ws-p3-generic", "token-p3-generic-0001"},
 		{"P4", "p4-generic-review", "P4_COLLECTOR_REVIEW", "ws-p4-generic", "token-p4-generic-0001"},
 	}

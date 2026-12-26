@@ -383,8 +383,16 @@ class TestReq2026122505PluginSdkAndAssembly(unittest.TestCase):
             self.fail(f"Locked plugin-sdk 0.2.0 acceptance tests failed:\n{proc_acc.stdout}\n{proc_acc.stderr}")
 
     def test_public_extension_packaging_and_release_checks(self) -> None:
+        pack_cmd = [sys.executable, str(PACK_SCRIPT), "--check"]
+        release_path = REPO_ROOT / "frontend" / "frontend" / "public" / "review-extension.json"
+        ext_root = REPO_ROOT / "frontend" / "extensions"
+        manifests = sorted(ext_root.glob("*/assembly.json")) if ext_root.is_dir() else []
+        if release_path.is_file() and len(manifests) == 1:
+            release_meta = json.loads(release_path.read_text(encoding="utf-8"))
+            if release_meta.get("namespaces"):
+                pack_cmd = [sys.executable, str(PACK_SCRIPT), "--modules", str(manifests[0]), "--check"]
         for cmd in (
-            [sys.executable, str(PACK_SCRIPT), "--check"],
+            pack_cmd,
             [sys.executable, str(BEE_ASSETS_SCRIPT), "--source"],
             [sys.executable, "-m", "unittest", "discover", "-s", str(PUB_EXT_DIR / "test"), "-v"],
         ):

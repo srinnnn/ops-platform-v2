@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 import zipfile
 
@@ -64,7 +66,9 @@ import {
 import { collectCoupons } from './coupon-collector.mjs';
 import { collectPromotion, listPromotions } from './promotion-collector.mjs';
 
-const require = createRequire(new URL('../../frontend/package.json', import.meta.url));
+const require = createRequire(
+  process.env.JSDOM_PACKAGE_JSON || new URL('../../frontend/package.json', import.meta.url),
+);
 const { JSDOM } = require('jsdom');
 
 function parseHtml(html, url = INNO_ORIGIN + '/inno/bonus.php') {
@@ -280,6 +284,32 @@ test('verifyMerchantSubject rejects missing or non-matching subject and login in
 '''
 
 
+def _ensure_jsdom_package_json() -> str:
+    local_jsdom = FRONTEND_APP_DIR / "node_modules" / "jsdom"
+    if local_jsdom.is_dir():
+        return str(FRONTEND_APP_DIR / "package.json")
+    cache_dir = Path(tempfile.gettempdir()) / "ops-rapido-jsdom-26-1-0"
+    cached_jsdom = cache_dir / "node_modules" / "jsdom"
+    if not cached_jsdom.is_dir():
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        npm = shutil.which("npm")
+        if not npm:
+            raise RuntimeError("npm is required to bootstrap jsdom when frontend/node_modules is absent")
+        subprocess.run(
+            [npm, "install", "--prefix", str(cache_dir), "--no-save", "--no-audit", "--no-fund", "jsdom@26.1.0"],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+    pkg = cache_dir / "package.json"
+    if not pkg.is_file():
+        pkg.write_text('{"name":"rapido-jsdom-cache","private":true}\n', encoding="utf-8")
+    return str(pkg)
+
+
 class TestREQ2026122613RapidoExtension(unittest.TestCase):
     def test_required_files_isolation_and_no_write_endpoints(self) -> None:
         other_re = re.compile(r"\b(" + "|".join(OTHER_BRAND_TOKENS) + r")\b", re.IGNORECASE)
@@ -300,9 +330,11 @@ class TestREQ2026122613RapidoExtension(unittest.TestCase):
         temp_test = RAPIDO_EXT_DIR / ".acceptance_req_20261226_13.test.mjs"
         temp_test.write_text(NODE_ACCEPTANCE_SCRIPT, encoding="utf-8")
         try:
+            env = {**os.environ, "JSDOM_PACKAGE_JSON": _ensure_jsdom_package_json()}
             proc = subprocess.run(
                 [node, "--test", str(temp_test)],
                 cwd=str(RAPIDO_EXT_DIR),
+                env=env,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",

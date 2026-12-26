@@ -261,7 +261,7 @@ async function* pages(load, pageSize, signal) {
     signal?.throwIfAborted();
     const {list, paginator: p} = await load(page) ?? {};
     signal?.throwIfAborted();
-    if (!Array.isArray(list) || p?.page !== page || p.pageSize !== pageSize
+    if (!Array.isArray(list) || p?.page !== page || (p.pageSize !== undefined && p.pageSize !== pageSize)
         || !Number.isSafeInteger(p.totalCount) || p.totalCount < 0
         || (p.totalPages !== Math.ceil(p.totalCount / pageSize) && !(p.totalCount === 0 && p.totalPages === 1))
         || list.length !== Math.min(pageSize, p.totalCount - (page - 1) * pageSize)
@@ -317,7 +317,7 @@ async function collectFullInventory(client, {expectedOperatorId, onProgress, sig
   }
   for await (const {list, page, totalPages} of pages(loadPrices, 500, signal)) {
     for (const sku of list) {
-      if (!Number.isSafeInteger(sku.skuStatus)) changed();
+      if (![0, 1].includes(sku.skuStatus)) changed();
       skus.push([positiveId(sku.skuId), sku.skuCode, sku.itemCode,
         parseSalePriceCents(sku.storeSalePrice), sku.skuStatus === 1]);
     }

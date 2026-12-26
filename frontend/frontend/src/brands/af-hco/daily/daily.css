@@ -1,0 +1,42 @@
+.af-daily {
+  color: var(--dw-ink);
+  background: var(--dw-white);
+  border: 1px solid var(--dw-border);
+  border-radius: 12px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.af-daily, .af-daily :is(form, fieldset, .af-daily-result, .af-daily-periods, .af-daily-period > div) {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.af-daily :is(h3, h4, p, pre, fieldset) { margin: 0; }
+.af-daily form > fieldset { border: 0; padding: 0; }
+.af-daily-periods { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); align-items: start; }
+.af-daily :is(.af-daily-period, pre) {
+  border: 1px solid var(--dw-line);
+  border-radius: 8px;
+  background: var(--dw-bg);
+  padding: 12px;
+  white-space: normal;
+}
+.af-daily pre { white-space: pre-wrap; font: inherit; user-select: text; min-width: 0; }
+.af-daily legend { font-weight: 600; }
+.af-daily-actions, .af-daily label:has(input[type=checkbox]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.af-daily label { display: grid; min-width: 0; gap: 4px; }
+.af-daily :is(button, input:not([type=checkbox])) {
+  border-radius: 6px;
+  border: 1px solid var(--dw-border);
+  background: var(--dw-white);
+  color: inherit;
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 10px;
+  font: inherit;
+}
+.af-daily button { cursor: pointer; justify-self: start; }
+.af-daily button[type=submit] { color: var(--dw-white); background: var(--dw-primary, #315dcc); }
+.af-daily button:disabled { opacity: .6; cursor: default; }
+.af-daily [role=alert] { color: var(--dw-danger, #b23a2c); }

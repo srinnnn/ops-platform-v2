@@ -16,11 +16,13 @@ P2 = ROOT / "p2-image" / "backend"
 PORTAL_P2 = ROOT.parent / "frontend" / "modules" / "p2-image"
 
 PUBLIC_P1_TESTS = (
+    "p4/af_hco/daily/tests",
     "tests/test_p1_platform.py",
     "tests/test_p1_task_metrics.py",
     "tests/test_p1_excel.py",
 )
 PUBLIC_P4_TESTS = (
+    "p4/af_hco/clearance/tests",
     "p4/af_hco/tests",
     "tests/test_offline_inputs.py",
     "p4/tests/test_core_service_files.py",

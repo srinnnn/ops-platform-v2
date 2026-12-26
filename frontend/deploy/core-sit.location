@@ -61,6 +61,24 @@ location ^~ /api/p4/ {
     }
 }
 
+location ^~ /api/p1/v1/af-hco/ {
+    client_max_body_size 32m;
+    proxy_read_timeout 100s;
+    default_type application/json;
+    add_header Cache-Control "no-store" always;
+    if ($af_hco_origin = "") { return 503 '{"code":"P1_ROUTING_NOT_CONFIGURED"}'; }
+    proxy_pass $af_hco_origin$request_uri;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host rscsiyu-sit.baozun.com;
+    proxy_set_header X-Forwarded-Host rscsiyu-sit.baozun.com;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_request_buffering off;
+    proxy_next_upstream off;
+    proxy_redirect off;
+}
+
 location ^~ /p1/ {
     client_max_body_size 64m;
     proxy_read_timeout 100s;
@@ -78,6 +96,24 @@ location ^~ /p1/ {
     proxy_redirect off;
 
     location ~ "^/p1/[a-f0-9]{32}/p1-[^/]+-daily-report(/|$)" { return 503; }
+}
+
+location ^~ /api/p3/v1/af-hco/ {
+    client_max_body_size 21m;
+    proxy_read_timeout 100s;
+    default_type application/json;
+    add_header Cache-Control "no-store" always;
+    if ($af_hco_origin = "") { return 503 '{"code":"P3_ROUTING_NOT_CONFIGURED"}'; }
+    proxy_pass $af_hco_origin$request_uri;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host rscsiyu-sit.baozun.com;
+    proxy_set_header X-Forwarded-Host rscsiyu-sit.baozun.com;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_request_buffering off;
+    proxy_next_upstream off;
+    proxy_redirect off;
 }
 
 location ^~ /api/p3/v1/ {

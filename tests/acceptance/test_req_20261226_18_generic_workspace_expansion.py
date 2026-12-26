@@ -6,8 +6,6 @@ import subprocess
 import sys
 import unittest
 
-import yaml
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BACKEND_DIR = REPO_ROOT / "backend"
 CORE_DIR = BACKEND_DIR / "internal" / "core"
@@ -261,16 +259,17 @@ func TestREQ2026122618GenericP1P3P4EndToEndAndBasePlatformAdmission(t *testing.T
 
 class TestREQ2026122618GenericWorkspaceExpansion(unittest.TestCase):
     def test_risk_paths_registers_new_brand_branches_and_splits_aape_bape(self) -> None:
-        cfg = yaml.safe_load((REPO_ROOT / "governance" / "risk-paths.yml").read_text(encoding="utf-8"))
-        brands = cfg.get("brands") or {}
-        self.assertIn("aape", brands)
-        self.assertIn("bape", brands)
-        self.assertIn("columbia", brands)
-        self.assertIn("tory_burch", brands)
-        self.assertEqual(brands["aape"]["branch_names"], ["brand/aape"])
-        self.assertEqual(brands["bape"]["branch_names"], ["brand/bape"])
-        self.assertIn("brand/columbia", brands["columbia"]["branch_names"])
-        self.assertIn("brand/tory-burch", brands["tory_burch"]["branch_names"])
+        raw = (REPO_ROOT / "governance" / "risk-paths.yml").read_text(encoding="utf-8")
+        for needle in (
+            'branch_names: ["brand/bape"]',
+            'branch_names: ["brand/aape"]',
+            'branch_names: ["brand/columbia"]',
+            'branch_names: ["brand/tory-burch"]',
+            'aliases: ["bape"]',
+            'aliases: ["aape"]',
+            'aliases: ["columbia"]',
+        ):
+            self.assertIn(needle, raw)
 
     def test_go_core_generic_workspace_and_baseplatform(self) -> None:
         if not shutil.which("go"):

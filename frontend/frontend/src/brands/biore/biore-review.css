@@ -1,0 +1,54 @@
+.biore-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  color: var(--dw-ink);
+  overflow-wrap: anywhere;
+}
+.biore-review :is(h3, h4, h5, p) { margin: 0; line-height: 1.6; }
+.biore-review h5 { font-size: 1rem; }
+.biore-card, .biore-review fieldset {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+  padding: 16px;
+  background: var(--dw-surface);
+  border: 1px solid var(--dw-line);
+  border-radius: 12px;
+}
+.biore-review label { display: grid; gap: 6px; color: var(--dw-ink); }
+.biore-review :is(input:not([type=checkbox]), select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 7px;
+  border: 1px solid var(--dw-border);
+  background: var(--dw-bg);
+  color: inherit;
+}
+.biore-review :is(input, select, button):disabled { opacity: .65; cursor: not-allowed; }
+.biore-review .biore-check, .biore-actions, .biore-finding {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.biore-review .biore-check { margin-top: 6px; }
+.biore-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+.biore-scroll { overflow: auto; }
+.biore-review table { width: 100%; border-collapse: collapse; }
+.biore-review caption { text-align: left; padding-bottom: 6px; }
+.biore-review :is(th, td) { min-width: 5em; border: 1px solid var(--dw-line); padding: 7px; text-align: left; }
+.biore-review th { background: var(--dw-soft); }
+.biore-review summary { color: var(--dw-link); cursor: pointer; padding: 6px 0; }
+.biore-review pre { white-space: pre-wrap; color: var(--dw-muted); font-size: .85em; }
+.biore-section { border-top: 1px solid var(--dw-line); padding-top: 12px; }
+.biore-finding { justify-content: space-between; background: var(--dw-soft); margin-top: 8px; border-radius: 8px; padding: 12px; }
+.biore-finding > div { min-width: 0; flex: 1 1 16rem; }
+.biore-review :is([role=alert], [data-color=RED], [data-color=FAIL]) { color: var(--dw-red); }
+.biore-review :is([data-color=YELLOW], [data-color=UNKNOWN]) { color: var(--dw-amber); }
+.biore-review [data-color=GRAY] { color: var(--dw-muted); }

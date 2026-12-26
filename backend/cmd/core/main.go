@@ -211,7 +211,7 @@ func run(args []string) error {
 			request := os.Getenv("OPS_CORE_SIT_FIRST_INIT")
 			admin := os.Getenv("OPS_CORE_SIT_FIRST_ADMIN")
 			release = beeReleaseFromEnvironment()
-			if sitSourceJobMarked(release.renewal) && *config != "/etc/ops-core/config.json" {
+			if release.baseSourceRenew == "" && sitSourceJobMarked(release.renewal) && *config != "/etc/ops-core/config.json" {
 				return startupFailure("SIT_SOURCE_SCOPE")
 			}
 			if err := release.validateBaseAutomaticRelease(request, admin, c); err != nil {
@@ -497,6 +497,11 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 	var workspaceMode string
 	var successor core.Config
 	if bee != nil {
+		if bee.baseSourceRenew != "" {
+			if err := bee.validateBaseAutomaticRelease("", "", c); err != nil {
+				return err
+			}
+		}
 		if err := bee.validateWorkspaceRequest(false); err != nil {
 			return err
 		}
@@ -595,6 +600,9 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 		if err := bee.applyWorkstationSchema(ctx, c, db); err != nil {
 			return err
 		}
+		if err := bee.applyStorageRetentionRelease(ctx, c, db, vault); err != nil {
+			return err
+		}
 	}
 	var a *core.App
 	switch workspaceMode {
@@ -610,6 +618,10 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 	if err != nil {
 		logs.emit(logging.Error, logging.StartupFailed, "")
 		return startupFailure("APPLICATION_CONFIGURATION_INVALID")
+	}
+	policy, err := effectiveRuntimeStorageRetention(a.Config, os.Getenv)
+	if err != nil {
+		return startupFailure("STORAGE_RETENTION_CONFIG_INVALID")
 	}
 	a.OnCredentialCleanupFailure = func(requestID string) {
 		logs.emit(logging.Error, logging.OperationFailed, requestID)
@@ -791,6 +803,13 @@ func serveReleaseContext(c core.Config, listen string, allowNonLoopback bool, pa
 		case workspacePortableActive:
 			fmt.Fprintln(os.Stdout, "PORTABLE_REVIEW_ACTIVE_READY")
 		}
+	}
+	if policy.AutoPruneEnabled {
+		stopped := startStorageRetentionWorkerWithTiming(ctx, a, policy, 30*time.Second, time.Duration(policy.AutoPruneIntervalSeconds)*time.Second)
+		defer func() {
+			stop()
+			<-stopped
+		}()
 	}
 	err = s.Serve(listener)
 	if err != nil && err != http.ErrServerClosed {

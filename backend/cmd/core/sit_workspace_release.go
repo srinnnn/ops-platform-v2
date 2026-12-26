@@ -17,6 +17,14 @@ const (
 )
 
 func (r beeReleaseStartup) validateBaseAutomaticRelease(request, admin string, configs ...core.Config) error {
+	if r.baseSourceRenew != "" {
+		if request != "" || admin != "" || r.renewal != "" || r.workspaceMode != "" || r.workspaceActivation != "" {
+			return startupFailure("SIT_RELEASE_REQUEST_CONFLICT")
+		}
+		if !core.BasePlatformDelivery() {
+			return startupFailure("BASE_PLATFORM_AUTOMATIC_RELEASE_FORBIDDEN")
+		}
+	}
 	if core.BasePlatformDelivery() && (request != "" || admin != "" || r.renewal != "" || r.workstationSchema != "") {
 		if request == "" && admin == "" && r.workstationSchema == "" && r.workspaceMode == "" &&
 			r.workspaceActivation == "" && strings.Count(r.renewal, "|") == 1 && len(configs) == 1 {

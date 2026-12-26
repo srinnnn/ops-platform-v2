@@ -14,6 +14,8 @@ import ResumeWork from './ResumeWork';
 import PlatformDispatches from './PlatformDispatches';
 import WorkflowTemplates, {WorkflowTemplatesHeading} from './WorkflowTemplates';
 import {ApplicationWorkbench, canExecuteTask, TaskLaunchModal, taskCreationPath, workbenches, type WorkbenchBrand} from './TaskLaunch';
+import {defaultWorkbenchRegistrations} from './appRegistry';
+import {ritualsWorkbenchRegistrations} from '../brands/rituals/registration';
 import './employee-workspace.css';
 
 const tools = [
@@ -211,10 +213,14 @@ function Station({user,section,brandId,children,title,taskDialog}:{
   </DigitalWorkspaceShell>;
 }
 
+// TaskLaunch 按数组引用判断是否需要重新核对入口，轮询时复用同一份注册。
+const stationRegistrations = [...defaultWorkbenchRegistrations, ...ritualsWorkbenchRegistrations];
+
 function StationTaskDialog({user,brandId,onClose}:{user:CoreEmployee;brandId:string;onClose:()=>void}) {
   const [refreshing,setRefreshing]=useState(false);
   const {brands,access,retry}=useWorkspace(user,brandId,undefined,setRefreshing);
   return <TaskLaunchModal employee={user.employee_id} isSuperadmin={user.is_superadmin} accessSnapshot={access??undefined} brands={brands} brand={brandId} apps={access?.apps??[]}
+    registrations={stationRegistrations}
     loading={!access} refreshing={refreshing} error={access?.message} retryDirectory={access?.retryable?retry:undefined} onClose={onClose}/>;
 }
 

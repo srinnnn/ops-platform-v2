@@ -1,5 +1,6 @@
 import {scopedTasks} from './dispatchScope';
 import EmployeeTaskDetail from './EmployeeTaskDetail';
+import {ritualsWorkbenchRegistrations} from '../brands/rituals/registration';
 import React,{useLayoutEffect,useRef,useState} from 'react';
 import {coreRequest,ApiError} from '../api/core';
 import {type DispatchPage,type DispatchRow} from '../api/platformTasks';
@@ -57,7 +58,7 @@ export default function ResumeWork({brand,brands,apps,ready}:{
     </button>
     {ready && trigger && <DetailDrawer title="继续上次工作" closeLabel="关闭任务详情" trigger={trigger} onClose={close}>
       {message && <p role="status">{message}</p>}
-      {row && <EmployeeTaskDetail key={row.execution_id} row={row} brands={brands} apps={apps}/>}
+      {row && <EmployeeTaskDetail key={row.execution_id} row={row} brands={brands} apps={apps} registrations={ritualsWorkbenchRegistrations}/>}
     </DetailDrawer>}
   </>;
 }

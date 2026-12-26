@@ -1,0 +1,55 @@
+.rituals-review {
+  margin-block: 18px;
+  color: var(--dw-ink);
+  font: 14px/1.55 var(--dw-sans);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.rituals-review :is(h3, h4, p, fieldset) { margin: 0; min-width: 0; }
+.rituals-review :is(h3, h4, legend) { font-size: 15px; font-weight: 650; }
+.rituals-review, .rituals-stack, .rituals-review fieldset, .rituals-card, .rituals-preview,
+.rituals-channel, .rituals-match { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.rituals-review, .rituals-form { gap: 14px; }
+.rituals-review .rituals-form { border: 0; border-top: 1px solid var(--dw-line); padding: 12px 0 0; }
+.rituals-form > legend { padding: 0 10px 0 0; }
+.rituals-line, .rituals-review label:has(input:is([type="checkbox"], [type="radio"])) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.rituals-review label:has(input:is([type="checkbox"], [type="radio"])) { gap: 6px; min-height: 32px; }
+.rituals-review input:is([type="checkbox"], [type="radio"]) { margin: 0; accent-color: var(--dw-link); }
+.rituals-review label { display: grid; min-width: 0; gap: 5px; }
+.rituals-review :is(select, textarea) {
+  padding: 8px;
+  border: 1px solid var(--dw-border);
+  background: var(--dw-white);
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+  max-width: 100%;
+  resize: vertical;
+}
+.rituals-card {
+  padding: 14px;
+  background: var(--dw-white);
+  border: 1px solid var(--dw-border);
+  border-radius: 10px;
+}
+.rituals-card legend { padding: 0 6px; }
+.rituals-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); align-items: center; gap: 10px; }
+.rituals-muted { font-size: 13px; color: var(--dw-muted); }
+.rituals-preview, .rituals-match { padding: 10px; border-radius: 8px; background: var(--dw-bg); }
+.rituals-preview img { width: 100%; height: auto; border: 1px solid var(--dw-line); }
+.rituals-review .dw-button { height: auto; white-space: normal; }
+.rituals-review .dw-button:disabled { cursor: not-allowed; background: var(--dw-bg); }
+.rituals-review .dw-button[aria-pressed="true"] { background: var(--dw-blue-soft); color: var(--dw-link); border-color: currentColor; }
+.rituals-review .rituals-primary:enabled { background: var(--dw-link); color: var(--dw-white); border-color: transparent; }
+.rituals-review .rituals-primary:enabled:hover { background: var(--dw-link-hover); color: var(--dw-white); }
+.rituals-review [role="alert"] { color: var(--dw-red); }
+.rituals-channel, .rituals-review details { border-top: 1px solid var(--dw-line); padding-top: 12px; }
+.rituals-review summary { cursor: pointer; color: var(--dw-link); padding-block: 6px; }
+.rituals-badge { padding: 2px 8px; border-radius: 6px; font-size: 13px; color: var(--dw-amber); background: var(--dw-amber-soft); }
+.rituals-badge[data-state="PASS"] { color: var(--dw-green); background: var(--dw-green-soft); }
+.rituals-badge[data-state="FAIL"] { color: var(--dw-red); background: var(--dw-red-soft); }

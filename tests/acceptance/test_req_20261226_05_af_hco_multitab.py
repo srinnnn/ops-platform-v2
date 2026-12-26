@@ -105,7 +105,7 @@ test('REQ-20261226-05 rejects untrusted ping senders and never runs fetch on pin
   let replied;
   const handled = listener({kind: 'af-hco-pioneer', id: 'p3', ping: true}, sender, v => { replied = v; });
   assert.equal(handled, true);
-  assert.deepEqual(replied, {ok: true});
+  assert.deepEqual(structuredClone(replied), {ok: true});
 });
 '''
 

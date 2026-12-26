@@ -126,7 +126,7 @@ export default function WorkbookForm({api, context, disabled, submit}: Props) {
     submit({file, fingerprint: preview.standard_sha256, plan: {
       parameters: {...selection, activity_id: activity, product_source: 'DATA_QUERY'},
       preview_sha256: preview.preview_sha256, execution_device: 'browser', header_row: headerRow,
-      dispatch_issued_at: new Date().toISOString(),
+      dispatch_issued_at: api.issuedAt(),
       ...(plannedTime && {scheduled_for: new Date(plannedTime).toISOString()}),
     }, setup: {
       display_name: taskName.trim(),

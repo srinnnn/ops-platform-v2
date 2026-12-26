@@ -41,6 +41,12 @@ function makePerms(actions: string[], revision = 1): Permissions {
 let currentPerms: Permissions = makePerms(['view', 'execute'], 1);
 
 beforeEach(() => {
+  if (!HTMLDialogElement.prototype.showModal) {
+    HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
+  }
+  if (!HTMLDialogElement.prototype.close) {
+    HTMLDialogElement.prototype.close = function close() { this.removeAttribute('open'); };
+  }
   vi.useFakeTimers({shouldAdvanceTime: true});
   currentPerms = makePerms(['view', 'execute'], 1);
   vi.mocked(coreAll).mockImplementation(async path => path === '/brands' ? structuredClone(brands) : [structuredClone(app)] as any);

@@ -1,0 +1,15 @@
+{
+  "version": "0.4.0",
+  "modules": [
+    {
+      "namespace": "aape-price-review",
+      "root": ".",
+      "entry": "collector.mjs",
+      "files": ["collector.mjs", "weisas-api.mjs", "inventory.mjs", "export-flow.mjs", "weisas-content.js"],
+      "optional_host_permissions": ["https://weisas-admin.baozun.com/*"],
+      "content_scripts": [
+        {"matches": ["https://weisas-admin.baozun.com/*"], "js": ["weisas-content.js"]}
+      ]
+    }
+  ]
+}

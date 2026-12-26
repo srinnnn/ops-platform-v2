@@ -61,21 +61,23 @@ async function readWorkbenchBrands(user:CoreEmployee, brands:Brand[], module:str
 
 function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string, onChecking?:(checking:boolean)=>void) {
   const recovery=useContext(MaintenanceContext);
-  const [brands,setBrands]=useState<Brand[]>([]);
-  const [access,setAccess]=useState<Access|null>(null);
+  const [{brands,access},setAccess]=useState<{brands:Brand[];access:Access|null}>({brands:[],access:null});
   const [revision,setRevision]=useState(0);
   const [readVersion,setReadVersion]=useState(0);
   useEffect(()=>{
     let request:AbortController|undefined;
     let timer:ReturnType<typeof setTimeout>|undefined;
     function cancel(){request?.abort();clearTimeout(timer);}
-    function suspend(){cancel();if(!recovery?.active)flushSync(()=>{setBrands([]);setAccess(null);});}
-    async function load(recoverySignal?:AbortSignal):Promise<ScopeResult>{
+    function suspend(){cancel();if(!recovery?.active)flushSync(()=>setAccess({brands:[],access:null}));}
+    async function load(recoverySignal?:AbortSignal, background=false):Promise<ScopeResult>{
       if(recovery?.active && !recoverySignal)return false;
       cancel();
       if(document.hidden)return false;
-      onChecking?.(true);
-      if(!brandId && workbenchModule && !recoverySignal)setAccess(null);
+      // A refreshing dialog unmounts its launch panel before the poll can return.
+      if(!background){
+        onChecking?.(true);
+        if(!brandId && workbenchModule && !recoverySignal)setAccess(prev=>({...prev,access:null}));
+      }
       const controller=new AbortController();
       request=controller;
       const signal=recoverySignal?AbortSignal.any([recoverySignal,controller.signal]):controller.signal;
@@ -111,11 +113,12 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
       // Stage results during recovery until the session has been rechecked.
       const apply=()=>{
         if(signal.aborted)return;
-        setBrands(directory);
-        setAccess(next);
+        const snapshot={brands:directory,access:next};
+        setAccess(prev=>!recoverySignal && prev.access!==null && JSON.stringify(prev)===JSON.stringify(snapshot)
+          ? prev : snapshot);
         onChecking?.(false);
         if(recoverySignal)setReadVersion(n=>n+1);
-        timer=setTimeout(load,60000);
+        timer=setTimeout(()=>void load(undefined,true),60000);
       };
       if(!recoverySignal && !recovery?.active)apply();
       return {signal,apply};
@@ -129,7 +132,7 @@ function useWorkspace(user:CoreEmployee, brandId:string, workbenchModule?:string
     window.addEventListener('pageshow',restore);
     return ()=>{recovery?.checks.delete(load);cancel();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',suspend);window.removeEventListener('pageshow',restore);};
   },[user.employee_id,user.is_superadmin,user.revision,brandId,workbenchModule,revision,recovery,onChecking]);
-  return {brands,readVersion,access:access?.scope===brandId?access:null,retry:()=>{setAccess(null);setRevision(n=>n+1);}};
+  return {brands,readVersion,access:access?.scope===brandId?access:null,retry:()=>{setAccess(prev=>({...prev,access:null}));setRevision(n=>n+1);}};
 }
 
 function Station({user,section,brandId,children,title,taskDialog}:{

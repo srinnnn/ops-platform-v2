@@ -21,6 +21,23 @@ location ^~ /api/core/ {
     }
 }
 
+location ^~ /api/p4/v1/biore/ {
+    client_max_body_size 66m;
+    proxy_read_timeout 180s;
+    default_type application/json;
+    add_header Cache-Control "no-store" always;
+    if ($biore_origin = "") { return 503 '{"code":"P4_ROUTING_NOT_CONFIGURED"}'; }
+    proxy_pass $biore_origin$request_uri;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host rscsiyu-sit.baozun.com;
+    proxy_set_header X-Forwarded-Host rscsiyu-sit.baozun.com;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_next_upstream off;
+    proxy_redirect off;
+}
+
 location ^~ /api/p4/ {
     client_max_body_size 10m;
     proxy_read_timeout 60s;

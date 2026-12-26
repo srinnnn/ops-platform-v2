@@ -8,6 +8,7 @@ import DigitalWorkspaceShell, {DeskPageHeading} from '../layout/DigitalWorkspace
 import {allowedActions, readBrandAccess, ScopeMismatch} from './brandAccess';
 import {brandName, type Application, type Brand} from './catalog';
 import BrandSelect from '../ui/BrandSelect';
+import {bioreWorkbenchRegistrations} from '../brands/biore/registration';
 import EmployeeFeedback from './EmployeeFeedback';
 import HomePreviews from './HomePreviews';
 import ResumeWork from './ResumeWork';
@@ -214,7 +215,7 @@ function Station({user,section,brandId,children,title,taskDialog}:{
 function StationTaskDialog({user,brandId,onClose}:{user:CoreEmployee;brandId:string;onClose:()=>void}) {
   const [refreshing,setRefreshing]=useState(false);
   const {brands,access,retry}=useWorkspace(user,brandId,undefined,setRefreshing);
-  return <TaskLaunchModal employee={user.employee_id} isSuperadmin={user.is_superadmin} accessSnapshot={access??undefined} brands={brands} brand={brandId} apps={access?.apps??[]}
+  return <TaskLaunchModal registrations={bioreWorkbenchRegistrations} employee={user.employee_id} isSuperadmin={user.is_superadmin} accessSnapshot={access??undefined} brands={brands} brand={brandId} apps={access?.apps??[]}
     loading={!access} refreshing={refreshing} error={access?.message} retryDirectory={access?.retryable?retry:undefined} onClose={onClose}/>;
 }
 

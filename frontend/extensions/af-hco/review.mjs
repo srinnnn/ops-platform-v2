@@ -14,6 +14,7 @@ function candidate(row) {
 function scanRow(row, shop) {
   return {
     id: row.bizId, shop, sub_type: row.subType, kind: row.promotionType,
+    ...(typeof row.cusServiceId === 'string' && {cus_service_id: row.cusServiceId}),
     start: row.beginTime.slice(0, 19), end: row.endTime.slice(0, 19),
     status: row.status, final_status: row.finalStatus
   };
@@ -32,6 +33,7 @@ function describe(row, detail, deadline) {
   }
   return {
     id: row.bizId, start: info.beginTime, end: deadline.effective_end ?? info.endTime,
+    ...(typeof info.cusServiceId === 'string' && {cus_service_id: info.cusServiceId}),
     ...deadline, label: info.displayTag, sharable: info.sharable, shareType: info.shareType,
     kind: info.promotionType, all_products: detail.baseLimit.limitAll
   };
@@ -53,6 +55,15 @@ async function snapshot({shop, api, activityId, signal, checkedAt}) {
     const info = detail.baseInfo;
     const deadline = resolveScheduledClose(row, info);
     const item = byId.get(row.bizId);
+    // A detail ID can populate the scan, but cannot prove the list supplied it.
+    if (row.cusServiceId == null || info.cusServiceId == null) {
+      Object.assign(deadline, {
+        deadline_status: 'UNCONFIRMED', reason: 'ID_MISMATCH', effective_end: null, timing_end: null
+      });
+    }
+    if (row.cusServiceId == null && typeof info.cusServiceId === 'string') {
+      item.cus_service_id = info.cusServiceId;
+    }
     Object.assign(item, deadline, {end: deadline.effective_end ?? item.end});
     // Compare the original evidence too, even if both readings remain unconfirmed.
     details.push([info.bizId, info.cusServiceId, info.beginTime, info.endTime, info.timingEndTime,

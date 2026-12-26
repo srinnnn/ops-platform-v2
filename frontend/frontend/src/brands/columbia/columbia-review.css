@@ -1,0 +1,57 @@
+.columbia-review {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  color: var(--dw-ink);
+  overflow-wrap: anywhere;
+}
+.columbia-review h3, .columbia-review p { margin: 0; }
+.columbia-review p, .columbia-review caption { color: var(--dw-muted); line-height: 1.6; }
+.columbia-review [role="alert"] { color: var(--dw-red); }
+.columbia-review a { color: var(--dw-link); }
+.columbia-review fieldset {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.columbia-review label { display: grid; gap: 6px; min-width: 0; }
+.columbia-review input:not([type="checkbox"]), .columbia-review select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 9px;
+  border-radius: 8px;
+  background: var(--dw-white);
+  color: var(--dw-ink);
+  border: 1px solid var(--dw-border);
+  font: inherit;
+}
+.columbia-review label.columbia-check, .columbia-review .columbia-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.columbia-review .columbia-fields {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+}
+.columbia-review .columbia-preview {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--dw-bg);
+  min-width: 0;
+}
+.columbia-review .columbia-scroll { overflow: auto; max-height: 260px; }
+.columbia-review table { border-collapse: collapse; width: 100%; }
+.columbia-review th, .columbia-review td {
+  text-align: left;
+  padding: 8px;
+  border-bottom: 1px solid var(--dw-line);
+}

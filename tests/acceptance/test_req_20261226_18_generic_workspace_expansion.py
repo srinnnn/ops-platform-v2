@@ -133,6 +133,7 @@ func TestREQ2026122618GenericP1P3P4EndToEndAndBasePlatformAdmission(t *testing.T
 		"archive-ref": textHash("archive-secret-req18"),
 		"sign-ref":    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
 	}
+	grantRev := 1
 	for _, tc := range cases {
 		actions := []string{"view", "execute", "file.upload", "file.download", "file.metadata.read"}
 		mgWrite(t, seed, "POST", "/applications", map[string]any{
@@ -146,8 +147,9 @@ func TestREQ2026122618GenericP1P3P4EndToEndAndBasePlatformAdmission(t *testing.T
 		}, 200)
 		mgWrite(t, seed, "POST", "/employees/user/grants", map[string]any{
 			"brand_id": brand, "module_id": tc.module, "application_id": tc.appID,
-			"actions": actions, "expected_revision": 1, "reason": "req18",
+			"actions": actions, "expected_revision": grantRev, "reason": "req18",
 		}, 201)
+		grantRev++
 		scopes = append(scopes, TaskWorkspaceScope{
 			ModuleID: tc.module, ApplicationID: tc.appID, BrandID: brand, VerifierRef: tc.ref, Generic: true,
 		})
@@ -163,7 +165,7 @@ func TestREQ2026122618GenericP1P3P4EndToEndAndBasePlatformAdmission(t *testing.T
 	}, 200)
 	mgWrite(t, seed, "POST", "/employees/user/grants", map[string]any{
 		"brand_id": brand, "module_id": "P3", "application_id": "p3-unregistered",
-		"actions": []string{"view", "execute"}, "expected_revision": 1, "reason": "req18",
+		"actions": []string{"view", "execute"}, "expected_revision": grantRev, "reason": "req18",
 	}, 201)
 
 	if err := MigrateTaskBindings(seed.DB); err != nil {

@@ -15,16 +15,24 @@ vi.mock('../api/management', async original => ({
   ...await original<typeof import('../api/management')>(), readBrandMembership: vi.fn(),
 }));
 vi.mock('../auth/AuthProvider.jsx',()=>({useAuth:()=>({user:signedIn,logout:vi.fn()})}));
-vi.mock('./appRegistry',async original=>({
-  ...await original<typeof import('./appRegistry')>(),
-  defaultWorkbenchRegistrations:[{
+vi.mock('./appRegistry',async original=>{
+  const actual=await original<typeof import('./appRegistry')>();
+  const draft={
     id:'draft',matchEntry:({entry}:{entry:string})=>entry==='DRAFT',
     LaunchPanel(){
       const [value,setValue]=React.useState('');
       return <input aria-label="应用草稿" value={value} onChange={event=>setValue(event.target.value)}/>;
     },
-  }],
-}));
+  };
+  return {
+    ...actual,
+    defaultWorkbenchRegistrations:[draft],
+    resolveLaunchRegistration:(
+      scope:Parameters<typeof actual.resolveLaunchRegistration>[0],
+      list:Parameters<typeof actual.resolveLaunchRegistration>[1],
+    )=>scope.entry==='DRAFT'?draft:actual.resolveLaunchRegistration(scope,list),
+  };
+});
 
 const employee: CoreEmployee = {employee_id:'employee',name:'测试员工',status:'ACTIVE',revision:1,is_superadmin:false};
 let signedIn=employee;

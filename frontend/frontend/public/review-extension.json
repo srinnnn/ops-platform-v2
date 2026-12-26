@@ -1,5 +1,7 @@
 {
-  "version": "0.3.0",
-  "source_sha256": "39c3d7343aa6b9ae03f9f458f08cb5e271978145c00c27cf586ee3bdb59c6516",
-  "namespaces": []
+  "version": "0.4.0",
+  "source_sha256": "b5f8a6445425dfe907e18dbac640431a07e68eccf96d633a9c5a37df2637c6f1",
+  "namespaces": [
+    "tory-burch-weekly"
+  ]
 }

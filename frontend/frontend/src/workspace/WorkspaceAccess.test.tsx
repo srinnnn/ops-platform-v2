@@ -1,8 +1,9 @@
 import React from 'react';
 import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Link, MemoryRouter, Route, Routes} from 'react-router-dom';
 import EmployeeWorkspace from './EmployeeWorkspace';
+import {taskCreationPath} from './TaskLaunch';
 import {ApiError, coreAll, coreRequest, type CoreEmployee} from '../api/core';
 import type {Permissions} from './catalog';
 import {readBrandMembership} from '../api/management';
@@ -14,6 +15,24 @@ vi.mock('../api/management', async original => ({
   ...await original<typeof import('../api/management')>(), readBrandMembership: vi.fn(),
 }));
 vi.mock('../auth/AuthProvider.jsx',()=>({useAuth:()=>({user:signedIn,logout:vi.fn()})}));
+vi.mock('./appRegistry',async original=>{
+  const actual=await original<typeof import('./appRegistry')>();
+  const draft={
+    id:'draft',matchEntry:({entry}:{entry:string})=>entry==='DRAFT',
+    LaunchPanel(){
+      const [value,setValue]=React.useState('');
+      return <input aria-label="应用草稿" value={value} onChange={event=>setValue(event.target.value)}/>;
+    },
+  };
+  return {
+    ...actual,
+    defaultWorkbenchRegistrations:[draft],
+    resolveLaunchRegistration:(
+      scope:Parameters<typeof actual.resolveLaunchRegistration>[0],
+      list:Parameters<typeof actual.resolveLaunchRegistration>[1],
+    )=>scope.entry==='DRAFT'?draft:actual.resolveLaunchRegistration(scope,list),
+  };
+});
 
 const employee: CoreEmployee = {employee_id:'employee',name:'测试员工',status:'ACTIVE',revision:1,is_superadmin:false};
 let signedIn=employee;
@@ -56,6 +75,69 @@ beforeEach(()=>{
 afterEach(()=>{cleanup();vi.resetAllMocks();vi.unstubAllGlobals();});
 
 describe('公共工作台按员工、品牌和应用核对授权',()=>{
+  describe('创建任务时每 60 秒复核授权',()=>{
+    const entryPath='/me/workbench-task-entry?brand_id='+brand+'&application_id='+app;
+    const entryCalls=()=>vi.mocked(coreRequest).mock.calls.filter(([path])=>path===entryPath);
+    const readPermissions=vi.fn<()=>Promise<Permissions>>();
+    beforeAll(()=>{
+      const prototype=HTMLDialogElement.prototype;
+      if(typeof prototype.showModal==='function')return;
+      prototype.showModal=function(){this.open=true;};
+      prototype.close=function(){this.open=false;};
+      return ()=>{
+        Reflect.deleteProperty(prototype,'showModal');
+        Reflect.deleteProperty(prototype,'close');
+      };
+    });
+    beforeEach(()=>{
+      vi.useFakeTimers({shouldAdvanceTime:true});
+      signedIn=employee;
+      readPermissions.mockImplementation(async()=>scope(['view','execute']));
+      vi.mocked(coreAll).mockImplementation(async path=>structuredClone(
+        path==='/brands'?brands:path.startsWith('/applications?')?[application]:[]
+      ));
+      vi.mocked(coreRequest).mockImplementation(async path=>{
+        if(path===permissionsPath)return readPermissions();
+        if(path===entryPath)return {brand_id:brand,module_id:application.module_id,application_id:app,entry:'DRAFT',reason:'AVAILABLE'};
+        return {source:'core_executions',items:[]};
+      });
+      render(<MemoryRouter initialEntries={[taskCreationPath(brand,application.module_id,app)]}>
+        <Routes><Route path="/workspace/:section" element={<EmployeeWorkspace user={employee}/>}/></Routes>
+      </MemoryRouter>);
+    });
+    afterEach(()=>{vi.useRealTimers();});
+
+    it('轮询等待中和返回相同内容后均保留原弹窗、面板及输入',async()=>{
+      const input=await screen.findByLabelText<HTMLInputElement>('应用草稿');
+      const dialog=input.closest('dialog');
+      fireEvent.change(input,{target:{value:'未提交内容'}});
+      const previousReads=readPermissions.mock.calls.length;
+      const poll=pending<Permissions>();
+      readPermissions.mockReturnValue(poll.promise);
+      await act(async()=>{await vi.advanceTimersByTimeAsync(60000);});
+      expect(readPermissions.mock.calls.length).toBeGreaterThan(previousReads);
+      expect(input.isConnected).toBe(true);
+      await act(async()=>poll.resolve(scope(['view','execute'])));
+      expect(screen.getByRole('dialog')).toBe(dialog);
+      expect(screen.getByLabelText('应用草稿')).toBe(input);
+      expect(input.value).toBe('未提交内容');
+      expect(entryCalls()).toHaveLength(1);
+    });
+
+    it('授权版本变更后重新核对入口，撤销执行权限后立即移除面板',async()=>{
+      const input=await screen.findByLabelText('应用草稿');
+      readPermissions.mockResolvedValue({...scope(['view','execute']),authorization_revision:2});
+      await act(async()=>{await vi.advanceTimersByTimeAsync(60000);});
+      expect(entryCalls()).toHaveLength(2);
+      expect(screen.getByLabelText('应用草稿')).not.toBe(input);
+      readPermissions.mockResolvedValue({...scope(['view']),authorization_revision:2});
+      await act(async()=>{await vi.advanceTimersByTimeAsync(60000);});
+      expect(screen.queryByLabelText('应用草稿')).toBeNull();
+      expect(screen.getByText('当前账号缺少该应用的任务执行或文件上传权限。')).toBeTruthy();
+      expect(entryCalls()).toHaveLength(2);
+    });
+  });
+
   it.each<[string,Permissions,string]>([
     ['品牌不匹配',{...scope(['view']),brand_id:'another'},'工作范围暂时无法读取，请刷新后再试。'],
     ['员工不匹配',{...scope(['view']),employee_id:'another'},'工作范围暂时无法读取，请刷新后再试。'],

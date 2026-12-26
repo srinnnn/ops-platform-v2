@@ -4,6 +4,7 @@ import {explain, reviewApi, type ReviewApi} from './api';
 import {retentionNotice, scopeFor} from './constants';
 import {runReview, type Submission} from './recovery';
 import type {Task} from './types';
+import {isTaskDetailComplete, selectTaskResult} from './AfHcoTaskDetailPanel';
 import ReviewResult from './ReviewResult';
 import WorkbookForm from './WorkbookForm';
 
@@ -82,7 +83,8 @@ function Launch(context: WorkbenchLaunchContext) {
     };
   }, [brandId, employee]);
 
-  const result = done?.result ?? done?.review_result ?? done?.summary;
+  const pruned = done?.retention_state === 'DETAIL_PRUNED';
+  const result = done && selectTaskResult(done, pruned);
   return <section className="af-review" aria-label="活动复查">
     {session && <h3>{session.shop} · 浏览器活动复查</h3>}
     {message && <p role="status">{message}</p>}
@@ -90,8 +92,9 @@ function Launch(context: WorkbenchLaunchContext) {
     {stop && <button type="button" onClick={stop}>停止采集</button>}
     {done ? <>
       <p>任务编号 {done.task_id}</p>
-      {done.retention_state === 'DETAIL_PRUNED' && <p className="af-warning">{retentionNotice}</p>}
-      {result && <ReviewResult result={result} complete={done.state === 'COMPLETED'} retentionState={done.retention_state}/>}
+      {pruned && <p className="af-warning">{retentionNotice}</p>}
+      {result && <ReviewResult result={result} retentionState={done.retention_state}
+        complete={isTaskDetailComplete(done.state, done, result, pruned)}/>}
     </> : session && <WorkbookForm api={session.api} context={context} disabled={!ready} submit={input => run.current(input)}/>}
   </section>;
 }

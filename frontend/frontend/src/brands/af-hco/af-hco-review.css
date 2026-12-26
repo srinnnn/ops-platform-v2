@@ -64,19 +64,17 @@
   font-weight: 600;
 }
 .af-review [role=alert] { color: var(--dw-red); background: var(--dw-red-soft); }
-@media (prefers-color-scheme: dark) {
-  .af-review {
-    color-scheme: dark;
-    --dw-bg: #18202a;
-    --dw-white: #222c38;
-    --dw-ink: #f1f5fa;
-    --dw-border: #576477;
-    --dw-line: #414d5d;
-    --dw-muted: #bcc8d8;
-    --dw-link: #92c3ff;
-    --dw-amber: #ffda94;
-    --dw-amber-soft: #493615;
-    --dw-red: #ffb7b2;
-    --dw-red-soft: #4c2328;
-  }
+:is([data-theme='dark'], .dark) .af-review {
+  color-scheme: dark;
+  --dw-bg: #18202a;
+  --dw-white: #222c38;
+  --dw-ink: #f1f5fa;
+  --dw-border: #576477;
+  --dw-line: #414d5d;
+  --dw-muted: #bcc8d8;
+  --dw-link: #92c3ff;
+  --dw-amber: #ffda94;
+  --dw-amber-soft: #493615;
+  --dw-red: #ffb7b2;
+  --dw-red-soft: #4c2328;
 }

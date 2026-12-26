@@ -175,13 +175,15 @@ export function reviewApi(scope: Scope, signal: AbortSignal) {
     },
     async original(row: Task) {
       const response = await request('tasks/' + taskId(row.task_id) + '/original');
-      const file = await response.blob();
-      const meta = row.original_file;
-      check(file.size > 0 && (!meta?.size || meta.size === file.size));
-      if (meta?.sha256) check(await sha256(await file.arrayBuffer()) === meta.sha256);
+      const bytes = await response.arrayBuffer();
+      const files = row.file_archive?.inputs?.files;
+      const meta = row.original_file ?? (files?.length === 1 ? files[0] : undefined);
+      if (!meta?.sha256 || !bytes.byteLength || meta.size !== bytes.byteLength || await sha256(bytes) !== meta.sha256)
+        throw new ReviewError('无法确认原表完整性，已停止下载，请联系管理员核对归档。');
       const encoded = response.headers.get('Content-Disposition')?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
-      const name = encoded ? decodeURIComponent(encoded) : meta?.name || row.task_id + '.xlsx';
+      const name = encoded ? decodeURIComponent(encoded) : meta.name || row.task_id + '.xlsx';
       signal.throwIfAborted();
+      const file = new Blob([bytes], {type: response.headers.get('Content-Type') ?? ''});
       const link = document.createElement('a');
       link.href = URL.createObjectURL(file);
       link.download = name;
